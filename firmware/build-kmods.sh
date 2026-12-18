@@ -84,6 +84,15 @@ check_kernel() {
   fi
 }
 
+# 编译失败时打印 make 的摘要，再打印 OpenWrt 最后写的几份分步日志（BUILD_LOG=1 时在 logs/ 下）：make 的摘要里没有
+# 编译器的报错，CI 上只看得到运行日志
+show_failure() {
+  local sdk=$1 name=$2 f
+  tail -30 "$sdk/build-$name.log" >&2
+  find "$sdk/logs" -type f -name '*.txt' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -3 | cut -d' ' -f2- |
+    while read -r f; do log "${f#"$sdk"/}（最后 80 行）"; tail -80 "$f" >&2; done
+}
+
 build() {
   local sdk=$1
   cd "$sdk"
@@ -98,12 +107,12 @@ build() {
   for k in $KMODS; do
     grep -qx "CONFIG_PACKAGE_kmod-$k=m" .config || { log "配置里没有 kmod-$k"; exit 1; }
     log "编译 kmod-$k（OpenWrt SDK $VER，内核 $KVER）"
-    make "package/$k/compile" -j"$(nproc)" > "$sdk/build-$k.log" 2>&1 || { tail -30 "$sdk/build-$k.log" >&2; exit 1; }
+    make "package/$k/compile" -j"$(nproc)" BUILD_LOG=1 > "$sdk/build-$k.log" 2>&1 || { show_failure "$sdk" "$k"; exit 1; }
   done
   for p in $PKGS; do
     grep -qx "CONFIG_PACKAGE_$p=m" .config || { log "配置里没有 $p"; exit 1; }
     log "编译 $p"
-    make "package/$p/compile" -j"$(nproc)" > "$sdk/build-$p.log" 2>&1 || { tail -30 "$sdk/build-$p.log" >&2; exit 1; }
+    make "package/$p/compile" -j"$(nproc)" BUILD_LOG=1 > "$sdk/build-$p.log" 2>&1 || { show_failure "$sdk" "$p"; exit 1; }
   done
 }
 
