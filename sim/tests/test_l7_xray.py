@@ -277,10 +277,12 @@ def test_xray_process_and_guard():
     几轮审计以后仍是"已保护"。去掉 Xray 节点以后 Xray 退出、配置文件删掉、xr_entry 清空"""
     with_l7()
     sim("switch-line", "l7-vless-xhttp-h2")
-    # 打开文件数：privd 启动时把硬上限提到 65536（容器里没有 CAP_SYS_RESOURCE 时保持原样，模拟环境是 20000），
-    # Xray 的软上限、硬上限都等于它
-    want = min(65536, _nofile(int((RUN_DIR / "privd.pid").read_text()))[1])
-    assert _nofile(one_xray()) == (want, want)
+    # 打开文件数：privd 启动时把低于 65536 的硬上限提到 65536（已经更高时不动，GitHub 的运行机上是 1048576；容器里
+    # 没有 CAP_SYS_RESOURCE 时保持原样，模拟环境是 20000）。Xray 继承这个硬上限，软上限至少到 min(65536, 硬上限)
+    # （Go 程序启动时还会自己把软上限提到硬上限）
+    hard = _nofile(int((RUN_DIR / "privd.pid").read_text()))[1]
+    soft_x, hard_x = _nofile(one_xray())
+    assert hard_x == hard and soft_x >= min(65536, hard), (soft_x, hard_x, hard)
     assert f"{A} . tcp . 9480" in xr_entry()
     assert (PRIVD_RUN / "xray.json").exists()
     assert oct((PRIVD_RUN / "xray.json").stat().st_mode & 0o777) == "0o640"

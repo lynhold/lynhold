@@ -2463,6 +2463,12 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 - 模拟环境：Xray 的配置检查不通过的原因打印出来了：privd 以 uid 1002 执行 `/home/runner/work/…/sim/bin/xray` 时 `Permission denied`。GitHub 运行机上 `/home/runner` 其他用户进不去。privparse 早就因为这个复制到 `/var/lib/masksim`（发现 3），Xray 没有。修正：`sim/sim.sh` 启动 privd 以前把 Xray 也复制过去。`test_routing_reread.py` 的 v6-fast-table 通过了（上一轮写明 `-4` 的修正有效）。
 - 虚拟机：前 47 个通过。在浏览器里升级固件的那一项等了 15 分钟也看不到"正在重启"的说明，虚拟机已经重启。页面每 2 秒问一次状态，看到 installing 才显示这个说明；privd 写完马上重启，运行机的盘快，写入很可能在两次询问之间就完了。测试要等页面显示这个说明以后才重新启动虚拟机，所以后面的 65 项都连不上虚拟机。真机（NVMe）上一样会发生：页面不显示重启的说明。修正：privd 写完以后在 installing 停 5 秒再重启（`REBOOT_NOTICE`），期间照样可以取消。开发机上模拟环境的固件升级测试 16 个通过。
 - 还有 10 个模拟环境的测试在 CI 上失败、开发机上通过：门户登录（3 个）、OpenConnect 的向导、订阅更新时 guard 的网桥集合变了（2 个，`dev_seen`、`dev_up`）、只发路由通告的网线口、Hysteria2 的 Clash 导入、线路检查的退避、引擎重启后的 WireGuard 新连接（`bind failed with errno 98`）。下一轮 Xray 的 30 个修好以后再看，有的可能是前面的失败留下的状态。
+
+第五轮（快照 6）：
+
+- 固件：两个固件任务都在出镜像这一步停下：`sed: can't read …/sdk/…/target/linux/generic/kernel-6.12`。上一轮已经编好的内核模块这次从缓存里恢复，`firmware/build-kmods.sh` 直接用编好的、不解开 SDK；`firmware/build.sh` 写 source-info 时却还从 SDK 里读内核版本、内核源码的哈希和软件源（feeds.conf）。开发机上 SDK 一直是解开的，所以一直没有发现。SDK 的 sha256 也是从 SDK 的目录读的，读不到时只会写一个空值，不报错。修正：`build-kmods.sh` 把 SDK 里的 `kernel-6.12` 和 `feeds.conf.default` 和编好的软件包放在一起，`build.sh` 从那里读，SDK 的 sha256 从 Image Builder 那份 sha256sums 读（同一个目录），读不到时报错停下。开发机上把 SDK 的目录挪开以后完整地出了一次镜像。
+- 模拟环境：594 个通过，Xray 的 30 个都通过了，线路检查的退避和 Hysteria2 的 Clash 导入这次也通过。还有 10 个失败，其中 5 个是测试本身和运行机对不上：Xray 打开文件数的上限（运行机上 privd 的硬上限本来就是 1048576，privd 不去降它，Go 程序启动时自己把软上限提到硬上限；测试原来要求两个都正好是 65536，改成硬上限和 privd 一样、软上限不低于 65536）；引擎重启后的 WireGuard 新连接：curl 绑不上源端口时按域名连报 7 而不是 45（有 IPv6，两个地址族都要试），测试只认 45，没有换端口重试；订阅更新的两个测试把设备页的三个集合（`dev_seen`、`dev_up`、`dev_down`，内核随流量更新）也当成 guard 的规则比较，有 IPv6 时手机隔一会儿就发邻居发现的包，两次快照之间总会变，改成不比较这三个；只发路由通告的有线口：口确实隔离了（privd 的日志里有），但隔离只停 3 秒（`PORT_RECHECK_SECS`）就重新检测，测试发 12 个通告要 3 秒、发完才开始看，运行机慢时看不到，改成只发 4 个。另外 5 个在开发机上复现不了：门户登录的 3 个（新标签页 30 秒里没有出现登录页；CI 上用的是 Google Chrome，开发机上是 Playwright 自带的 Chromium）、切换到 Hysteria（v1）线路和用向导加 OpenConnect 线路以后手机的第一个请求失败。这几处先把原因打印出来：手机的请求失败时打印 curl 的报错，登录页没有出来时记下标签页停在的地址和页面上的字。
+
 ## 已验证的设计点
 
 | 设计 | 结果 |

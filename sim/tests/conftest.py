@@ -129,6 +129,8 @@ def link_mac(nsname: str, ifname: str) -> str:
 
 def client_http(host: str = WEB, timeout: float = 4) -> str | None:
     r = ns("client", "curl", "-sS", "-m", str(timeout), f"http://{host}/", timeout=timeout + 5)
+    if r.returncode != 0:
+        print(f"[client_http] {host}：curl 退出码 {r.returncode}：{r.stderr.strip()[-200:]}")
     return r.stdout.strip() if r.returncode == 0 else None
 
 

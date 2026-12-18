@@ -219,16 +219,18 @@ def fresh_ports(n: int) -> list[int]:
 
 def first_try(ports: list[int], ip: str) -> list[tuple[int, str, str | None]]:
     """用这些源端口各连一次 far.test（按 IP、按域名交替），每一次都只试一次；返回没通的（端口，目标，结果）。
-    curl 在手机这一侧绑不上源端口（退出码 45，EADDRINUSE：手机自己前一个连接还在 TIME_WAIT 里）时，换一个没用过的
+    curl 在手机这一侧绑不上源端口（EADDRINUSE：手机自己前一个连接还在 TIME_WAIT 里）时，换一个没用过的
     源端口再连这一次：真的手机这时也会换端口，这一次还是"第一次就要通"，算在结果里。绑不上本身和路由器无关"""
     bad = []
     for i, port in enumerate(ports):
         host = FAR_IP if i % 2 == 0 else FAR_HOST
         for p in [port] + fresh_ports(3):
             r = ns("client", "curl", "-sS", "-m", "3", "--local-port", str(p), f"http://{host}/", timeout=10)
-            if r.returncode != 45:
+            # 只有一个地址要试时 curl 报 45；按域名连、两个地址族都要试时报 7（"bind failed with errno 98"，
+            # GitHub 的运行机上有 IPv6）
+            if r.returncode != 45 and "bind failed with errno 98" not in r.stderr:
                 break
-            print(f"手机这一侧绑不上源端口 {p}（curl 退出码 45）：换一个源端口再连这一次")
+            print(f"手机这一侧绑不上源端口 {p}（curl 退出码 {r.returncode}）：换一个源端口再连这一次")
         got = r.stdout.strip() if r.returncode == 0 else None
         if got != ip:
             bad.append((p, host, got or r.stderr.strip()[-80:]))

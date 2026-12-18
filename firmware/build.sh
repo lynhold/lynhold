@@ -470,11 +470,16 @@ check_licenses() {
 # 本仓库的提交、改过的 OpenWrt 文件。不含机密（设置用 WiFi 的密码不在这里）
 SDK_NAME="openwrt-sdk-$VER-x86-64_gcc-14.3.0_musl.Linux-x86_64"
 record_source_info() {
-  local st=$1 si="$OUT/source-info" sdk="$OWRT/sdk/$SDK_NAME" kver khash
+  # 内核版本、内核源码的哈希、软件源从编内核模块时留下的副本读（firmware/build-kmods.sh）：直接用编好的模块时
+  # SDK 没有解开。SDK 的 sha256 在 Image Builder 那份 sha256sums 里（同一个目录）
+  local st=$1 si="$OUT/source-info" kfile="$KMODS_DIR/kernel-6.12" kver khash sdksha
   rm -rf "$si" && mkdir -p "$si/modified"
   sha() { grep " \*\?$2\$" "$1" | cut -d' ' -f1; }
-  kver=$(sed -n 's/^LINUX_VERSION-6\.12 = //p' "$sdk/target/linux/generic/kernel-6.12")
-  khash=$(sed -n "s/^LINUX_KERNEL_HASH-6.12$kver = //p" "$sdk/target/linux/generic/kernel-6.12")
+  kver=$(sed -n 's/^LINUX_VERSION-6\.12 = //p' "$kfile")
+  khash=$(sed -n "s/^LINUX_KERNEL_HASH-6.12$kver = //p" "$kfile")
+  sdksha=$(sha "$OWRT/sha256sums" "$SDK_NAME.tar.zst")
+  [[ -n $kver && -n $khash && -n $sdksha ]] \
+    || { log "读不出内核版本、内核源码的哈希或 SDK 的 sha256（$kfile、$OWRT/sha256sums）"; exit 1; }
   {
     echo "openwrt_version=$VER"
     echo "openwrt_revision=$(sed -n 's/^REVISION:=//p' "$OWRT/$IB_NAME/include/version.mk")"
@@ -484,7 +489,7 @@ record_source_info() {
     echo "toolchain=$TC_NAME.tar.zst"
     echo "toolchain_sha256=$(sha "$OWRT/sha256sums" "$TC_NAME.tar.zst")"
     echo "sdk=$SDK_NAME.tar.zst"
-    echo "sdk_sha256=$(sha "$OWRT/sdk/sha256sums" "$SDK_NAME.tar.zst")"
+    echo "sdk_sha256=$sdksha"
     echo "kernel=6.12$kver"
     echo "kernel_source=linux-6.12$kver.tar.xz"
     echo "kernel_sha256=$khash"
@@ -526,7 +531,7 @@ record_source_info() {
     echo "repo_dirty=$([[ -n $(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null) ]] && echo yes || echo no)"
     echo "source_date_epoch=$SOURCE_DATE_EPOCH"
   } > "$si/build.txt"
-  cp "$sdk/feeds.conf.default" "$si/feeds.conf"
+  cp "$KMODS_DIR/feeds.conf" "$si/feeds.conf"
   # 第一行是"<程序的路径>: <Go 的版本>"：路径换成程序名，和 $OWRT 在哪里无关（D140）
   go version -m "$ENGINE_BIN" | sed '1s|^.*: |mask-tunnel: |' > "$si/mask-tunnel-buildinfo.txt"
   go version -m "$XRAY_BIN" | sed '1s|^.*: |xray: |' > "$si/xray-buildinfo.txt"

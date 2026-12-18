@@ -9,7 +9,9 @@
 # （内核源码），以及 SDK 的构建依赖（rsync 等）。
 # - SDK 按官方 sha256sums 校验；内核源码按 SDK 里记的 LINUX_KERNEL_HASH 校验（和发行版内核是同一个 tar 包）
 # - 输出目录名里有发行版版本和配方（firmware/feed/、本脚本）的哈希：换了发行版或改了配方，就重新编，不会拿旧的凑合。
-#   目录里还记着它是对着哪个内核包（版本~哈希）编的，firmware/build.sh 用之前再和 Image Builder 的内核包核对一遍
+#   目录里还记着它是对着哪个内核包（版本~哈希）编的，firmware/build.sh 用之前再和 Image Builder 的内核包核对一遍；
+#   也留着 SDK 里记内核版本和哈希的文件（kernel-6.12）和 SDK 的软件源（feeds.conf），firmware/build.sh 写进
+#   source-info。直接用编好的时候不下载、不解开 SDK，所以这些要和 .apk 放在一起
 # - 发行版自己开始提供这个模块（内核配置里打开了 CONFIG_TCG_CRB）、或者 OpenWrt 的内核补丁碰了 drivers/char/tpm 时，
 #   直接报错停下：那时该删掉这个配方、改用发行版的软件包，或者先看清补丁
 set -euo pipefail
@@ -34,7 +36,7 @@ recipe_hash() {
 }
 
 OUT="$OWRT/kmods/$VER-$(recipe_hash)"
-if [[ -f $OUT/.done ]]; then
+if [[ -f $OUT/.done && -f $OUT/kernel-6.12 && -f $OUT/feeds.conf ]]; then
   log "用已经编好的：$OUT（$(cat "$OUT/kernel-dep")）"
   echo "$OUT"
   exit 0
@@ -142,6 +144,8 @@ main() {
   dep=$("$apkb" adbdump "$tmp"/kmod-*.apk 2>/dev/null | sed -n 's/^ *- \(kernel=[^ ]*\)$/\1/p' | sort -u)
   [[ $(wc -w <<< "$dep") == 1 ]] || { log "从软件包里读不出唯一的内核依赖：'$dep'"; exit 1; }
   echo "$dep" > "$tmp/kernel-dep"
+  cp "$sdk/target/linux/generic/kernel-6.12" "$tmp/kernel-6.12"
+  cp "$sdk/feeds.conf.default" "$tmp/feeds.conf"
   touch "$tmp/.done"
   rm -rf "$OUT" && mv "$tmp" "$OUT"
   log "编好了：$OUT（$dep）"

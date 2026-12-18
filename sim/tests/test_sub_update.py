@@ -102,11 +102,16 @@ def sub_view(sid: str = "sub-1") -> dict:
     return next(g["subscription"] for g in ctl("view")["view"]["groups"] if (g["subscription"] or {}).get("id") == sid)
 
 
+# 设备页的三个集合（guard_br 的 dev_seen、dev_up、dev_down）：内核随手机的流量更新（超时、字节数），和订阅更新无关。
+# 有 IPv6 时手机隔一会儿就发邻居发现的包，两次快照之间总会变
+DEVICE_SETS = {("bridge", "guard_br", n) for n in ("dev_seen", "dev_up", "dev_down")}
+
+
 def guard_sets() -> dict:
-    """guard 的全部集合和里面的元素（三层、网卡层）"""
+    """guard 的全部集合和里面的元素（三层、网卡层、网桥层），设备页的三个集合除外"""
     out = json.loads(ns("router", "nft", "-j", "list", "ruleset", check=True).stdout)["nftables"]
     return {(s["family"], s["table"], s["name"]): json.dumps(s.get("elem", []), sort_keys=True)
-            for s in (x["set"] for x in out if "set" in x)}
+            for s in (x["set"] for x in out if "set" in x) if (s["family"], s["table"], s["name"]) not in DEVICE_SETS}
 
 
 def ports_settled() -> None:

@@ -327,7 +327,8 @@ def test_router_advert_only_is_detected(wired):
         pytest.skip("内核没有 IPv6")
     replug()
     wait_port("checking", timeout=3)
-    send_from_wired("ra", life=1800, count=12)
+    # 隔离只停 RECHECK 秒，之后重新检测；测试发完才开始看，所以只发 1 秒（12 个要 3 秒，运行机慢时看不到隔离）
+    send_from_wired("ra", life=1800, count=4)
     p = wait_port("held", timeout=CHECK + 4)
     assert p["signal"] == "router_advert", p
 

@@ -297,7 +297,11 @@ async function withHttpsUpgrades(launch) {
 /** 网页登录（§6.9）的登录页：点"打开登录页"，在新标签页里打开（Chromium 默认先试 https），勾选条款、登录 */
 async function portalLogin(page) {
   const [popup] = await Promise.all([page.waitForEvent('popup'), click(page, 'portal-page')]);
-  await popup.waitForSelector('#login', { timeout: 30000 });
+  await popup.waitForSelector('#login', { timeout: 30000 }).catch(async (e) => {
+    // 停在了哪里（例如浏览器自己的提示页）：地址和页面上的字
+    const body = await popup.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
+    throw new Error(`${e.message}\n登录页没有出来，标签页：${popup.url()}\n${body.slice(0, 400)}`);
+  });
   out.popup_title = await popup.title();
   out.popup_url = popup.url();
   await shot(popup, 'portal-login-page');
