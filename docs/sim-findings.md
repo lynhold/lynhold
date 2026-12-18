@@ -2455,6 +2455,14 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
   - privd 读 IPv4 的路由时 `ip route show table all` 没写族，这个命令不写族时两族的路由都列出来，表 140–147 里 IPv6 的路由按 IPv4 报了出来（`test_routing_reread.py` 的 v6-fast-table）。结果一样是不通过，只是族写错了；`kwgd` 清这几张表时也一样。修正：IPv4 写明 `-4`。
   - 30 个是 Xray 的配置检查不通过（`xray_check_failed`），原因只在 privd 的 `xray.log` 里，CI 的日志里看不到，上传的日志包从这里取不下来。现在 `sim/tests/conftest.py` 遇到这个错误时打印 `xray.log` 的最后 40 行，下一轮看原因。
   - 另外 9 个（门户登录、OpenConnect 的向导、只发路由通告的网线口、Hysteria2 的 Clash 导入、线路检查的退避、引擎重启后的 WireGuard 新连接）在开发机上都通过，要等下一轮的结果再查，有的和 IPv6 有关。
+
+第三轮：两个固件任务都出了镜像，许可声明的问题修好了。WiFi 的任务在搭虚拟机的外部世界时停下：找不到 `sim/bin/xray`。L7（D124）以后外部世界的 VPS 上有 Xray 服务端，虚拟机那个任务已经有恢复、编译 Xray 的步骤，WiFi 的任务里没有。修正：WiFi 的任务也加上。
+
+第四轮（快照 5）：
+
+- 模拟环境：Xray 的配置检查不通过的原因打印出来了：privd 以 uid 1002 执行 `/home/runner/work/…/sim/bin/xray` 时 `Permission denied`。GitHub 运行机上 `/home/runner` 其他用户进不去。privparse 早就因为这个复制到 `/var/lib/masksim`（发现 3），Xray 没有。修正：`sim/sim.sh` 启动 privd 以前把 Xray 也复制过去。`test_routing_reread.py` 的 v6-fast-table 通过了（上一轮写明 `-4` 的修正有效）。
+- 虚拟机：前 47 个通过。在浏览器里升级固件的那一项等了 15 分钟也看不到"正在重启"的说明，虚拟机已经重启。页面每 2 秒问一次状态，看到 installing 才显示这个说明；privd 写完马上重启，运行机的盘快，写入很可能在两次询问之间就完了。测试要等页面显示这个说明以后才重新启动虚拟机，所以后面的 65 项都连不上虚拟机。真机（NVMe）上一样会发生：页面不显示重启的说明。修正：privd 写完以后在 installing 停 5 秒再重启（`REBOOT_NOTICE`），期间照样可以取消。开发机上模拟环境的固件升级测试 16 个通过。
+- 还有 10 个模拟环境的测试在 CI 上失败、开发机上通过：门户登录（3 个）、OpenConnect 的向导、订阅更新时 guard 的网桥集合变了（2 个，`dev_seen`、`dev_up`）、只发路由通告的网线口、Hysteria2 的 Clash 导入、线路检查的退避、引擎重启后的 WireGuard 新连接（`bind failed with errno 98`）。下一轮 Xray 的 30 个修好以后再看，有的可能是前面的失败留下的状态。
 ## 已验证的设计点
 
 | 设计 | 结果 |

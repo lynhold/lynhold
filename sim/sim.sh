@@ -847,8 +847,17 @@ start_privd() {
   # 下面启动时清空 privd.log；旧的接到 privd-history.log 后面（测试数日志里的行时，privd 重启过也不漏）
   [[ -f "$RUN_DIR/privd.log" ]] && cat "$RUN_DIR/privd.log" >> "$RUN_DIR/privd-history.log"
   chmod 755 "$PARSE_DIR/wifi-hook" "$PARSE_DIR/wlup-hook" "$PARSE_DIR/net-hook"
+  # Xray 也复制出来（和 privparse 一样）：privd 以 uid 1002 运行它，GitHub 运行机上 /home/runner 其他用户进不去
+  # （docs/sim-findings.md）。先写新名字再改名：上一个 privd 起的 Xray 可能还在用旧文件
   local xray_args=()
-  [[ -z $SIM_NO_XRAY ]] && xray_args=(--xray "$XRAY" --xray-uid "$UID_XRAY")
+  if [[ -z $SIM_NO_XRAY ]]; then
+    local xray_bin=$XRAY
+    if [[ -x $XRAY ]]; then
+      install -m 755 "$XRAY" "$PARSE_DIR/xray.new" && mv -f "$PARSE_DIR/xray.new" "$PARSE_DIR/xray"
+      xray_bin="$PARSE_DIR/xray"
+    fi
+    xray_args=(--xray "$xray_bin" --xray-uid "$UID_XRAY")
+  fi
   spawn ms-router privd "$PRIVD" daemon --state-dir "$STATE_DIR" --run-dir "$RUN_DIR/privd" \
     --privparse "$PARSE_DIR/privparse" --privparse-uid "$UID_PRIVPARSE" --parse-extra-ca "$PARSE_DIR/ca.crt" \
     --engine "$SINGBOX" --socket "$PRIVD_SOCK" --engine-uid "$UID_SINGBOX" "${xray_args[@]}" \

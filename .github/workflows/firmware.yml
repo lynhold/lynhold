@@ -327,6 +327,29 @@ jobs:
         if: steps.singbox.outputs.cache-hit != 'true'
         run: sim/build-singbox.sh
 
+      # Xray（D124）：模拟世界里的 VPS 上有 Xray 服务端，虚拟机的测试搭世界时就要 sim/bin/xray 和 sim/bin/xray-old
+      - name: 恢复 Xray 缓存
+        id: xray
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            sim/bin/xray
+            sim/bin/xray-old
+          key: xray-${{ runner.os }}-${{ hashFiles('sim/build-xray.sh') }}
+
+      - name: 编译 Xray
+        if: steps.xray.outputs.cache-hit != 'true'
+        run: sim/build-xray.sh
+
+      - name: 保存 Xray 缓存
+        if: steps.xray.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            sim/bin/xray
+            sim/bin/xray-old
+          key: ${{ steps.xray.outputs.cache-primary-key }}
+
       # Tailscale 的测试（D86）：外部世界里的 Headscale（sim/build-headscale.sh，版本固定）
       - name: 恢复 Headscale 缓存
         id: headscale

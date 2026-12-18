@@ -60,6 +60,9 @@ const BACKUP_DEADLINE: Duration = Duration::from_secs(600);
 const LIST_DEADLINE: Duration = Duration::from_secs(60);
 /// 重启命令的时限（它只是通知 procd）
 const REBOOT_DEADLINE: Duration = Duration::from_secs(60);
+/// 写完以后在 installing 停这么久再重启：页面每 2 秒问一次状态，看到 installing 才显示重启的说明（不要断电）。
+/// 盘快的时候写入一两秒就完了，不停一下页面可能一次也看不到
+const REBOOT_NOTICE: Duration = Duration::from_secs(5);
 /// 新系统的可写分区至少这么大（firmware/build.sh 对出厂镜像查的也是这个数）
 const NEW_OVERLAY_MIN: u64 = 256 << 20;
 /// 新系统第一次开机自己还要往可写分区里写（默认配置等）：要保留的数据另加这么多
@@ -1105,6 +1108,7 @@ impl Daemon {
             return Err("firmware_slot_state".into());
         }
         super::upgrade::crash_point(&self.cfg.run_dir, "firmware-try");
+        std::thread::sleep(REBOOT_NOTICE);
         self.firmware_state_ok()?;
         super::upgrade::hold_point(&self.cfg.run_dir, "firmware-reboot");
         // 不能回头的一点（§14.5，发现 72）：在 job 的锁里查没有被取消、不在紧急状态、没有锁定或紧急清除过（和
