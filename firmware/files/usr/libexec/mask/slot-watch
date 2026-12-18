@@ -1,0 +1,35 @@
+#!/bin/sh
+# 新固件试启动时的看门狗（DESIGN.md §14.5、D135），/etc/init.d/mask-slot 开机时启动。
+#
+# 正在运行的系统（内核参数 mask.slot）是环境块里的 trial、不是 slot：新固件在试启动，privd 确认它能用以后把 slot
+# 改成它、去掉 trial。开机以后 LIMIT 秒（按 /proc/uptime）还没确认就重启：这时 GRUB 已经清掉了 try，启动的是 slot
+# 指的原来的系统。紧急状态下不重启（重启会不经检查地结束紧急状态）：privd 在试用期进紧急状态时建 HOLD，
+# 见到它就把期限顺延 2 分钟。LIMIT 默认 600 秒；测试镜像可以在 /usr/share/mask/slot-watch-limit 里写短一点的
+# （firmware/build.sh 的 SLOT_WATCH_LIMIT，只在测试构建里认）
+
+ENV=/boot/grub/grubenv
+HOLD=/var/run/mask/slot-hold
+LIMIT=600
+[ -f /usr/share/mask/slot-watch-limit ] && LIMIT=$(cat /usr/share/mask/slot-watch-limit)
+
+slot=$(sed -n 's/.*mask\.slot=\([ab]\).*/\1/p' /proc/cmdline)
+get() { sed -n "s/^$1=//p" "$ENV" 2>/dev/null; }
+trying() { [ -n "$slot" ] && [ "$(get trial)" = "$slot" ] && [ "$(get slot)" != "$slot" ]; }
+
+trying || exit 0
+logger -t mask-slot "新固件试启动：开机以后 $LIMIT 秒内没有确认就重启，回到原来的系统"
+deadline=$LIMIT
+while :; do
+	sleep 5
+	trying || { logger -t mask-slot "新固件已确认"; exit 0; }
+	up=$(cut -d. -f1 /proc/uptime)
+	if [ -e "$HOLD" ]; then
+		[ $((up + 120)) -gt "$deadline" ] && deadline=$((up + 120))
+		continue
+	fi
+	if [ "$up" -ge "$deadline" ]; then
+		logger -p daemon.crit -t mask-slot "新固件开机以后 $LIMIT 秒没有确认，重启，回到原来的系统"
+		reboot
+		exit 0
+	fi
+done

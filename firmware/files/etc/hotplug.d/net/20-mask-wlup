@@ -1,0 +1,19 @@
+#!/bin/sh
+# WiFi 上联的客户端接口（DESIGN.md §6.8、§7.4，D111）出现时：把网卡层的链挂上去。
+#
+# 网卡层的链（guard.nft 的 port_egress、port_ingress）在 guard 加载时挂在全部物理网口上；客户端接口在开机以后、
+# privd 让 wwan 起来时才由 netifd 建立，换网络、换射频时还会重建（内核 6.12 在网卡删掉时把它从链的设备列表里去掉，
+# 重建的不会自动挂回去，2026-12-11 虚拟机里试过），所以每次出现都在这里加进设备列表。这里在它关联上游之前执行
+# （热插拔先于关联约 1 秒；没关联之前发不出数据帧）。挂不上就把接口关掉；privd 的审计也核对设备列表，少了就补挂。
+#
+# 顺手收紧 wifi-scripts 生成的 wpa_supplicant 配置：里面有上游网络的密码，生成时是所有人可读（0644）。
+# 改成只有 root 和 wpa_supplicant 的用户组（network）能读；换网络时留下的上一份（.prev）删掉（wlup-lib.sh 的 wlup_tighten）。
+[ "$ACTION" = add ] || exit 0
+. /usr/libexec/mask/wlup-lib.sh
+[ -n "$WLUP_IF" ] && [ "$INTERFACE" = "$WLUP_IF" ] || exit 0
+if ! wl_attach "$WLUP_IF"; then
+	logger -p daemon.crit -t guard "网卡层的链挂不上 $WLUP_IF，关掉它"
+	ip link set "$WLUP_IF" down
+fi
+wlup_tighten
+exit 0

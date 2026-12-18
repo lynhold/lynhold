@@ -1,0 +1,4 @@
+# 不用 OpenWrt 自带的 unbound 启动脚本（rc.local 用自己的配置起）
+/etc/init.d/unbound disable 2>/dev/null
+/etc/init.d/unbound stop 2>/dev/null
+exit 0

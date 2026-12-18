@@ -1,0 +1,9 @@
+{
+  "name": "mask-landing-render",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "官网用的产品渲染图：three.js 场景，在无头 Chromium 里渲染",
+  "dependencies": {
+    "three": "0.170.0"
+  }
+}

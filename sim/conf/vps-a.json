@@ -1,0 +1,176 @@
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+    {
+      "type": "shadowsocks", "tag": "ss-in",
+      "listen": "198.51.100.10", "listen_port": 8388,
+      "method": "2022-blake3-aes-128-gcm", "password": "FDKK41s5QDHiFBfdDFmyCA=="
+    },
+    {
+      "type": "vless", "tag": "reality-in",
+      "listen": "198.51.100.10", "listen_port": 443,
+      "users": [ { "uuid": "c278aae8-8cbe-4688-a79e-3e7786a7fe9e", "flow": "xtls-rprx-vision" } ],
+      "tls": {
+        "enabled": true, "server_name": "www.site.test",
+        "reality": {
+          "enabled": true,
+          "handshake": { "server": "93.184.216.34", "server_port": 443 },
+          "private_key": "kPnOyMAJaaIVyH03hFeqd7t8VxAhKmywtrA9oHrlYEE",
+          "short_id": [ "86569f7fe55c8725" ]
+        }
+      }
+    },
+    {
+      "type": "hysteria2", "tag": "hy2-in",
+      "listen": "198.51.100.10", "listen_port": 8443,
+      "users": [ { "password": "hy2-sim-password" } ],
+      "obfs": { "type": "salamander", "password": "obfs-sim-password" },
+      "tls": {
+        "enabled": true, "server_name": "hy2.test",
+        "certificate_path": "certs/hy2.test.crt", "key_path": "certs/hy2.test.key"
+      }
+    },
+    {
+      "type": "trojan", "tag": "trojan-tcp-in",
+      "listen": "198.51.100.10", "listen_port": 9443,
+      "users": [ { "password": "trojan-sim-password" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" }
+    },
+    {
+      "type": "vless", "tag": "vless-ws-in",
+      "listen": "198.51.100.10", "listen_port": 9444,
+      "users": [ { "uuid": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "alpn": [ "h2", "http/1.1" ], "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" },
+      "transport": { "type": "ws", "path": "/vl", "max_early_data": 2048, "early_data_header_name": "Sec-WebSocket-Protocol" }
+    },
+    {
+      "type": "vmess", "tag": "vmess-ws-in",
+      "listen": "198.51.100.10", "listen_port": 9445,
+      "users": [ { "uuid": "0b7d5e43-91c2-4f6a-b8e1-2d3c4b5a6978", "alterId": 0 } ],
+      "transport": { "type": "ws", "path": "/vm" }
+    },
+    {
+      "type": "vless", "tag": "vless-grpc-in",
+      "listen": "198.51.100.10", "listen_port": 9446,
+      "users": [ { "uuid": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" },
+      "transport": { "type": "grpc", "service_name": "l1grpc" }
+    },
+    {
+      "type": "trojan", "tag": "trojan-upgrade-in",
+      "listen": "198.51.100.10", "listen_port": 9447,
+      "users": [ { "password": "trojan-sim-password" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" },
+      "transport": { "type": "httpupgrade", "path": "/up" }
+    },
+    {
+      "type": "vless", "tag": "reality-grpc-in",
+      "listen": "198.51.100.10", "listen_port": 9448,
+      "users": [ { "uuid": "c278aae8-8cbe-4688-a79e-3e7786a7fe9e" } ],
+      "tls": {
+        "enabled": true, "server_name": "www.site.test",
+        "reality": {
+          "enabled": true,
+          "handshake": { "server": "93.184.216.34", "server_port": 443 },
+          "private_key": "kPnOyMAJaaIVyH03hFeqd7t8VxAhKmywtrA9oHrlYEE",
+          "short_id": [ "86569f7fe55c8725" ]
+        }
+      },
+      "transport": { "type": "grpc", "service_name": "rg" }
+    },
+    {
+      "type": "vless", "tag": "vless-vision-in",
+      "listen": "198.51.100.10", "listen_port": 9449,
+      "users": [ { "uuid": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", "flow": "xtls-rprx-vision" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" }
+    },
+    {
+      "type": "vless", "tag": "cdn-ech-in",
+      "listen": "198.51.100.10", "listen_port": 9451,
+      "users": [ { "uuid": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f" } ],
+      "tls": {
+        "enabled": true, "server_name": "hidden.cdn.test",
+        "certificate_path": "certs/cdn.test.crt", "key_path": "certs/cdn.test.key",
+        "ech": { "enabled": true, "key_path": "certs/cdn-ech.keys" }
+      },
+      "transport": { "type": "ws", "path": "/cdn" }
+    },
+    {
+      "type": "tuic", "tag": "tuic-in",
+      "listen": "198.51.100.10", "listen_port": 9460,
+      "users": [ { "uuid": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", "password": "tuic-sim-password" } ],
+      "congestion_control": "bbr",
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key", "alpn": [ "h3" ] }
+    },
+    {
+      "type": "anytls", "tag": "anytls-in",
+      "listen": "198.51.100.10", "listen_port": 9461,
+      "users": [ { "password": "anytls-sim-password" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" }
+    },
+    {
+      "type": "shadowtls", "tag": "stls-in",
+      "listen": "198.51.100.10", "listen_port": 9462,
+      "version": 3,
+      "users": [ { "password": "stls-sim-password" } ],
+      "handshake": { "server": "198.51.100.10", "server_port": 9443 },
+      "detour": "ss-stls-in"
+    },
+    {
+      "type": "shadowsocks", "tag": "ss-stls-in",
+      "listen": "127.0.0.1", "listen_port": 9472,
+      "method": "2022-blake3-aes-128-gcm", "password": "c2ltLXNoYWRvd3Rscy0xNg=="
+    },
+    {
+      "type": "hysteria", "tag": "hy1-in",
+      "listen": "198.51.100.10", "listen_port": 9463,
+      "up_mbps": 100, "down_mbps": 100,
+      "obfs": "hy1-sim-obfs",
+      "users": [ { "auth_str": "hy1-sim-auth" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key", "alpn": [ "hysteria" ] }
+    },
+    {
+      "type": "snell", "tag": "snell5-in",
+      "listen": "198.51.100.10", "listen_port": 9464,
+      "version": 5, "psk": "snell-sim-psk-v5", "obfs_mode": "http"
+    },
+    {
+      "type": "snell", "tag": "snell6-in",
+      "listen": "198.51.100.10", "listen_port": 9465,
+      "version": 6, "psk": "snell-sim-psk-v6"
+    },
+    {
+      "type": "shadowsocks", "tag": "ss-obfs-tcp-in", "network": "tcp",
+      "listen": "127.0.0.1", "listen_port": 9476,
+      "method": "aes-128-gcm", "password": "obfs-sim-password"
+    },
+    {
+      "type": "shadowsocks", "tag": "ss-obfs-udp-in", "network": "udp",
+      "listen": "198.51.100.10", "listen_port": 9466,
+      "method": "aes-128-gcm", "password": "obfs-sim-password"
+    },
+    {
+      "type": "shadowsocks", "tag": "ss-v2-tcp-in", "network": "tcp",
+      "listen": "127.0.0.1", "listen_port": 9477,
+      "method": "aes-128-gcm", "password": "v2-sim-password"
+    },
+    {
+      "type": "shadowsocks", "tag": "ss-v2-udp-in", "network": "udp",
+      "listen": "198.51.100.10", "listen_port": 9467,
+      "method": "aes-128-gcm", "password": "v2-sim-password"
+    }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard", "tag": "wg-in", "system": false, "mtu": 1408,
+      "address": [ "10.7.0.1/24" ], "listen_port": 51820,
+      "private_key": "ALnzO/4YFWPhDwm25vcE1briHokTd+2XdLAUuoOWiUE=",
+      "peers": [ {
+        "public_key": "VmlDX6TOJbXc/DvJxH/tVskKcDhFTGmOdy9EXaFWh14=",
+        "pre_shared_key": "CXoBi0guauQRSfgtfRvKrJ98OQg2x7k9vskKOBzZLOc=",
+        "allowed_ips": [ "10.7.0.2/32" ]
+      } ]
+    }
+  ],
+  "outbounds": [ { "type": "direct", "tag": "direct" } ]
+}

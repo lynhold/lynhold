@@ -1,0 +1,140 @@
+{
+  "nodes": [
+    {
+      "id": "vpsa",
+      "name": "Tokyo 1",
+      "addresses": [
+        "198.51.100.10"
+      ],
+      "port": 8388,
+      "protocol": "shadowsocks",
+      "method": "2022-blake3-aes-128-gcm",
+      "password": "FDKK41s5QDHiFBfdDFmyCA=="
+    },
+    {
+      "id": "vpsb",
+      "name": "Frankfurt 1",
+      "addresses": [
+        "192.0.2.20"
+      ],
+      "port": 8388,
+      "protocol": "shadowsocks",
+      "method": "2022-blake3-aes-128-gcm",
+      "password": "V94bJiCg9fZfqQWuwHbPwg=="
+    },
+    {
+      "id": "vpsa-reality",
+      "name": "Tokyo REALITY",
+      "addresses": [
+        "198.51.100.10"
+      ],
+      "port": 443,
+      "protocol": "vless-reality",
+      "uuid": "c278aae8-8cbe-4688-a79e-3e7786a7fe9e",
+      "flow": "xtls-rprx-vision",
+      "server_name": "www.site.test",
+      "public_key": "Fo9D9pzTALlzDHtrNSZGFIGgFO1jbBTfQKdQ0cZ6fkE",
+      "short_id": "86569f7fe55c8725"
+    },
+    {
+      "id": "vpsa-hy2",
+      "name": "Tokyo Hysteria2",
+      "addresses": [
+        "198.51.100.10"
+      ],
+      "port": 8443,
+      "protocol": "hysteria2",
+      "password": "hy2-sim-password",
+      "server_name": "hy2.test",
+      "obfs_password": "obfs-sim-password",
+      "hop_ports": "20000:20100",
+      "certificate": "-----BEGIN CERTIFICATE-----\nMIIBjzCCATagAwIBAgIUDDvmjkvfGQvFLjynHyoe3Vizw/QwCgYIKoZIzj0EAwIw\nEzERMA8GA1UEAwwIaHkyLnRlc3QwHhcNMjYxMTE5MDQ1ODIwWhcNMzYxMTE2MDQ1\nODIwWjATMREwDwYDVQQDDAhoeTIudGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEH\nA0IABGoRSgFQHQK2yfAfEXzRgvPUf+OVvnhN2trdMI/J5l9REpCeUbKPcyxzl1mu\nqQzksBK6HR1QT3l37wyQyaj7Iy2jaDBmMB0GA1UdDgQWBBSSY+y8jwn2MZciyVrn\nmb8oQkNxnzAfBgNVHSMEGDAWgBSSY+y8jwn2MZciyVrnmb8oQkNxnzAPBgNVHRMB\nAf8EBTADAQH/MBMGA1UdEQQMMAqCCGh5Mi50ZXN0MAoGCCqGSM49BAMCA0cAMEQC\nIBNH7fSk5mpVAxIzIQLrXY7kCuDifWbTfbyVsa0avnQaAiBKDurLj/N35FRpIEvc\nCbQPom8QbUAzEJbxfQVvZiWDWw==\n-----END CERTIFICATE-----\n"
+    }
+  ],
+  "groups": [
+    {
+      "id": "g-entry",
+      "name": "Tokyo",
+      "members": [
+        "vpsa"
+      ],
+      "policy": "failover"
+    },
+    {
+      "id": "g-exit",
+      "name": "Frankfurt",
+      "members": [
+        "vpsb"
+      ],
+      "policy": "failover"
+    },
+    {
+      "id": "g-entry-reality",
+      "name": "Tokyo (REALITY)",
+      "members": [
+        "vpsa-reality"
+      ],
+      "policy": "failover"
+    },
+    {
+      "id": "g-entry-hy2",
+      "name": "Tokyo (Hysteria2)",
+      "members": [
+        "vpsa-hy2"
+      ],
+      "policy": "failover"
+    }
+  ],
+  "chains": [
+    {
+      "id": "c1",
+      "name": "Direct to Tokyo",
+      "hops": [
+        "g-entry"
+      ]
+    },
+    {
+      "id": "c2",
+      "name": "Tokyo → Frankfurt",
+      "hops": [
+        "g-entry",
+        "g-exit"
+      ]
+    },
+    {
+      "id": "c3",
+      "name": "REALITY → Frankfurt",
+      "hops": [
+        "g-entry-reality",
+        "g-exit"
+      ]
+    },
+    {
+      "id": "c4",
+      "name": "Hysteria2 → Frankfurt",
+      "hops": [
+        "g-entry-hy2",
+        "g-exit"
+      ]
+    }
+  ],
+  "exit_mode": {
+    "mode": "global",
+    "active": "c2"
+  },
+  "segments": [
+    {
+      "id": "home",
+      "index": 1,
+      "name": "Home",
+      "mgmt": true
+    }
+  ],
+  "system_chain": "c2",
+  "ula_prefix": "fdaa:bbbb:cccc::/48",
+  "uplinks": [
+    "eth0"
+  ],
+  "remote_dns": "8.8.8.8",
+  "echo_url": "http://93.184.216.34/"
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>向导 · 上游没有自动分配地址</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:24px 20px 8px;display:flex;flex-direction:column;gap:12px}
+.prog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.prog span{height:4px;border-radius:2px;background:#D6DDE3}
+.prog span.on{background:#0B776E}
+.stp{font-size:13px;color:#55636E}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:14px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;color:#55636E;font-weight:500}
+.inp{min-height:48px;border:1px solid #C9D2D9;border-radius:12px;padding:0 14px;background:#FFFFFF;color:#111B23;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:15px;width:100%}
+.inp:focus-visible,.btn:focus-visible,.seg button:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#E3E8EC;border-radius:12px;padding:3px;gap:3px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:transparent;font:inherit;font-size:15px;color:#33414C;cursor:pointer}
+.seg button[aria-pressed="true"]{background:#FFFFFF;color:#111B23;font-weight:600;box-shadow:0 1px 2px rgba(17,27,35,.14)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF;font-weight:600}
+.bar{background:#FFFFFF;border-top:1px solid #D6DDE3;padding:12px 16px 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1040px">
+<header class="top">
+<div class="prog" aria-hidden="true"><span class="on"></span><span class="on"></span><span></span><span></span></div>
+<span class="stp">只在需要时出现 · 排在导入节点之前</span>
+<h1 class="ttl">上游没有自动分配地址</h1>
+</header>
+<main class="main">
+
+<section class="card" aria-label="先检查">
+<strong>等了 20 秒，路由器没有从上游拿到地址。先检查：</strong>
+<ol class="steps">
+<li>网线一头插在这台路由器的 WAN 口，另一头插在光猫或宽带路由器上</li>
+<li>光猫已经通电，指示灯正常</li>
+</ol>
+<a class="btn" href="Wizard4.dc.html">检查过了，重新自动获取</a>
+</section>
+
+<p class="mut" style="margin:0 4px">线没问题的话，说明你的宽带要手动设置。选一种：</p>
+
+<div class="seg" role="group" aria-label="上联方式">
+<button type="button" aria-pressed="true">手动填写地址</button>
+<button type="button" aria-pressed="false">拨号上网</button>
+</div>
+
+<section class="card" aria-label="手动填写地址">
+<div class="fld"><label for="ip">IP 地址</label><input id="ip" class="inp" inputmode="decimal" value="192.168.1.50"></div>
+<div class="fld"><label for="mask">子网掩码</label><input id="mask" class="inp" inputmode="decimal" value="255.255.255.0"></div>
+<div class="fld"><label for="gw">网关</label><input id="gw" class="inp" inputmode="decimal" value="192.168.1.1"></div>
+<span class="sm mut">这三项问宽带运营商或网络管理员。DNS 不用填，这台路由器不用上游的 DNS。保存前会先检查这个地址有没有被别的设备占用。</span>
+</section>
+
+<section class="card" aria-label="拨号上网" style="background:#F7F9FA">
+<span class="sm mut">选「拨号上网」时只填两项：</span>
+<div class="fld"><label for="pu">宽带账号</label><input id="pu" class="inp" value="" placeholder="运营商给的账号" disabled></div>
+<div class="fld"><label for="pp">宽带密码</label><input id="pp" class="inp" type="password" value="" disabled></div>
+<span class="sm mut">账号和密码加密保存在设备里。</span>
+</section>
+
+</main>
+<div class="bar">
+<a class="btn" href="Wizard3.dc.html">上一步</a>
+<a class="btn pri" href="Wizard4.dc.html">下一步</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

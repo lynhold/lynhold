@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设备</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:4px 16px;display:flex;flex-direction:column}
+.sec{font-size:13px;color:#55636E;font-weight:500;margin:6px 4px 0}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn:focus-visible,a:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.ic{flex:none;width:22px;height:22px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#E3E8EC;border-radius:12px;padding:3px;gap:3px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:transparent;font:inherit;font-size:14px;color:#33414C}
+.seg button[aria-pressed="true"]{background:#FFFFFF;color:#111B23;font-weight:600;box-shadow:0 1px 2px rgba(17,27,35,.14)}
+.dv{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:64px;border-top:1px solid #E6EBEF}
+.dv:first-child{border-top:0}
+.av{width:36px;height:36px;border-radius:10px;background:#EEF2F5;color:#33414C;display:flex;align-items:center;justify-content:center}
+.dn{font-weight:500}
+.dm{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:13px;color:#55636E}
+.rt{font-size:12.5px;color:#0B6A62;text-align:right}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1000px">
+<header class="top">
+<h1 class="ttl">设备</h1>
+<span class="chip">7 台在线</span>
+</header>
+<main class="main">
+
+<div class="seg" role="group" aria-label="按网段筛选">
+<button type="button" aria-pressed="true">全部</button>
+<button type="button" aria-pressed="false">家里</button>
+<button type="button" aria-pressed="false">访客</button>
+</div>
+
+<section class="card" aria-label="在线设备">
+<div class="dv"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"></rect><path d="M11 18h2"></path></svg></span><div><div class="dn">iPhone</div><div class="dm"><span class="chip">家里</span><span class="mono">10.88.1.23</span></div></div><span class="rt mono">↓ 12 Mbps<br>↑ 1.1 Mbps</span></div>
+<div class="dv"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.5"></rect><path d="M2 19h20"></path></svg></span><div><div class="dn">MacBook</div><div class="dm"><span class="chip">家里</span><span>有线 eth1</span><span class="mono">10.88.1.31</span></div></div><span class="rt mono">↓ 24 Mbps<br>↑ 3.8 Mbps</span></div>
+<div class="dv"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="1.5"></rect><path d="M8 21h8"></path></svg></span><div><div class="dn">客厅电视</div><div class="dm"><span class="chip">家里</span><span class="mono">10.88.1.40</span></div></div><span class="rt mono">↓ 5.2 Mbps<br>↑ 0.1 Mbps</span></div>
+<div class="dv"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"></rect><path d="M11 18h2"></path></svg></span><div><div class="dn">Pixel</div><div class="dm"><span class="chip">家里</span><span class="mono">10.88.1.52</span></div></div><span class="rt mono">↓ 0.4 Mbps<br>↑ 0.1 Mbps</span></div>
+<div class="dv"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v5M12 16h.01"></path></svg></span><div><div class="dn">未命名设备</div><div class="dm"><span class="chip">访客</span><span class="mono">a2:4f:…:19</span></div></div><span class="rt mono">↓ 0.8 Mbps<br>↑ 0.2 Mbps</span></div>
+</section>
+<button class="btn" type="button" style="align-self:flex-start">显示另外 2 台</button>
+
+<h2 class="sec">已拉黑</h2>
+<section class="card" aria-label="已拉黑">
+<div class="dv"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M6.5 6.5l11 11"></path></svg></span><div><div class="dn">未命名设备</div><div class="dm"><span class="mono">5e:10:…:c2</span></div></div><button class="btn" type="button">解除</button></div>
+</section>
+
+<p class="sm mut" style="margin:0 4px">点设备可以改名、拉黑或断开。拉黑按设备的 MAC 地址，在网桥里直接丢弃它的所有流量。设备名和流量只存在内存里，重启就清空；不记录设备去了哪里。</p>
+
+</main>
+<dc-import name="TabBar" active="devices" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

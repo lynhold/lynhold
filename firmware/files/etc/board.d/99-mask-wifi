@@ -1,0 +1,17 @@
+#!/bin/sh
+# 首次开机时 board_detect 执行：设置用 WiFi（DESIGN.md §4.3、§6.5）。射频被检测到时（热插拔里的 wifi config），
+# OpenWrt 按这里的默认值给每个射频生成 AP：SSID 和密码来自构建镜像时定的 /etc/mask/setup-wifi，
+# WPA3（SAE），国家代码 US（§6.5、S8）。之后由 privd 经 /usr/libexec/mask/wifi 改。
+# 固件升级带过来的用户的 WiFi（/etc/mask/wifi，D101）不放进这里：OpenWrt 把这些默认值原样夹在单引号里交给
+# uci batch，用户的 SSID、密码可以有单引号；它由 /usr/libexec/mask/wifi 的 restore 在生成配置以后经 uci set 换上。
+. /lib/functions/uci-defaults.sh
+
+[ -r /etc/mask/setup-wifi ] || exit 0
+{ IFS= read -r ssid; IFS= read -r key; IFS= read -r enc; } < /etc/mask/setup-wifi
+
+board_config_update
+ucidef_set_country US
+ucidef_set_wireless all "$ssid" "${enc:-sae}" "$key"
+board_config_flush
+
+exit 0

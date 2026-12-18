@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>总览 · 已紧急断网</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.ic{flex:none;width:20px;height:20px}
+.hero{background:#FBECE9;border:1px solid #EBB5AA;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:flex-start}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#B63B29;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:24px;line-height:1.25;font-weight:700;color:#7A2417}
+.hero p{margin:4px 0 0;font-size:14px;color:#5A2118}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}
+.row+.row{border-top:1px solid #E6EBEF}
+.ok{color:#0B776E}
+.rl{display:flex;align-items:center;gap:10px}
+.alt{background:#F7F9FA}
+</style>
+</helmet>
+<div class="scr" style="min-height: 900px">
+<header class="top">
+<h1 class="ttl">总览</h1>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="当前状态">
+<span class="badge"><svg class="ic" style="width:28px;height:28px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.5 7a8 8 0 1 0 11 0"></path></svg></span>
+<div>
+<h2>已紧急断网</h2>
+<p>你在 14:32 按下了紧急断网。连着这台路由器的设备现在都上不了网，没有任何流量出去。</p>
+</div>
+</section>
+
+<a class="btn pri" href="Main.dc.html">恢复上网</a>
+
+<section class="card" aria-label="现在的情况">
+<div class="cap">现在的情况</div>
+<div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>节点和设置</span><span class="sm mut">都还在，没有删除</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>WiFi</span><span class="sm mut">还能连，用来打开这个页面</span></div>
+</div>
+<span class="sm mut">想把节点和设置也删掉，用「系统」里的紧急清除。</span>
+</section>
+
+<section class="card alt" aria-label="设备自己断网时">
+<div class="cap">同一屏的另一种情况：设备自己断的网</div>
+<span style="font-size:14px">路由器发现自己的保护规则被改动时，也会停在这一屏。标题换成「保护规则异常，已断网」，按钮换成「检查并恢复」：规则恢复原样才能恢复，否则提示重启设备。</span>
+</section>
+
+</main>
+<dc-import name="TabBar" active="overview" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>编辑线路 · 第一跳明文</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;color:#55636E;font-weight:500}
+.inp{min-height:44px;border:1px solid #C9D2D9;border-radius:10px;padding:10px 12px;background:#FFFFFF;color:#111B23;font:inherit;width:100%}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn.sm{padding:0 12px;font-size:14px}
+.btn:focus-visible,a:focus-visible,.inp:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.chip.ok{border-color:#9FCFC8;color:#0B6A62;background:#EAF5F3}
+.chip.warn{border-color:#E8C77E;color:#6B4A00;background:#FBF3E0}
+.ic{flex:none;width:20px;height:20px}
+.he{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:10px;align-items:start}
+.rail{display:flex;flex-direction:column;align-items:center;align-self:stretch}
+.dot{width:12px;height:12px;border-radius:50%;background:#0B776E;margin-top:16px;flex:none}
+.dot.me{background:#FFFFFF;border:3px solid #0B776E;margin-top:5px}
+.dot.plain{background:#FFFFFF;border:2px solid #8A5A00}
+.ln{flex:1;width:3px;margin:4px 0;min-height:16px;background:repeating-linear-gradient(180deg,#0B776E 0 5px,transparent 5px 9px)}
+.ln.plain{background:repeating-linear-gradient(180deg,#C9A24A 0 2px,transparent 2px 6px)}
+.box{border:1px solid #D6DDE3;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;background:#F9FAFB;margin-bottom:10px}
+.hn{font-weight:600}
+.hs{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:13px;color:#55636E}
+.hint{border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.55;background:#FBF3E0;color:#4D3500;border:1px solid #EBD39A}
+.hint .hd{display:flex;gap:10px;align-items:flex-start}
+.hint .acts{display:flex;gap:8px;flex-wrap:wrap}
+.hint .btn{border-color:#D9B96A;color:#4D3500;background:#FFFFFF}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}
+.row+.row{border-top:1px solid #E6EBEF}
+.bar{position:sticky;bottom:0;background:#FFFFFF;border-top:1px solid #D6DDE3;padding:12px 16px 20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1100px">
+<header class="top">
+<a class="back" href="Exit.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>线路</a>
+<h1 class="ttl">编辑线路</h1>
+</header>
+<main class="main">
+
+<div class="fld">
+<label for="cname">名称</label>
+<input id="cname" class="inp" value="中转 + REALITY">
+</div>
+
+<section class="card" aria-label="路径">
+<div class="cap">路径</div>
+<ol style="margin:0;padding:0;list-style:none">
+<li class="he">
+<span class="rail"><span class="dot me"></span><span class="ln plain"></span></span>
+<div style="padding-bottom:12px"><div class="hn">本设备</div><div class="hs">从里往外逐层封装</div></div>
+</li>
+<li class="he">
+<span class="rail"><span class="dot plain"></span><span class="ln"></span></span>
+<div class="box"><div class="hn">第 1 跳 · 中转</div><div class="hs"><span>SOCKS5</span><span class="chip warn">明文</span></div></div>
+</li>
+<li class="he">
+<span class="rail"><span class="dot"></span></span>
+<div class="box"><div class="hn">第 2 跳 · 入口</div><div class="hs"><span>VLESS + REALITY</span><span class="chip ok">加密</span></div></div>
+</li>
+</ol>
+</section>
+
+<div class="hint" role="note">
+<div class="hd">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3l9-16z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+<span><b>注意：第一跳是明文协议。</b>加密从第二跳开始，你访问的网站仍然是加密的。但 ISP 能看到第二跳服务器的地址；明文协议在严格审查地区很容易被识别和封锁。</span>
+</div>
+<div class="acts"><button class="btn sm" type="button">知道了</button><button class="btn sm" type="button">这条线路不再提示</button></div>
+</div>
+
+<section class="card" aria-label="谁能看到什么">
+<div class="cap">谁能看到什么</div>
+<div>
+<div class="row"><span>ISP</span><span class="sm">第二跳的地址 · <span class="mut">看不到</span>你去哪</span></div>
+<div class="row"><span>第 1 跳 · 中转</span><span class="sm"><b>知道</b>你家 IP · <span class="mut">看不到</span>你去哪</span></div>
+<div class="row"><span>第 2 跳 · 入口</span><span class="sm"><span class="mut">不知道</span>你家 IP · <b>知道</b>你去哪</span></div>
+</div>
+</section>
+
+</main>
+<div class="bar">
+<a class="btn" href="Exit.dc.html">取消</a>
+<a class="btn pri" href="Overview-Applying.dc.html">保存并应用</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

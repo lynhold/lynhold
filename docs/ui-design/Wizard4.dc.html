@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>向导 3 · 导入第一个节点</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:24px 20px 8px;display:flex;flex-direction:column;gap:12px}
+.prog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.prog span{height:4px;border-radius:2px;background:#D6DDE3}
+.prog span.on{background:#0B776E}
+.stp{font-size:13px;color:#55636E}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:14px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;color:#55636E;font-weight:500}
+.ta{min-height:76px;border:1px solid #C9D2D9;border-radius:12px;padding:10px 12px;background:#FFFFFF;color:#111B23;width:100%;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;line-height:1.5;word-break:break-all}
+.ta:focus-visible,.btn:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF;font-weight:600}
+.bar{background:#FFFFFF;border-top:1px solid #D6DDE3;padding:12px 16px 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ask{background:#FBF3E0;border:1px solid #EBD39A;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;color:#4D3500}
+.ask h2{margin:0;font-size:16px;font-weight:650;display:flex;gap:8px;align-items:center}
+.ask ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.ask .btn{min-height:44px;font-size:15px}
+.ic{flex:none;width:20px;height:20px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;background:#FFFFFF}
+.lnk{color:#0B6A62;font-size:14px;min-height:44px;display:inline-flex;align-items:center}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1040px">
+<header class="top">
+<div class="prog" aria-hidden="true"><span class="on"></span><span class="on"></span><span class="on"></span><span></span></div>
+<span class="stp">第 3 步，共 4 步</span>
+<h1 class="ttl">把你的订阅或节点贴进来</h1>
+</header>
+<main class="main">
+
+<p class="mut" style="margin:0 4px">设备要先有一条能用的线路才能上网。在这之前，所有流量都被拦着，不会有任何东西漏出去。</p>
+
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<button class="btn" type="button">扫码</button>
+<button class="btn" type="button">粘贴</button>
+<button class="btn" type="button">选文件</button>
+</div>
+
+<div class="fld">
+<label for="link">订阅链接、分享链接或配置内容 · 自动识别</label>
+<textarea id="link" class="ta">https://sub.example.com/api/v1/client/subscribe?token=…</textarea>
+</div>
+
+<section class="ask" aria-label="需要你同意">
+<h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3l9-16z"></path><path d="M12 10v4M12 17h.01"></path></svg>这是订阅链接，需要直接联网一次</h2>
+<span style="font-size:14px">设备还没有线路，只能先不经加密隧道做这两件事：</span>
+<ul>
+<li>查出订阅服务器和各个节点的地址。优先用加密的方式查；查不了时改用普通方式，这时你的宽带运营商能看到查了哪些域名。</li>
+<li>从订阅服务器取一次节点列表。内容是加密的，运营商只能看到你连了这台服务器。</li>
+</ul>
+<span style="font-size:14px">只有这一次。之后更新订阅、上网，全部走加密隧道。</span>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<button class="btn" type="button">不同意</button>
+<button class="btn pri" type="button">允许这一次</button>
+</div>
+</section>
+
+<section class="card" aria-label="识别结果">
+<div class="cap">同意后会看到的结果</div>
+<div><strong>41 个节点可以用</strong></div>
+<div class="chips"><span class="chip">Trojan 14</span><span class="chip">Shadowsocks 12</span><span class="chip">Hysteria2 6</span><span class="chip">VLESS 4</span><span class="chip">VMess 5</span></div>
+<span class="sm mut">自动选延迟最低的节点；之后每 12 小时经隧道更新一次，有变化先给你看。</span>
+</section>
+
+<a class="lnk" href="Import.dc.html">节点地址本来就是 IP 的分享链接可以直接导入，不需要这一步 ›</a>
+
+</main>
+<div class="bar">
+<a class="btn" href="Wizard3.dc.html">上一步</a>
+<a class="btn pri" href="Wizard5.dc.html">连接并自检</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

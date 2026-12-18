@@ -1,0 +1,3 @@
+# 模拟环境（sim/）：路由器的上联口是 eth0，有线客户端口是 lan1（挂在网段网桥 seg1 下面）
+define UPLINK_DEVS = { "eth0" }
+define PORT_DEVS = { "eth0", "lan1" }

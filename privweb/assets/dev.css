@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; background: #eef0f2; color: #1d2329; }
+@media (prefers-color-scheme: dark) { body { background: #1b1f23; color: #e6e9ec; } }
+main { max-width: 52rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.05rem; margin-top: 1.5rem; }
+.note { opacity: 0.75; }
+section { border-top: 1px solid #c7ccd1; }
+label { display: block; margin: 0.4rem 0; }
+input, select, textarea { font: inherit; padding: 0.4rem; width: 100%; box-sizing: border-box; }
+button { font: inherit; min-height: 44px; min-width: 44px; margin: 0.3rem 0.3rem 0 0; padding: 0 1rem; }
+pre { white-space: pre-wrap; word-break: break-all; background: rgba(127, 127, 127, 0.12); padding: 0.6rem; }

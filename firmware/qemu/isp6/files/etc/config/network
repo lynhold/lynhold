@@ -1,0 +1,30 @@
+# 测试用的"只给 IPv6 的运营商"（firmware/qemu/isp6/build.sh）
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config globals 'globals'
+	option ula_prefix ''
+
+# 接路由器的上联口：只有 IPv6。只放一个地址：同一个网段里有两个时 odhcpd 的 RFC 9096 处理在两个之间来回认，
+# 每次都在路由通告里把网段的生存期改一下，路由器那边的地址和默认路由跟着掉一下。原生 IPv6 的入口在 lo 上（rc.local）
+config interface 'lan6'
+	option device 'eth0'
+	option proto 'static'
+	list ip6addr '2001:db8:6::1/64'
+
+# 接模拟环境的 ISP（IPv4）
+config interface 'wan'
+	option device 'eth1'
+	option proto 'dhcp'
+	option peerdns '0'
+
+# NAT64：2001:db8:64::<IPv4> <-> 192.168.255.128/25，再经 eth1 换源地址
+config interface 'nat64'
+	option proto 'tayga'
+	option ipv4_addr '192.168.255.1'
+	option ipaddr '192.168.255.2'
+	option prefix '2001:db8:64::/96'
+	option dynamic_pool '192.168.255.128/25'

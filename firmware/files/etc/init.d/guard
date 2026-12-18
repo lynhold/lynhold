@@ -1,0 +1,190 @@
+#!/bin/sh /etc/rc.common
+# guard：唯一的安全边界（DESIGN.md §7）。
+#
+# 排在 dnsmasq（19）和 network（20）之前（§7.1）：
+#   1. 上联口换 MAC（D74）  2. 全部丢弃的最小规则集  3. 在一个事务里原子替换成完整规则
+#   4. 策略路由的 UCI 配置（§6.3）
+# 任何一步失败（fail）：所有物理网口挂上"出口全部丢弃"，关掉转发；nft 本身坏了挂不上时，
+# 还有一层不靠 nft 的：让 netifd 在上联口上什么都不做。之后网络服务照常启动，也发不出任何东西；
+# privd 看到 /var/run/guard/failed 不启动。
+#
+# 没有 stop：guard 一旦加载就不卸载（关机时内核自然清掉）。
+
+START=15
+
+GUARD_DIR=/etc/guard
+GUARD_RUN=/var/run/guard
+GUARD_FAILED=$GUARD_RUN/failed
+UPLINK_DEVS=""
+# /lib/functions.sh（config_load 等）已经由 rc.common 载入；这里不能自己再 source：
+# Image Builder 在构建机上执行本脚本的 enable，那里没有这个文件
+
+# 对每个上联口对应的 netifd 接口调用 $1（不知道上联口是哪些时，对回环以外的所有接口）
+for_uplink_ifaces() {
+	local cb="$1"
+	_each() {
+		local d
+		config_get d "$1" device
+		[ "$d" = lo ] && return
+		if [ -z "$UPLINK_DEVS" ]; then
+			"$cb" "$1"
+		elif [ -n "$d" ]; then
+			case " $UPLINK_DEVS " in
+				*" $d "*) "$cb" "$1" ;;
+			esac
+		fi
+	}
+	config_load network
+	config_foreach _each interface
+}
+
+fail() {
+	logger -p daemon.crit -t guard "guard 加载失败，网络不启动：$1"
+	mkdir -p -m 700 "$GUARD_RUN"
+	chmod 700 "$GUARD_RUN"
+	echo "$1" > "$GUARD_FAILED"
+	sysctl -qw net.ipv4.ip_forward=0
+	sysctl -qw net.ipv6.conf.all.forwarding=0 2>/dev/null
+	nft add table netdev guard_failed 2>/dev/null
+	for dev in /sys/class/net/*; do
+		n=${dev##*/}
+		[ "$n" = lo ] && continue
+		[ -e "$dev/device" ] || continue   # 只管物理网卡
+		ip link set "$n" down
+		nft add chain netdev guard_failed "drop_$n" \
+			"{ type filter hook egress device \"$n\" priority -400; policy drop; }" 2>/dev/null
+	done
+	# 不靠 nft 的一层：UCI 的临时改动（在内存里，不写进存储），netifd 读到后不在上联口上做 DHCP、拨号
+	_off() { uci -q set "network.$1.proto=none"; }
+	for_uplink_ifaces _off
+	exit 1
+}
+
+# 本地管理、单播的随机 MAC：第一个字节 x2、x6、xa、xe
+rand_mac() {
+	set -- $(hexdump -n 6 -e '6/1 "%u "' /dev/urandom)
+	[ $# -eq 6 ] || return 1
+	printf '%02x:%02x:%02x:%02x:%02x:%02x' $(( ($1 & 0xfc) | 0x02 )) $2 $3 $4 $5 $6
+}
+
+# 上联口的 MAC（D74）：设备绑定模式下用加密保存的那个，其余情况每次开机随机。
+# 最先做：后面任何一步失败，上联口也不会带着出厂 MAC。privd 出任何问题都退回随机 MAC。
+apply_uplink_macs() {
+	local out dev mac
+	out=$(/usr/sbin/privd uplink-mac --state-dir /etc/privd/state --tpm-device /dev/tpmrm0 \
+		$UPLINK_DEVS 2>/dev/null)
+	for dev in $UPLINK_DEVS; do
+		# 网卡不在：guard.nft 挂不上它的网卡层链，后面会整体失败
+		[ -e "/sys/class/net/$dev" ] || continue
+		mac=$(echo "$out" | awk -v d="$dev" '$1 == d { print $2 }')
+		[ -n "$mac" ] || mac=$(rand_mac) || return 1
+		ip link set dev "$dev" down || return 1
+		ip link set dev "$dev" address "$mac" || return 1
+	done
+}
+
+# 只在和现有的值不一样时才写（每次开机都跑，不能每次都擦写存储）；写不进去返回 1
+dirty=""
+uset() {
+	[ "$(uci -q get "network.$1")" = "$2" ] && return 0
+	uci -q set "network.$1=$2" || return 1
+	dirty=1
+}
+udel() {
+	uci -q get "network.$1" > /dev/null || return 0
+	uci -q delete "network.$1" || return 1
+	dirty=1
+}
+
+# 策略路由（§6.3）：只有引擎的 uid（和首次配置引导解析的 privboot，D76）查 uplink 表（100），其余一切进 tunnel 表（200），
+# tunnel 表有 unreachable 兜底。netifd 启动时会清空所有 ip rule（docs/sim-findings.md 发现 14），
+# 所以规则交给 netifd 按 UCI 安装、在它重启后重新装上。这里每次开机（netifd 之前）把 UCI
+# 写成设计里的样子。privd 的审计再检查实际生效的规则（§7.1 第 6 步）。
+# 一族的规则（UCI 的段类型 rule 或 rule6，段名后缀空或 6）。IPv6 和 IPv4 一样（D115，§6.10）：上联口平时没有 IPv6，
+# uplink 表里没有 IPv6 路由，服务用户的 IPv6 连接停在 1150、1151；只给 IPv6 的上联打开以后同样只经 uplink 表
+policy_rules() {
+	local t="$1" s="$2" uid n
+	uset guard_main$s $t && uset guard_main$s.priority 1000 && uset guard_main$s.lookup main &&
+		uset guard_main$s.suppress_prefixlength 0 || return 1
+	n=0
+	for uid in 1001 1002 1003 1004 1006 1008; do
+		uset "guard_uid$uid$s" $t && uset "guard_uid$uid$s.priority" $((1100 + n)) &&
+			uset "guard_uid$uid$s.uidrange" "$uid-$uid" && uset "guard_uid$uid$s.lookup" 100 || return 1
+		n=$((n + 1))
+	done
+	# 网页登录窗口里那台设备的包（D114，§6.9）：按标记查 uplink 表（标记和 guard.nft 的 PORTAL_MARK 一样）。
+	# 标记只打在 IPv4 的包上，IPv6 的这一条不起作用，留着是为了两族一样
+	uset guard_portal$s $t && uset guard_portal$s.priority 1106 && uset guard_portal$s.mark 0x4d50/0xffffffff &&
+		uset guard_portal$s.lookup 100 || return 1
+	# 内核 WireGuard / AmneziaWG 接口 mwgK 发出的加密包（D137，§9）：按标记查 uplink 表（标记和 guard.nft 的 KWG_MARK 一样）
+	uset guard_kwg$s $t && uset guard_kwg$s.priority 1107 && uset guard_kwg$s.mark 0x4d57/0xffffffff &&
+		uset guard_kwg$s.lookup 100 || return 1
+	# 服务用户（1001–1006）在 uplink 表里查不到路由就到此为止：开机时 DHCP 还没给地址、租约丢了、重新拨号时，
+	# 引擎的连接立刻失败，不会落到 tunnel 表、经 tun-out 绕回自己（docs/sim-findings.md 发现 26）
+	uset guard_stop$s $t && uset guard_stop$s.priority 1150 && uset guard_stop$s.uidrange 1001-1006 &&
+		uset guard_stop$s.action unreachable || return 1
+	# 网页登录的检测、NAT64 前缀的查询（privportal，1008，D114、D115）同样到此为止
+	uset guard_stopp$s $t && uset guard_stopp$s.priority 1151 && uset guard_stopp$s.uidrange 1008-1008 &&
+		uset guard_stopp$s.action unreachable || return 1
+	# 加密包在 uplink 表里查不到路由同样到此为止，不进 tunnel 表
+	uset guard_kstop$s $t && uset guard_kstop$s.priority 1152 && uset guard_kstop$s.mark 0x4d57/0xffffffff &&
+		uset guard_kstop$s.action unreachable || return 1
+	# 快速通道（D137）：网段 K 的包按标记 0x4d60+K 查表 140+K。表由 privd 写，平时是空的，查不到就往下走到 tunnel 表
+	n=0
+	while [ $n -lt 8 ]; do
+		uset "guard_fast$n$s" $t && uset "guard_fast$n$s.priority" $((1160 + n)) &&
+			uset "guard_fast$n$s.mark" "$(printf '0x%x' $((0x4d60 + n)))/0xffffffff" &&
+			uset "guard_fast$n$s.lookup" $((140 + n)) || return 1
+		n=$((n + 1))
+	done
+	uset guard_tunnel$s $t && uset guard_tunnel$s.priority 1200 && uset guard_tunnel$s.lookup 200
+}
+
+# 策略路由（§6.3）：只有引擎的 uid（和首次配置引导解析的 privboot，D76）查 uplink 表（100），其余一切进 tunnel 表（200），
+# tunnel 表有 unreachable 兜底。netifd 启动时会清空所有 ip rule（docs/sim-findings.md 发现 14），
+# 所以规则交给 netifd 按 UCI 安装、在它重启后重新装上。这里每次开机（netifd 之前）把 UCI
+# 写成设计里的样子。privd 的审计再检查实际生效的规则（§7.1 第 6 步）。
+ensure_policy_routing() {
+	policy_rules rule "" && policy_rules rule6 6 || return 1
+	uset guard_fallback route && uset guard_fallback.interface loopback && uset guard_fallback.type unreachable &&
+		uset guard_fallback.target 0.0.0.0/0 && uset guard_fallback.table 200 &&
+		uset guard_fallback.metric 4096 || return 1
+	uset guard_fallback6 route6 && uset guard_fallback6.interface loopback && uset guard_fallback6.type unreachable &&
+		uset guard_fallback6.target ::/0 && uset guard_fallback6.table 200 &&
+		uset guard_fallback6.metric 4096 || return 1
+	# 不在存储里留固定标识（D74）：上联 MAC 每次开机由 apply_uplink_macs 设，DHCP client id 跟着 MAC 走，
+	# ULA 前缀解锁后由 privd 经 /usr/libexec/mask/netcfg 临时设上。OpenWrt 首次启动会生成 DUID 和 ULA，这里删掉
+	udel wanmac.macaddr && udel globals.dhcp_default_duid && udel globals.ula_prefix || return 1
+	_cid() { uset "$1.sendclientid" hardware; }
+	for_uplink_ifaces _cid || return 1
+	if [ -n "$dirty" ]; then uci commit network || return 1; fi
+	# 读回来核对两处关键的
+	[ "$(uci -q get network.guard_tunnel.lookup)" = 200 ] && [ "$(uci -q get network.guard_fallback.type)" = unreachable ] &&
+		[ "$(uci -q get network.guard_stop.action)" = unreachable ]
+}
+
+start() {
+	rm -f "$GUARD_FAILED"
+	[ -r $GUARD_DIR/platform.sh ] || fail "platform.sh 不在"
+	. $GUARD_DIR/platform.sh
+	[ -n "$UPLINK_DEVS" ] || fail "platform.sh 里没有上联口"
+	[ -n "$PORT_DEVS" ] || fail "platform.sh 里没有物理网口"
+	apply_uplink_macs || fail "上联口的 MAC 设不上"
+	nft -f $GUARD_DIR/guard-boot.nft || fail "guard-boot"
+	nft -I $GUARD_DIR -f $GUARD_DIR/guard.nft || fail "guard.nft"
+	nft list tables | grep -q '^table inet guard$' || fail "inet guard 不在"
+	nft list tables | grep -q '^table netdev guard_nd$' || fail "netdev guard_nd 不在"
+	nft list tables | grep -q '^table bridge guard_br$' || fail "bridge guard_br 不在"
+	ensure_policy_routing || fail "策略路由的 UCI 配置写不进去"
+	# WiFi 上联的客户端接口（§6.8）开机以后才建立，平时由热插拔挂上网卡层的链；guard 重新加载时（换了一整份表）
+	# 它已经在了，这里补挂。挂不上就关掉它
+	if [ -n "${WIFI_UPLINK_DEV:-}" ] && [ -e "/sys/class/net/$WIFI_UPLINK_DEV" ]; then
+		. /usr/libexec/mask/wlup-lib.sh
+		wl_attach "$WIFI_UPLINK_DEV" || ip link set "$WIFI_UPLINK_DEV" down
+	fi
+	logger -t guard "guard 已加载"
+}
+
+stop() {
+	:
+}

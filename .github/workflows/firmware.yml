@@ -1,0 +1,399 @@
+# 真固件测试（firmware/qemu/，D71）：出 OpenWrt x86-64 镜像，在 QEMU 里代替模拟环境的路由器，
+# 在 ISP 一侧全程抓包。模拟环境测不出的问题（OpenWrt 的 nftables 版本、netifd 清空策略路由、
+# /dev/net/tun 的权限等，见 docs/sim-findings.md 发现 10–15）只能在这里发现。
+name: firmware
+
+on:
+  push:
+    paths:
+      - "firmware/**"
+      - "guard/**"
+      - "privd/**"
+      - "privweb/**"
+      - "web/**"
+      - "sim/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - "guard/**"
+      - "privd/**"
+      - "privweb/**"
+      - "web/**"
+      - "sim/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 并发：推送（push）各跑各的，后来的推送不会取消已经开始的运行（每个提交一组）；只有同一个拉取请求上
+# 更新的推送取消旧的运行。协调者的进行中快照在提交说明里写 [skip ci]：GitHub 只看这次推送最上面那个提交的说明，
+# 带 [skip ci] 就根本不建运行（所以也不会取消任何运行）。已验收的提交要单独推送，或者放在最上面推送；
+# 和快照一起推送、快照在最上面时它没有运行，要手动触发（workflow_dispatch）
+concurrency:
+  group: firmware-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  vm:
+    runs-on: ubuntu-24.04
+    # 固件升级的测试（D96）多出一次出镜像和一次真的 sysupgrade、重启
+    timeout-minutes: 90
+    env:
+      OWRT: /home/runner/owrt
+      # 虚拟机测试的镜像带测试用的发布公钥（引擎、固件升级的测试，firmware/qemu/tests/test_vm_upgrade.py、
+      # test_vm_firmware_upgrade.py，D84、D96）
+      TEST_RELEASE_KEY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 系统软件包
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            qemu-system-x86 qemu-utils zstd gawk file rsync unzip \
+            iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
+            python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
+            simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
+          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和 TCP 上的测试）直接接 swtpm，卸掉它
+          sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
+          # 有 KVM 就用（QEMU 以 root 运行），没有就退回纯软件模拟，慢一些
+          ls -l /dev/kvm || true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Rust 的 musl 目标
+        run: rustup target add x86_64-unknown-linux-musl
+
+      # 隧道程序 mask-tunnel（本项目编的 sing-box，D95；外部世界的 VPS 也用它），和 sim.yml 共用缓存
+      - name: 恢复隧道程序（mask-tunnel）缓存
+        id: singbox
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            sim/bin/mask-tunnel
+            sim/bin/mask-tunnel-next
+            sim/bin/mask-tunnel-unpatched
+          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+
+      - name: 编译隧道程序（mask-tunnel）
+        if: steps.singbox.outputs.cache-hit != 'true'
+        run: sim/build-singbox.sh
+
+      - name: 保存隧道程序（mask-tunnel）缓存
+        if: steps.singbox.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            sim/bin/mask-tunnel
+            sim/bin/mask-tunnel-next
+            sim/bin/mask-tunnel-unpatched
+          key: ${{ steps.singbox.outputs.cache-primary-key }}
+
+      # Xray（D124）：模拟世界里的 Xray 服务端用 sim/bin/xray 和上一个大版本 sim/bin/xray-old；模拟环境的路由器也用
+      # sim/bin/xray（固件里的由 firmware/build.sh 另编）。版本、提交和换掉的模块只在 sim/build-xray.sh 里
+      - name: 恢复 Xray 缓存
+        id: xray
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            sim/bin/xray
+            sim/bin/xray-old
+          key: xray-${{ runner.os }}-${{ hashFiles('sim/build-xray.sh') }}
+
+      - name: 编译 Xray
+        if: steps.xray.outputs.cache-hit != 'true'
+        run: sim/build-xray.sh
+
+      - name: 保存 Xray 缓存
+        if: steps.xray.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            sim/bin/xray
+            sim/bin/xray-old
+          key: ${{ steps.xray.outputs.cache-primary-key }}
+
+      # Tailscale 的测试（D86）：外部世界里的 Headscale（sim/build-headscale.sh，版本固定）
+      - name: 恢复 Headscale 缓存
+        id: headscale
+        uses: actions/cache/restore@v4
+        with:
+          path: sim/bin/headscale
+          key: headscale-${{ runner.os }}-${{ hashFiles('sim/build-headscale.sh') }}
+
+      - name: 编译 Headscale
+        if: steps.headscale.outputs.cache-hit != 'true'
+        run: sim/build-headscale.sh
+
+      - name: 保存 Headscale 缓存
+        if: steps.headscale.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: sim/bin/headscale
+          key: ${{ steps.headscale.outputs.cache-primary-key }}
+
+      # Image Builder、工具链和固件里的静态 mask-tunnel；下载的东西 build.sh 会按官方 sha256sums 校验
+      - name: 恢复 OpenWrt 下载缓存
+        id: owrt
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/*.tar.zst
+            ${{ env.OWRT }}/sha256sums
+            ${{ env.OWRT }}/out/mask-tunnel
+            ${{ env.OWRT }}/out/mask-tunnel-next
+            ${{ env.OWRT }}/out/mask-tunnel-unpatched
+          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+
+      # 自己编的内核模块（kmod-tpm-crb，D82，firmware/build-kmods.sh）：键里有发行版版本和配方的哈希，
+      # 换了发行版或改了配方就重新编（脚本自己还按同样的规则找输出目录，build.sh 再核对内核包）
+      - name: OpenWrt 版本
+        run: |
+          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
+          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
+          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+
+      - name: 恢复内核模块缓存
+        id: kmods
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.OWRT }}/kmods
+          key: kmods-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh') }}
+
+      - name: 缓存 Rust 编译结果
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-musl-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      # 管理界面的前端（firmware/build.sh 先编译它，再编进 privweb）
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 出镜像
+        run: firmware/build.sh
+
+      # 固件升级的测试（§14.2、D96，firmware/qemu/tests/test_vm_firmware_upgrade.py）还要一个序号加一的镜像：
+      # 编译结果、内核模块、隧道程序都沿用上一步的，只重新出镜像
+      - name: 出第二个镜像（固件升级的测试）
+        run: FIRMWARE_COUNTER=2 OUT_DIR=firmware/out-next firmware/build.sh
+
+      # 只给 IPv6 的运营商（firmware/qemu/tests/test_vm_ipv6.py，§6.10）：测试用的另一台虚拟机，用同一个 Image Builder
+      # 和上一步编出的隧道程序
+      - name: 出只给 IPv6 的运营商的镜像（IPv6 上联的测试）
+        run: firmware/qemu/isp6/build.sh
+
+      # guard 的规则和 privd 生成的集合脚本在镜像里那一版 nftables（25.12 是 1.1.6）上加载、列出：
+      # chroot 进 Image Builder 刚装好的根文件系统用它的 nft（sim.yml 测运行机上的 1.0.9）
+      - name: guard：用镜像里的 nft 加载、列出（需要 root）
+        run: |
+          root=$(ls -d "$OWRT"/openwrt-imagebuilder-*/build_dir/target-x86_64_musl/root-x86 | head -1)
+          test -x "$root/usr/sbin/nft"
+          bin=$(cargo test --test nft_apply --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .target.name == "nft_apply") | .executable')
+          sudo PRIVD_NFT_TEST=1 PRIVD_NFT_ROOT="$root" "$bin" --nocapture
+
+      - name: 保存内核模块缓存
+        if: steps.kmods.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.OWRT }}/kmods
+          key: ${{ steps.kmods.outputs.cache-primary-key }}
+
+      - name: 保存 OpenWrt 下载缓存
+        if: steps.owrt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/*.tar.zst
+            ${{ env.OWRT }}/sha256sums
+            ${{ env.OWRT }}/out/mask-tunnel
+            ${{ env.OWRT }}/out/mask-tunnel-next
+            ${{ env.OWRT }}/out/mask-tunnel-unpatched
+          key: ${{ steps.owrt.outputs.cache-primary-key }}
+
+      # 浏览器的测试（firmware/qemu/tests/test_vm_ui.py）：和 sim.yml 一样，用运行机上的 Chrome
+      - name: Playwright
+        run: |
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install -g playwright@1.63.0
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+          echo "NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+
+      # 引擎、固件升级的测试在运行机上签发布包（privd-release，§14.1、§14.2）
+      - name: 发布工具
+        run: cargo build -p privd --bin privd-release
+
+      - name: 虚拟机测试（抓包）
+        run: sudo -E python3 -m pytest firmware/qemu/tests -v -rfEs -p no:cacheprovider
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-logs
+          path: |
+            /run/masksim/*.log
+            /run/masksim/*.pcap
+            firmware/out/build.log
+            firmware/out-next/build.log
+          if-no-files-found: ignore
+
+  # WiFi 的测试变体（WIFI_TEST=1 firmware/build.sh，§6.5）：镜像里多一个模拟射频的内核模块（mac80211_hwsim），
+  # 虚拟机里射频做 AP、另一个射频当手机连它（firmware/qemu/tests/test_wifi_hwsim.py；固件升级那一项还要序号加一的
+  # 测试变体镜像）。模拟射频在虚拟机自己的内核里，和运行机的内核无关；只要 QEMU 跑得起来就能测。缓存只读上面那个
+  # 任务存下的，不重复保存。
+  wifi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OWRT: /home/runner/owrt
+      WIFI_TEST: "1"
+      TEST_RELEASE_KEY: "1"
+      SETUP_WIFI_SSID: Setup-Test_nomap
+      SETUP_WIFI_PASSWORD: setup-test-pw
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 系统软件包
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            qemu-system-x86 qemu-utils zstd gawk file rsync unzip \
+            iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
+            python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
+            simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
+          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和 TCP 上的测试）直接接 swtpm，卸掉它
+          sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
+          ls -l /dev/kvm || true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Rust 的 musl 目标
+        run: rustup target add x86_64-unknown-linux-musl
+
+      - name: 恢复隧道程序（mask-tunnel）缓存
+        id: singbox
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            sim/bin/mask-tunnel
+            sim/bin/mask-tunnel-next
+            sim/bin/mask-tunnel-unpatched
+          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+
+      - name: 编译隧道程序（mask-tunnel）
+        if: steps.singbox.outputs.cache-hit != 'true'
+        run: sim/build-singbox.sh
+
+      # Tailscale 的测试（D86）：外部世界里的 Headscale（sim/build-headscale.sh，版本固定）
+      - name: 恢复 Headscale 缓存
+        id: headscale
+        uses: actions/cache/restore@v4
+        with:
+          path: sim/bin/headscale
+          key: headscale-${{ runner.os }}-${{ hashFiles('sim/build-headscale.sh') }}
+
+      - name: 编译 Headscale
+        if: steps.headscale.outputs.cache-hit != 'true'
+        run: sim/build-headscale.sh
+
+      - name: 保存 Headscale 缓存
+        if: steps.headscale.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: sim/bin/headscale
+          key: ${{ steps.headscale.outputs.cache-primary-key }}
+
+      - name: 恢复 OpenWrt 下载缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/*.tar.zst
+            ${{ env.OWRT }}/sha256sums
+            ${{ env.OWRT }}/out/mask-tunnel
+            ${{ env.OWRT }}/out/mask-tunnel-next
+            ${{ env.OWRT }}/out/mask-tunnel-unpatched
+          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+
+      - name: OpenWrt 版本
+        run: |
+          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
+          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
+          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+
+      - name: 恢复内核模块缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.OWRT }}/kmods
+          key: kmods-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh') }}
+
+      - name: 恢复 Rust 编译结果
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-musl-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 出 WiFi 测试变体的镜像
+        run: firmware/build.sh
+
+      # 固件升级保留用户的 WiFi（D101，test_wifi_hwsim.py 的升级那一项）：序号加一的测试变体镜像，编译结果沿用上一步的
+      - name: 出第二个测试变体镜像（固件升级）
+        run: FIRMWARE_COUNTER=2 OUT_DIR=firmware/out-wifitest-next firmware/build.sh
+
+      # 升级那一项在运行机上签发布包（privd-release，§14.2）
+      - name: 发布工具
+        run: cargo build -p privd --bin privd-release
+
+      - name: 测试变体里有模拟射频，正式镜像的输出目录没被碰
+        run: |
+          grep -q '^kmod-mac80211-hwsim ' firmware/out-wifitest/*.manifest \
+            || { echo "::error::测试变体的镜像里没有 kmod-mac80211-hwsim（Image Builder 的软件源里没找到？见 firmware/out-wifitest/build.log）"; exit 1; }
+          test ! -e firmware/out
+
+      - name: 虚拟机里的 WiFi 测试（模拟射频）
+        run: |
+          img=$(ls "$PWD"/firmware/out-wifitest/*-generic-squashfs-combined.img.gz)
+          # 跳过（没认出是测试变体）也算失败：-rs 列出原因，再查一遍结果里没有 skipped
+          sudo -E WIFI_TEST=1 VM_IMAGE="$img" VM_DIR="$PWD/firmware/out-wifitest/vm" \
+            python3 -m pytest firmware/qemu/tests/test_wifi_hwsim.py -v -rfEs -p no:cacheprovider | tee /tmp/wifi-test.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          ! grep -q ' skipped' /tmp/wifi-test.txt || { echo "::error::WiFi 测试被跳过了"; exit 1; }
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-wifi-logs
+          path: |
+            /run/masksim/*.log
+            /run/masksim/*.pcap
+            firmware/out-wifitest/build.log
+          if-no-files-found: ignore

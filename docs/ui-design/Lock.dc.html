@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>路由器</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column;justify-content:space-between;padding:72px 24px 32px}
+.mid{display:flex;flex-direction:column;gap:18px}
+.badge{width:64px;height:64px;border-radius:50%;background:#E3E8EC;color:#33414C;display:flex;align-items:center;justify-content:center}
+h1{margin:0;font-size:26px;font-weight:700}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;color:#55636E;font-weight:500}
+.inp{min-height:48px;border:1px solid #C9D2D9;border-radius:12px;padding:10px 14px;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;width:100%}
+.inp:focus-visible,.btn:focus-visible,.sel:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid #0B776E;background:#0B776E;color:#FFFFFF;font:inherit;font-size:16px;font-weight:600;cursor:pointer;width:100%}
+.fp{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.sel{min-height:44px;border:1px solid #C9D2D9;border-radius:10px;padding:8px 10px;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px}
+.foot{display:flex;justify-content:center}
+</style>
+</helmet>
+<div class="scr" style="min-height: 844px">
+<div class="mid">
+<span class="badge"><svg style="width:30px;height:30px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></span>
+<div>
+<h1>设备已锁定</h1>
+<p class="mut" style="margin:6px 0 0">断电重启后需要解锁。解锁之前，连着这台设备的手机和电脑都上不了网。</p>
+</div>
+<form class="mid" style="gap:12px">
+<div class="fld"><label for="pw">管理员密码</label><input id="pw" class="inp" type="password" value="••••••••••" autocomplete="current-password"></div>
+<button class="btn" type="submit">解锁</button>
+</form>
+</div>
+<div class="foot"><label class="sm mut" style="display:flex;align-items:center;gap:8px">语言<select class="sel"><option>简体中文</option><option>繁體中文</option><option>فارسی</option><option>Русский</option><option>Português (Brasil)</option><option>Français</option><option>English</option><option>Bahasa Indonesia</option></select></label></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

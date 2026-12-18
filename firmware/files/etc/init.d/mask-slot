@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# 新固件试启动时的看门狗（DESIGN.md §14.5、D135）：/usr/libexec/mask/slot-watch。只在正在运行的系统是试启动的
+# 那一个（环境块的 trial）、还没确认时工作，别的时候马上退出。不依赖 privd：privd 起不来时也要能回到原来的系统
+
+START=12
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/libexec/mask/slot-watch
+	procd_set_param stderr 1
+	procd_close_instance
+}

@@ -1,0 +1,192 @@
+# 上游跟踪和漏洞扫描（D98，tools/upstream/check.py）的复查记录：已经复查、确认暂不处理的条目。
+# 每条写明 id（报告里"复查记录用的名字"）、原因（为什么暂不处理：不影响本产品的哪一部分、等上游的哪个版本……）、
+# 复查日期（到了这一天重新报告；不要写得太远，一般不超过三个月）。用不到的条目报告里会列出来，删掉。
+#
+# [[reviewed]]
+# id = "GO-2026-0000"
+# reason = "只影响 Windows 上的实现，设备上的引擎是 Linux 版"
+# until = 2027-03-01
+
+# ---- 引擎（隧道程序）：2026-12-05 换到 sing-box 1.14.7、Go 1.27.4 时复查；2026-12-15 换到 sing-box 1.14.9、Go 1.27.5 时
+# 重新复查（L1 以后有了 WebSocket、gRPC 传输和 SSH 出站，L9 有了 OpenVPN、OpenConnect） ----
+# 依据：privd 生成的引擎配置（privd/src/singbox.rs）；Clash API 只监听 127.0.0.1、带口令；没有 services（API 服务）；
+# gRPC 传输用不带 with_grpc 标签的精简实现（transport/v2ray/grpc_lite.go），不用 google.golang.org/grpc；
+# auto_route 为 false（防火墙和路由由 privd 自己管理）；引擎只用 run 命令启动。编进引擎的包按
+# `go list -deps -tags <build-singbox.sh 的标签> ./cmd/sing-box` 查，编进去的函数按程序里的函数名表查
+# （去掉符号的程序里仍有，例如 `grep -caF 'github.com/pion/dtls/v3.(*Conn).Handshake' sim/bin/mask-tunnel`）。
+
+[[reviewed]]
+id = "GHSA-j6qf-3m9c-vwj3"
+reason = "chi 的 ClientIPFromXFF：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.4.0 以后删掉"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-5774"
+reason = "chi 的 RealIP 中间件：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-5775"
+reason = "chi 的 RealIP 中间件：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-5777"
+reason = "chi 的 RealIP 中间件：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-4762"
+reason = "gRPC 只用在 API 服务（配置里的 services）、api 子命令和守护进程；privd 生成的配置没有 services，引擎只用 run 命令启动，运行时不执行 gRPC 的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-6061"
+reason = "gRPC 只用在 API 服务（配置里的 services）、api 子命令和守护进程；privd 生成的配置没有 services，引擎只用 run 命令启动，运行时不执行 gRPC 的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-6348"
+reason = "gRPC 只用在 API 服务（配置里的 services）、api 子命令和守护进程；privd 生成的配置没有 services，引擎只用 run 命令启动，运行时不执行 gRPC 的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-6441"
+reason = "gRPC 只用在 API 服务（配置里的 services）、api 子命令和守护进程；privd 生成的配置没有 services，引擎只用 run 命令启动，运行时不执行 gRPC 的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-6443"
+reason = "gRPC 只用在 API 服务（配置里的 services）、api 子命令和守护进程；privd 生成的配置没有 services，引擎只用 run 命令启动，运行时不执行 gRPC 的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2025-3638@github.com/metacubex/utls"
+reason = "分支 v1.9.0-alpha.1 的 UConn 握手（u_handshake_client.go 的 clientHandshake）已经检查 TLS 1.3 的降级标记，和上游 1.7.0 的修复（f8892761）相同；对照了上游 1.6.7、1.7.0 和分支的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-4509@github.com/metacubex/utls"
+reason = "分支 v1.9.0-alpha.1 的 BoringGREASEECH 只剩 HKDF-SHA256 + AES-128-GCM 一种候选，和上游 1.8.1 的修复（24bd1e05）相同；对照了上游 1.8.0、1.8.1 和分支的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-4512@github.com/metacubex/utls"
+reason = "分支 v1.9.0-alpha.1 的 HelloChrome_120 最后带 UtlsPaddingExtension（BoringPaddingStyle），和上游 1.8.2 的修复（8fe0b08e）相同；对照了上游 1.8.1、1.8.2 和分支的代码"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2023-1792@github.com/sagernet/cors"
+reason = "只用在 Clash API（只监听 127.0.0.1、带口令）和 API 服务（配置里没有）；局域网、外网的设备和浏览器都连不到这个接口"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2024-2883@github.com/sagernet/cors"
+reason = "只用在 Clash API（只监听 127.0.0.1、带口令）和 API 服务（配置里没有）；局域网、外网都发不了预检请求到这个接口"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2024-2977@github.com/sagernet/nftables"
+reason = "sing-tun 只在 auto_redirect 时用 nftables（redirect_*.go）；privd 生成的配置 auto_route 为 false、没有 auto_redirect，防火墙由 privd 自己管理；bridge 协议没有配置"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-6940@github.com/sagernet/ws"
+reason = "WebSocket 传输（L1）的客户端按帧流式读进调用方的缓冲区（transport/v2raywebsocket/conn.go 的 wsutil.Reader.Read），不按帧头声明的长度分配；控制帧先查长度不超过 125 字节再读。按声明的长度分配的 ws.ReadFrame、wsutil.ReadServerData 这些只用在 OCM 服务（配置里没有）和 Clash API 的 WebSocket 接口（只监听 127.0.0.1、带口令）。2026-12-15 对照 sing-box 1.14.9 和分支 acfe8907c854 的代码复查"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-6824"
+reason = "chi 的 SupressNotFound 中间件：sing-box 1.14.9 的代码里没有调用，也没有编进引擎（只用到路由、RequestSize 和调试用的 Profiler 中间件）。sing-box 带上 chi 5.5.0 以后删掉"
+until = 2027-03-01
+
+# ---- Xray（D124）：2026-12-15 换到 v26.11.9（提交 676eaf66f8f0）、Go 1.27.5 时复查 ----
+# 依据：privd 生成的 Xray 配置（privd/src/xray.rs）只有 127.0.0.1 上带认证的 SOCKS 入站和 VLESS、VMess、Trojan 出站
+# （XHTTP、mKCP、TCP 的 HTTP 头伪装、RAW、WebSocket、HTTPUpgrade、gRPC，TLS、REALITY），finalmask 只用 privd 认得的
+# 几种伪装；没有 API、路由规则里没有 geodata。编进去的函数按程序里的函数名表查（去掉符号的程序里仍有，
+# 例如 `grep -caF 'github.com/pion/dtls/v3.(*Conn).Handshake' sim/bin/xray` 是 0）。用 xray: 开头的名字，和引擎的分开
+
+[[reviewed]]
+id = "xray:GO-2026-7040"
+reason = "pion/dtls 只经 pion/stun 进来（finalmask 的 realm），握手、读写的代码没有编进 Xray（函数名表里只有这个包的 init）"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7056"
+reason = "pion/dtls 只经 pion/stun 进来（finalmask 的 realm），握手、读写的代码没有编进 Xray（函数名表里只有这个包的 init）"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7057"
+reason = "pion/dtls 只经 pion/stun 进来（finalmask 的 realm），握手、读写的代码没有编进 Xray（函数名表里只有这个包的 init）"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7066"
+reason = "pion/dtls 只经 pion/stun 进来（finalmask 的 realm），握手、读写的代码没有编进 Xray（函数名表里只有这个包的 init）"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7068"
+reason = "pion/dtls 只经 pion/stun 进来（finalmask 的 realm），握手、读写的代码没有编进 Xray（函数名表里只有这个包的 init）"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7069"
+reason = "pion/dtls 只经 pion/stun 进来（finalmask 的 realm），握手、读写的代码没有编进 Xray（函数名表里只有这个包的 init）"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-5932"
+reason = "golang.org/x/crypto/openpgp 没有编进 Xray（函数名表里没有这个包）；这一条按整个模块报告"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7051"
+reason = "x/net/idna 只处理 Xray 配置里的名字：HTTP/3 请求的主机（XHTTP 的 host，http3/request_writer.go）、路由规则的域名、finalmask xdns 的域名，都来自 privd 生成的配置（privd 限制了长度和字符），网络上的对方和局域网的设备送不进来；Go 标准库里的同一条由 go1.27.5 修好。Xray 带上 x/net 0.64.0 以后删掉"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-7052"
+reason = "这一条在 x/net 里只涉及 x/net/http2 服务端的尾部处理（responseWriterState），没有编进 Xray（函数名表里没有 x/net/http2.(*responseWriterState)）；标准库里的 ReverseProxy 和 http2 部分由 go1.27.5 修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2023-2160@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2024-2459@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2024-2682@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2024-3302@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2025-3735@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2025-4017@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2025-4233@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01
+
+[[reviewed]]
+id = "xray:GO-2026-5676@github.com/apernet/quic-go"
+reason = "分支 v0.61.1-0.20260806010916-184d081eef3e 以上游 quic-go v0.61.0 为基础（v0.61.0 的提交 579ee19d 是 184d081eef3e 的祖先，2026-12-15 用分支仓库的历史核对），这一条在上游 0.59.1 或更早已经修好"
+until = 2027-03-01

@@ -1,0 +1,28 @@
+#!/bin/sh
+# 只在 WiFi 测试变体里（WIFI_TEST=1 firmware/build.sh，firmware/files-wifitest/）。模拟射频（mac80211_hwsim）什么频段
+# 都支持，OpenWrt 生成配置时挑最高的（6 GHz、自动选信道），虚拟机里起不来：射频被检测到时，在 09-mask-wifi-log
+# （生成配置、restore、quiet）之后、10-wifi-detect（让 netifd 用上配置）之前，把还不是 2.4 GHz 的射频固定在
+# 2.4 GHz 的 1 信道，开机就发出 AP，和真射频一样；第三个模拟射频（hwsim2）不做 AP，测试里当手机
+# （firmware/qemu/tests/test_wifi_hwsim.py）。只改射频（wifi-device）的这几项，不碰 AP 的名称、密码、加密方式。
+# 和平台脚本（/usr/libexec/mask/wifi）用同一把锁，不和首次启动时的 restore 同时改；commit 不带 WiFi 上联的临时改动
+[ "${ACTION}" = "add" ] && [ -f /etc/config/wireless ] || exit 0
+. /lib/functions.sh
+. /usr/libexec/mask/wlup-lib.sh
+_pin() {
+	local band path
+	config_get band "$1" band
+	config_get path "$1" path
+	if [ "$band" != 2g ]; then
+		uci set "wireless.$1.band=2g"
+		uci set "wireless.$1.channel=1"
+		uci set "wireless.$1.htmode=HT20"
+	fi
+	case "$path" in */hwsim2) uci set "wireless.$1.disabled=1" ;; esac
+}
+mkdir -p /var/run/mask
+(
+	flock 9
+	config_load wireless
+	config_foreach _pin wifi-device
+	wl_commit
+) 9> /var/run/mask/wifi.lock

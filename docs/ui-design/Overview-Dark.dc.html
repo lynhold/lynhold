@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>总览 · 深色模式</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#0C1216;color:#DCE4E9;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column;color-scheme:dark}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#131B21;border:1px solid #26323A;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.cap{font-size:13px;color:#8E9DA7;font-weight:500;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.row+.row{border-top:1px solid #1F2A31}
+.rl{display:flex;align-items:center;gap:10px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.mut{color:#8E9DA7}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #33414B;background:#18222A;color:#DCE4E9;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn:focus-visible,a:focus-visible{outline:2px solid #45BFB2;outline-offset:2px}
+.btn.dng{border-color:#F07A62;color:#F59A87}
+.btn[disabled]{color:#7C8A94;background:#11181D;border-color:#222D34;cursor:not-allowed}
+.act{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.act .btn{flex-direction:column;min-height:76px;padding:10px;gap:4px;font-size:14px;line-height:1.3;text-align:center}
+.act small{font-size:11.5px;font-weight:400}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #33414B;color:#AAB7C0;white-space:nowrap;background:#131B21}
+.ic{flex:none;width:20px;height:20px}
+.ok{color:#45BFB2}
+.hero{background:#0F2B28;border:1px solid #1E5048;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:center}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#45BFB2;color:#062421;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:26px;line-height:1.2;font-weight:700;color:#8FE6DA}
+.hero p{margin:2px 0 0;font-size:14px;color:#BFE3DD}
+.hop{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:start}
+.rail{display:flex;flex-direction:column;align-items:center;align-self:stretch}
+.dot{width:12px;height:12px;border-radius:50%;background:#45BFB2;margin-top:5px;flex:none}
+.dot.me{background:#131B21;border:3px solid #45BFB2}
+.ln{flex:1;width:3px;margin:4px 0;min-height:22px;background:repeating-linear-gradient(180deg,#45BFB2 0 5px,transparent 5px 9px)}
+.hb{padding-bottom:14px;min-width:0}
+.hn{font-weight:600}
+.hs{font-size:13px;color:#8E9DA7}
+.hv{font-size:13px;color:#6FD3C6;padding-top:2px}
+.stat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat a{color:inherit;text-decoration:none}
+.big{font-size:22px;font-weight:650;line-height:1.2}
+.tb{width:390px;height:84px;background:#131B21;border-top:1px solid #26323A;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 4px 14px}
+.tb a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;text-decoration:none;font-size:11.5px;color:#8E9DA7;border-radius:10px}
+.tb a[aria-current="page"]{color:#45BFB2;font-weight:600}
+.tb svg{width:24px;height:24px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1100px">
+<header class="top">
+<h1 class="ttl">总览</h1>
+<span class="chip">全局模式</span>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="当前状态">
+<span class="badge"><svg class="ic" style="width:28px;height:28px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg></span>
+<div>
+<h2>已保护</h2>
+<p>所有流量都经加密隧道出去</p>
+</div>
+</section>
+
+<section class="card" aria-label="当前线路">
+<div class="cap"><span>当前线路 · 多跳</span><a class="mono ok" href="Exit.dc.html" style="text-decoration:none">切换 ›</a></div>
+<div>
+<div class="hop"><span class="rail"><span class="dot me"></span><span class="ln"></span></span><div class="hb"><div class="hn">本设备</div><div class="hs">上联 eth0</div></div><span></span></div>
+<div class="hop"><span class="rail"><span class="dot"></span><span class="ln"></span></span><div class="hb"><div class="hn">入口-1</div><div class="hs">第 1 跳 · 群组「入口」· REALITY</div></div><span class="hv mono">38 ms</span></div>
+<div class="hop"><span class="rail"><span class="dot"></span><span class="ln"></span></span><div class="hb"><div class="hn">出口-2</div><div class="hs">第 2 跳 · 群组「出口」· WireGuard</div></div><span class="hv mono">142 ms</span></div>
+<div class="hop"><span class="rail"><span class="dot"></span></span><div class="hb" style="padding-bottom:0"><div class="hn">外部看到的出口 IP</div><div class="hs"><span class="mono">198.51.100.20</span> · 德国</div><div class="hs mono">2001:db8::20</div></div><span></span></div>
+</div>
+</section>
+
+<section class="act" aria-label="常用操作">
+<a class="btn" href="Exit.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"></circle><circle cx="18" cy="6" r="2"></circle><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"></path></svg>切换线路</a>
+<button class="btn" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>换个出口 IP</button>
+<button class="btn" type="button" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"></path></svg>新 Tor 身份<small>当前不是 Tor 链</small></button>
+<button class="btn dng" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.5 7a8 8 0 1 0 11 0"></path></svg>紧急断网</button>
+</section>
+
+<section class="card" aria-label="安全状态">
+<div class="cap"><span>安全状态</span></div>
+<div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>防火墙兜底</span><span class="sm mut">已加载</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>DNS 跟随出口</span><span class="sm mut">由出口解析</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>IPv6</span><span class="sm mut">经隧道</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>对时</span><span class="sm mut">RTC 正常 · 时间源一致</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>上联</span><span class="sm mut">eth0（主）</span></div>
+</div>
+</section>
+
+<section class="stat" aria-label="统计">
+<a class="card" href="Devices.dc.html"><span class="sm mut">在线设备</span><span class="big">7 台</span></a>
+<div class="card"><span class="sm mut">当前吞吐</span><span class="big mono" style="font-size:18px">↓ 42 · ↑ 6 Mbps</span></div>
+</section>
+
+</main>
+<nav class="tb" aria-label="主导航">
+<a href="Main.dc.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg><span>总览</span></a>
+<a href="Exit.dc.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"></circle><circle cx="18" cy="6" r="2"></circle><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"></path></svg><span>线路</span></a>
+<a href="Nodes.dc.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"></rect><rect x="4" y="14" width="16" height="6" rx="1.5"></rect><path d="M8 7h.01M8 17h.01"></path></svg><span>节点</span></a>
+<a href="Devices.dc.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="10" rx="1.5"></rect><path d="M7 19h5"></path><rect x="17" y="9" width="4" height="10" rx="1"></rect></svg><span>设备</span></a>
+<a href="More.dc.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg><span>更多</span></a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

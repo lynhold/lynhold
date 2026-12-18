@@ -1,0 +1,305 @@
+--- sing-tun.orig/flow_nat.go
++++ sing-tun/flow_nat.go
+@@ -1,9 +1,12 @@
+ package tun
+ 
+ import (
++	crand "crypto/rand"
++	"encoding/binary"
+ 	"net/netip"
+ 	"runtime"
+ 	"sync"
++	"time"
+ 
+ 	"github.com/sagernet/sing-tun/gtcpip/header"
+ 	"github.com/sagernet/sing/contrab/maphash"
+@@ -12,6 +15,13 @@
+ const (
+ 	natSelectorMin = 49152
+ 	natSelectorMax = 65535
++	// natReleaseHold: a TCP selector a flow gave up stays off-limits this long for the same server and port.
++	// A selector is the source port of the flow at the peer, and a peer that still holds the old 4-tuple in
++	// TIME_WAIT gives a new SYN on it no reply (60 s in gVisor when a forwarder rather than a listener accepts
++	// connections, e.g. sing-box's own WireGuard endpoint)
++	natReleaseHold = 2 * time.Minute
++	// randomTCPTries: uniform draws before falling back to a scan
++	randomTCPTries = 64
+ )
+ 
+ type portNAT struct {
+@@ -27,8 +37,10 @@
+ }
+ 
+ type natShard struct {
+-	access sync.RWMutex
+-	flows  map[flowKey]*forwardFlow
++	access   sync.RWMutex
++	flows    map[flowKey]*forwardFlow
++	released map[flowKey]time.Time
++	purgeAt  int
+ }
+ 
+ func newPortNAT(port Port) *portNAT {
+@@ -47,6 +59,7 @@
+ 	}
+ 	for i := range nat.shards {
+ 		nat.shards[i].flows = make(map[flowKey]*forwardFlow)
++		nat.shards[i].released = make(map[flowKey]time.Time)
+ 	}
+ 	return nat
+ }
+@@ -74,9 +87,67 @@
+ 	shard := n.shard(key)
+ 	shard.access.Lock()
+ 	delete(shard.flows, key)
++	if key.protocol == uint8(header.TCPProtocolNumber) {
++		now := time.Now()
++		shard.released[key] = now
++		if len(shard.released) > shard.purgeAt {
++			for k, t := range shard.released {
++				if now.Sub(t) >= natReleaseHold {
++					delete(shard.released, k)
++				}
++			}
++			shard.purgeAt = max(256, 2*len(shard.released))
++		}
++	}
+ 	shard.access.Unlock()
+ }
+ 
++// usable: no flow holds the key, and (when hold is set) no flow gave it up less than natReleaseHold ago
++func (n *portNAT) usable(key flowKey, now time.Time, hold bool) bool {
++	shard := n.shard(key)
++	shard.access.RLock()
++	_, inUse := shard.flows[key]
++	releasedAt, released := shard.released[key]
++	shard.access.RUnlock()
++	return !inUse && !(hold && released && now.Sub(releasedAt) < natReleaseHold)
++}
++
++func randomUint32() uint32 {
++	var b [4]byte
++	_, _ = crand.Read(b[:])
++	return binary.LittleEndian.Uint32(b[:])
++}
++
++// allocateTCPSelector: a uniformly random selector (crypto/rand) that no flow uses and no flow to the same server
++// and port gave up within natReleaseHold. It does not depend on the client port, the clock or any earlier
++// instance: selectors carry nothing that links endpoints, engine runs or devices, and look like ordinary random
++// client ephemeral ports. A restarted engine knows nothing of the previous one's selectors; the chance that a new
++// flow lands on a 4-tuple the peer still holds is (the previous instance's recently closed flows to that server and
++// port) / 16384. When every selector is in use or held, the upstream rule (any selector not in use) applies.
++func (n *portNAT) allocateTCPSelector(portAddress, serverAddress netip.Addr, serverPort uint16) (uint16, flowKey, bool) {
++	protocol := uint8(header.TCPProtocolNumber)
++	rangeStart, rangeCount := n.selectorRange(protocol)
++	now := time.Now()
++	for range randomTCPTries {
++		candidate := rangeStart + uint16(randomUint32()%rangeCount)
++		key := n.reverseKeyFor(protocol, portAddress, serverAddress, serverPort, candidate)
++		if n.usable(key, now, true) {
++			return candidate, key, true
++		}
++	}
++	start := randomUint32()
++	for _, hold := range [2]bool{true, false} {
++		for i := uint32(0); i < rangeCount; i++ {
++			candidate := rangeStart + uint16((start+i)%rangeCount)
++			key := n.reverseKeyFor(protocol, portAddress, serverAddress, serverPort, candidate)
++			if n.usable(key, now, hold) {
++				return candidate, key, true
++			}
++		}
++	}
++	return 0, flowKey{}, false
++}
++
+ func (n *portNAT) reverseKeyFor(protocol uint8, portAddress, serverAddress netip.Addr, serverPort, selector uint16) flowKey {
+ 	if protocol == uint8(header.ICMPv4ProtocolNumber) || protocol == uint8(header.ICMPv6ProtocolNumber) {
+ 		return flowKey{
+@@ -101,6 +172,9 @@
+ }
+ 
+ func (n *portNAT) allocateSelector(protocol uint8, portAddress, serverAddress netip.Addr, serverPort, clientSelector uint16) (uint16, flowKey, bool) {
++	if protocol == uint8(header.TCPProtocolNumber) && n.selectorCount == 0 {
++		return n.allocateTCPSelector(portAddress, serverAddress, serverPort)
++	}
+ 	rangeStart, rangeCount := n.selectorRange(protocol)
+ 	if clientSelector != 0 &&
+ 		clientSelector >= rangeStart && uint32(clientSelector-rangeStart) < rangeCount {
+--- sing-tun.orig/flow_nat_selector_test.go
++++ sing-tun/flow_nat_selector_test.go
+@@ -0,0 +1,174 @@
++package tun
++
++import (
++	"net/netip"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-tun/gtcpip/header"
++)
++
++// Properties of the TCP selector allocator for ports without their own range (flow NAT through WireGuard and
++// Tailscale endpoints). sim/build-singbox.sh runs these before building; a regression fails the build.
++
++type selectorTestPort struct{ v4 netip.Addr }
++
++func (p selectorTestPort) PortAddresses() (netip.Addr, netip.Addr) { return p.v4, netip.Addr{} }
++func (selectorTestPort) PortMTU() uint32                           { return 1408 }
++func (selectorTestPort) AttachReturn(Return) error                 { return nil }
++func (selectorTestPort) DetachReturn(Return) error                 { return nil }
++func (selectorTestPort) WritePackets([][]byte) error               { return nil }
++
++const selectorTestFlows = 400
++
++var (
++	selectorTestTCP    = uint8(header.TCPProtocolNumber)
++	selectorTestServer = netip.MustParseAddr("203.0.113.80")
++)
++
++func selectorTestNAT(local netip.Addr) *portNAT { return newPortNAT(selectorTestPort{local}) }
++
++// selectors of selectorTestFlows short flows (allocated, then released) with client ports 40000, 40001, ...
++func selectorTestSequence(n *portNAT, local netip.Addr) []uint16 {
++	out := make([]uint16, 0, selectorTestFlows)
++	for i := 0; i < selectorTestFlows; i++ {
++		s, key, ok := n.allocateSelector(selectorTestTCP, local, selectorTestServer, 443, uint16(40000+i))
++		if !ok {
++			panic("no selector")
++		}
++		n.insert(key, &forwardFlow{})
++		n.delete(key)
++		out = append(out, s)
++	}
++	return out
++}
++
++// largest share of index-aligned pairs that differ by the same amount: about 1/16384 for independent uniform
++// sequences, 1 for identical or shifted ones
++func selectorTestAligned(a, b []uint16) float64 {
++	count := map[uint16]int{}
++	best := 0
++	for i := range a {
++		d := a[i] - b[i]
++		count[d]++
++		best = max(best, count[d])
++	}
++	return float64(best) / float64(len(a))
++}
++
++// P1: two endpoints (here even with the same tunnel address) allocating at the same moment yield unrelated selectors
++func TestSelectorsIndependentAcrossEndpoints(t *testing.T) {
++	for _, pair := range [][2]string{{"10.7.0.2", "10.8.0.2"}, {"10.7.0.2", "10.7.0.2"}} {
++		la, lb := netip.MustParseAddr(pair[0]), netip.MustParseAddr(pair[1])
++		a := selectorTestSequence(selectorTestNAT(la), la)
++		b := selectorTestSequence(selectorTestNAT(lb), lb)
++		if share := selectorTestAligned(a, b); share > 0.02 {
++			t.Errorf("endpoints %v: %.0f%% of %d selector pairs are aligned (first %v / %v)",
++				pair, 100*share, selectorTestFlows, a[:5], b[:5])
++		}
++	}
++}
++
++// P2: an engine restart (a new instance of the same endpoint at the same moment) does not start from a selector
++// that is a function of time or a constant
++func TestSelectorsCarryNoClockPhase(t *testing.T) {
++	local := netip.MustParseAddr("10.7.0.2")
++	const trials = 200
++	equal := 0
++	for i := 0; i < trials; i++ {
++		x, _, _ := selectorTestNAT(local).allocateSelector(selectorTestTCP, local, selectorTestServer, 443, 40000)
++		y, _, _ := selectorTestNAT(local).allocateSelector(selectorTestTCP, local, selectorTestServer, 443, 40000)
++		if x == y {
++			equal++
++		}
++	}
++	if equal > 5 {
++		t.Errorf("%d of %d back-to-back instances started from the same selector", equal, trials)
++	}
++	// and two instances side by side do not walk in step
++	a := selectorTestSequence(selectorTestNAT(local), local)
++	b := selectorTestSequence(selectorTestNAT(local), local)
++	if share := selectorTestAligned(a, b); share > 0.02 {
++		t.Errorf("back-to-back instances: %.0f%% of selector pairs aligned", 100*share)
++	}
++}
++
++// TCP selectors stay in 49152-65535, ignore the client port and are not sequential
++func TestSelectorsIgnoreClientPortAndAreNotSequential(t *testing.T) {
++	local := netip.MustParseAddr("10.7.0.2")
++	seen := map[uint16]bool{}
++	for i := 0; i < 200; i++ {
++		for _, client := range []uint16{40000, 50000} {
++			s, _, _ := selectorTestNAT(local).allocateSelector(selectorTestTCP, local, selectorTestServer, 443, client)
++			if s < natSelectorMin {
++				t.Fatalf("selector %d outside 49152-65535", s)
++			}
++			if client == 50000 {
++				seen[s] = true
++			}
++		}
++	}
++	if len(seen) < 190 {
++		t.Errorf("client port 50000 gave only %d distinct selectors in 200 instances", len(seen))
++	}
++	seq := selectorTestSequence(selectorTestNAT(local), local)
++	steps := 0
++	for i := 1; i < len(seq); i++ {
++		if d := seq[i] - seq[i-1]; d == 1 || d == 0xFFFF {
++			steps++
++		}
++	}
++	if steps > 3 {
++		t.Errorf("%d of %d consecutive selectors differ by one: %v", steps, len(seq)-1, seq[:8])
++	}
++}
++
++// a selector given up by a flow is not handed to another flow to the same server and port within natReleaseHold;
++// it is for another server, after the hold, and (upstream rule) when nothing else is free
++func TestSelectorsHoldPerServerAndPort(t *testing.T) {
++	local := netip.MustParseAddr("10.7.0.2")
++	n := selectorTestNAT(local)
++	key := func(server netip.Addr, port, s uint16) flowKey {
++		return n.reverseKeyFor(selectorTestTCP, local, server, port, s)
++	}
++	const held, free = uint16(50000), uint16(60000)
++	n.insert(key(selectorTestServer, 443, held), &forwardFlow{})
++	n.delete(key(selectorTestServer, 443, held))
++	now := time.Now()
++	if n.usable(key(selectorTestServer, 443, held), now, true) {
++		t.Fatal("released selector usable within the hold")
++	}
++	if !n.usable(key(selectorTestServer, 80, held), now, true) || !n.usable(key(netip.MustParseAddr("203.0.113.81"), 443, held), now, true) {
++		t.Fatal("hold leaks to another server or port")
++	}
++	if !n.usable(key(selectorTestServer, 443, held), now.Add(natReleaseHold+time.Second), true) {
++		t.Fatal("selector still held after natReleaseHold")
++	}
++	// every other selector for this server and port in use: the free one first, the held one only as the last resort
++	for s := uint32(natSelectorMin); s <= natSelectorMax; s++ {
++		if uint16(s) != held && uint16(s) != free {
++			n.insert(key(selectorTestServer, 443, uint16(s)), &forwardFlow{})
++		}
++	}
++	s, k, ok := n.allocateSelector(selectorTestTCP, local, selectorTestServer, 443, 40000)
++	if !ok || s != free {
++		t.Fatalf("got %d, want the free selector %d", s, free)
++	}
++	n.insert(k, &forwardFlow{})
++	if s, _, ok = n.allocateSelector(selectorTestTCP, local, selectorTestServer, 443, 40000); !ok || s != held {
++		t.Fatalf("got %d (%v), want the held selector %d as the last resort", s, ok, held)
++	}
++}
++
++// UDP keeps the upstream rule: the client port when it is in range and free, otherwise the counter
++func TestSelectorsUDPUnchanged(t *testing.T) {
++	local := netip.MustParseAddr("10.7.0.2")
++	n := selectorTestNAT(local)
++	udp := uint8(header.UDPProtocolNumber)
++	if s, _, _ := n.allocateSelector(udp, local, selectorTestServer, 53, 50001); s != 50001 {
++		t.Errorf("UDP in-range client port: got %d", s)
++	}
++	if s, _, _ := n.allocateSelector(udp, local, selectorTestServer, 53, 1000); s != natSelectorMin+1 {
++		t.Errorf("UDP counter: got %d", s)
++	}
++}

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Tor 网桥</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;color:#55636E;font-weight:500}
+.ta{min-height:96px;border:1px solid #C9D2D9;border-radius:10px;padding:10px 12px;background:#FFFFFF;color:#111B23;width:100%;resize:vertical;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;line-height:1.5}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible,a:focus-visible,input:focus-visible+.tr{outline:2px solid #0B776E;outline-offset:2px}
+.ic{flex:none;width:20px;height:20px}
+.ok{color:#0B6A62}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#E3E8EC;border-radius:12px;padding:3px;gap:3px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:transparent;font:inherit;font-size:14px;color:#33414C}
+.seg button[aria-pressed="true"]{background:#FFFFFF;color:#111B23;font-weight:600;box-shadow:0 1px 2px rgba(17,27,35,.14)}
+.bar{height:8px;border-radius:4px;background:#E3E8EC;overflow:hidden}
+.bar span{display:block;height:100%;background:#0B776E;border-radius:4px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.row+.row{border-top:1px solid #E6EBEF}
+.sw{position:relative;display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.tr{width:48px;height:28px;border-radius:14px;background:#AEB9C2;position:relative;display:inline-block}
+.tr::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+.tr{background:#0B776E}
+.sw input:checked+.tr::after{left:23px}
+.hint{border-radius:12px;padding:12px 14px;display:flex;gap:10px;font-size:14px;line-height:1.55;background:#FBECE9;color:#6E2014;border:1px solid #EBB5AA}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1150px">
+<header class="top">
+<a class="back" href="Exit.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>线路</a>
+<h1 class="ttl">Tor 网桥</h1>
+</header>
+<main class="main">
+
+<div class="seg" role="group" aria-label="传输方式">
+<button type="button" aria-pressed="false">obfs4</button>
+<button type="button" aria-pressed="true">WebTunnel</button>
+<button type="button" aria-pressed="false">Snowflake</button>
+</div>
+<p class="sm mut" style="margin:0 4px">WebTunnel 伪装成普通 HTTPS 网站，在 obfs4 被封的地方通常仍然可用。</p>
+
+<section class="card" aria-label="导入网桥">
+<div class="fld">
+<label for="lines">粘贴网桥行（一行一条）</label>
+<textarea id="lines" class="ta">webtunnel [2001:db8::1]:443 4A1B…7E9C url=https://example.com/a1b2c3
+webtunnel [2001:db8::2]:443 8D0F…21AB url=https://example.org/d4e5f6</textarea>
+</div>
+<div class="sm ok">已经由当前线路解析出地址，并写进 addr=：192.0.2.50:443、192.0.2.51:443。运行时不需要 DNS。</div>
+<div class="two">
+<button class="btn" type="button">向 Tor 申请网桥</button>
+<button class="btn pri" type="button">导入</button>
+</div>
+<p class="sm mut" style="margin:0">也可以从 Tor 官方网站、Telegram 机器人或邮件获取网桥行。申请时经当前可用的线路发出。</p>
+</section>
+
+<section class="card" aria-label="连接进度">
+<div class="cap">连接 Tor 网络</div>
+<div class="bar" role="progressbar" aria-valuenow="85" aria-valuemin="0" aria-valuemax="100" aria-label="引导进度"><span style="width:85%"></span></div>
+<div class="sm mut">85% · 正在建立电路</div>
+<div>
+<div class="row"><span class="mono">192.0.2.50:443</span><span class="sm ok">已连接</span></div>
+<div class="row"><span class="mono">192.0.2.51:443</span><span class="sm mut">备用</span></div>
+</div>
+</section>
+
+<section class="card" aria-label="Snowflake 例外">
+<div class="row" style="min-height:44px">
+<div>
+<div style="font-weight:600">Snowflake 例外</div>
+<div class="sm mut">默认关闭。不开启就不能新建 Snowflake 链。</div>
+</div>
+<label class="sw"><input type="checkbox" aria-label="开启 Snowflake 例外"><span class="tr"></span></label>
+</div>
+<div class="hint" role="note">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3l9-16z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+<span>开启后，Snowflake 进程可以向任意地址发 UDP（只限 1024 以上端口），还会发出明文的 STUN 请求（不含你的数据）。这条例外只在 Snowflake 链生效时打开，切走后立即关上。</span>
+</div>
+</section>
+
+</main>
+<dc-import name="TabBar" active="exit" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1150}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

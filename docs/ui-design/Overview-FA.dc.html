@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>نمای کلی</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,"Noto Sans Arabic","Geeza Pro",sans-serif;font-size:15px;line-height:1.6;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:700;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.cap{font-size:13px;color:#55636E;font-weight:500;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.row+.row{border-top:1px solid #E6EBEF}
+.rl{display:flex;align-items:center;gap:10px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn:focus-visible,a:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.btn.dng{border-color:#B63B29;color:#97301F}
+.btn[disabled]{color:#6B7782;background:#F4F6F8;border-color:#DCE2E7;cursor:not-allowed}
+.act{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.act .btn{flex-direction:column;min-height:76px;padding:10px;gap:4px;font-size:14px;line-height:1.35;text-align:center}
+.act small{font-size:11.5px;font-weight:400}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.ic{flex:none;width:20px;height:20px}
+.ok{color:#0B776E}
+.flip{transform:scaleX(-1)}
+.hero{background:#E6F3F1;border:1px solid #B9DDD7;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:center}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#0B776E;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:26px;line-height:1.25;font-weight:700;color:#08564F}
+.hero p{margin:2px 0 0;font-size:14px;color:#1F4743}
+.hop{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:start}
+.rail{display:flex;flex-direction:column;align-items:center;align-self:stretch}
+.dot{width:12px;height:12px;border-radius:50%;background:#0B776E;margin-top:6px;flex:none}
+.dot.me{background:#FFFFFF;border:3px solid #0B776E}
+.ln{flex:1;width:3px;margin:4px 0;min-height:22px;background:repeating-linear-gradient(180deg,#0B776E 0 5px,transparent 5px 9px)}
+.hb{padding-bottom:14px;min-width:0}
+.hn{font-weight:600}
+.hs{font-size:13px;color:#55636E}
+.hv{font-size:13px;color:#0B6A62;padding-top:2px}
+.stat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat a{color:inherit;text-decoration:none}
+.big{font-size:22px;font-weight:700;line-height:1.25}
+.tb{width:390px;height:84px;background:#FFFFFF;border-top:1px solid #D6DDE3;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 4px 14px}
+.tb a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;text-decoration:none;font-size:11.5px;color:#55636E;border-radius:10px}
+.tb a[aria-current="page"]{color:#0B776E;font-weight:600}
+.tb svg{width:24px;height:24px}
+</style>
+</helmet>
+<div class="scr" dir="rtl" lang="fa" style="min-height: 1100px">
+<header class="top">
+<h1 class="ttl">نمای کلی</h1>
+<span class="chip">حالت سراسری</span>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="وضعیت فعلی">
+<span class="badge"><svg class="ic" style="width:28px;height:28px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg></span>
+<div>
+<h2>محافظت‌شده</h2>
+<p>همهٔ ترافیک از تونل رمزگذاری‌شده عبور می‌کند</p>
+</div>
+</section>
+
+<section class="card" aria-label="مسیر فعلی">
+<div class="cap"><span>مسیر فعلی · چندمرحله‌ای</span><a class="ok" href="Exit.dc.html" style="text-decoration:none">تغییر ‹</a></div>
+<div>
+<div class="hop"><span class="rail"><span class="dot me"></span><span class="ln"></span></span><div class="hb"><div class="hn">این دستگاه</div><div class="hs">لینک بالادست <bdi dir="ltr" class="mono">eth0</bdi></div></div><span></span></div>
+<div class="hop"><span class="rail"><span class="dot"></span><span class="ln"></span></span><div class="hb"><div class="hn">ورودی-۱</div><div class="hs">مرحلهٔ ۱ · گروه «ورودی» · <bdi dir="ltr">REALITY</bdi></div></div><span class="hv">۳۸ میلی‌ثانیه</span></div>
+<div class="hop"><span class="rail"><span class="dot"></span><span class="ln"></span></span><div class="hb"><div class="hn">خروجی-۲</div><div class="hs">مرحلهٔ ۲ · گروه «خروجی» · <bdi dir="ltr">WireGuard</bdi></div></div><span class="hv">۱۴۲ میلی‌ثانیه</span></div>
+<div class="hop"><span class="rail"><span class="dot"></span></span><div class="hb" style="padding-bottom:0"><div class="hn">IP خروجی که دیگران می‌بینند</div><div class="hs"><bdi dir="ltr" class="mono">198.51.100.20</bdi> · آلمان</div><div class="hs mono"><bdi dir="ltr">2001:db8::20</bdi></div></div><span></span></div>
+</div>
+</section>
+
+<section class="act" aria-label="کارهای پرکاربرد">
+<a class="btn" href="Exit.dc.html"><svg class="ic flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"></circle><circle cx="18" cy="6" r="2"></circle><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"></path></svg>تغییر مسیر</a>
+<button class="btn" type="button"><svg class="ic flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>IP خروجی جدید</button>
+<button class="btn" type="button" disabled><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"></path></svg>هویت جدید Tor<small>زنجیرهٔ فعلی Tor نیست</small></button>
+<button class="btn dng" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.5 7a8 8 0 1 0 11 0"></path></svg>قطع اضطراری</button>
+</section>
+
+<section class="card" aria-label="وضعیت امنیتی">
+<div class="cap"><span>وضعیت امنیتی</span></div>
+<div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>فایروال پشتیبان</span><span class="sm mut">فعال</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>DNS همراه خروجی</span><span class="sm mut">در خروجی حل می‌شود</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>IPv6</span><span class="sm mut">از طریق تونل</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>همگام‌سازی زمان</span><span class="sm mut">RTC سالم · منابع زمان یکسان</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>لینک بالادست</span><span class="sm mut"><bdi dir="ltr">eth0</bdi> (اصلی)</span></div>
+</div>
+</section>
+
+<section class="stat" aria-label="آمار">
+<a class="card" href="Devices.dc.html"><span class="sm mut">دستگاه‌های متصل</span><span class="big">۷ دستگاه</span></a>
+<div class="card"><span class="sm mut">توان عبوری فعلی</span><span class="big mono" style="font-size:18px"><bdi dir="ltr">↓ 42 · ↑ 6 Mbps</bdi></span></div>
+</section>
+
+</main>
+<nav class="tb" aria-label="ناوبری اصلی">
+<a href="Main.dc.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg><span>نمای کلی</span></a>
+<a href="Exit.dc.html"><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"></circle><circle cx="18" cy="6" r="2"></circle><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"></path></svg><span>مسیر</span></a>
+<a href="Nodes.dc.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"></rect><rect x="4" y="14" width="16" height="6" rx="1.5"></rect><path d="M16 7h.01M16 17h.01"></path></svg><span>گره‌ها</span></a>
+<a href="Devices.dc.html"><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="10" rx="1.5"></rect><path d="M7 19h5"></path><rect x="17" y="9" width="4" height="10" rx="1"></rect></svg><span>دستگاه‌ها</span></a>
+<a href="More.dc.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg><span>بیشتر</span></a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

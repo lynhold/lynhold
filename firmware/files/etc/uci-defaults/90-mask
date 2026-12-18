@@ -1,0 +1,94 @@
+#!/bin/sh
+# 首次启动时执行一次，早于网络（DESIGN.md §6.2、§6.7、§7.1 第 5 步）。
+. /lib/functions.sh
+
+# ---- 服务用户：uid 在构建时固定，和 /etc/guard/uids.nft 一致 ----
+# privboot：首次配置引导解析里联网的那一步（D76），guard 只让它在引导解析期间连 boot_entry 里的几项
+# privweb：管理界面的网关（§12.3），privd 的 socket 对它的组开放，请求按会话把关
+for u in singbox:1001 xray:1002 torpt:1003 torpt-wide:1004 privparse:1005 privboot:1006 privweb:1007 privportal:1008; do
+	name=${u%%:*}; id=${u##*:}
+	group_add "$name" "$id"
+	user_add "$name" "$id" "$id" "$name" /var/run/privd /bin/false
+done
+
+# ---- 上联口（WAN，eth1）：只做 DHCPv4，默认路由写进 uplink 表，不发主机名 ----
+# MAC、DHCP client id 不在这里设：guard 的 init 脚本每次开机处理（D74）
+# 上联口的 IPv6 开关（disable_ipv6）只由 privd 管（只给 IPv6 的上联，D115、§6.10）：设备上不写 ipv6 选项。
+# 写了的话 netifd 每次接管网卡都按它改回去，privd 打开的 IPv6 会被关掉（2026-12-12 虚拟机试过）。
+# 开机时 /etc/sysctl.d/90-mask.conf 关掉 eth1，之后新建的网卡（WiFi 上联接口）跟随 default（关）；netifd 启动时
+# 把 eth1 重置成打开，privd 启动时改回关（这段时间 guard 丢掉上联口上所有 IPv6，docs/sim-findings.md 发现 45）。
+# wan 上的 ipv6 '0' 留着：拨号时 ppp.sh 读它，不写就是 auto（协商 IPv6CP、自动起 DHCPv6）
+uci -q batch <<UCI
+delete network.wan6
+delete network.wanmac.ipv6
+delete network.wwan.ipv6
+set network.wan=interface
+set network.wan.device='eth1'
+set network.wan.proto='dhcp'
+set network.wan.ip4table='100'
+set network.wan.hostname='*'
+set network.wan.peerdns='0'
+set network.wan.ipv6='0'
+set network.wan.delegate='0'
+set network.wanmac=device
+set network.wanmac.name='eth1'
+UCI
+
+# ---- WiFi 上联（§6.8，D111）：和 wan 一样只做 DHCPv4、默认路由写进 uplink 表、不发主机名 ----
+# 不自动启动：用 WiFi 上联时 privd 经 /usr/libexec/mask/netcfg 让它起来，netifd 这时才建客户端接口（wlup0）。
+# 客户端接口本身（上游网络的名称、密码）只是 UCI 的临时改动，不在这里，也不进存储
+uci -q batch <<UCI
+set network.wwan=interface
+set network.wwan.proto='dhcp'
+set network.wwan.ip4table='100'
+set network.wwan.hostname='*'
+set network.wwan.peerdns='0'
+set network.wwan.delegate='0'
+set network.wwan.sendclientid='hardware'
+set network.wwan.auto='0'
+UCI
+
+# ---- 客户端网段 1：网桥 seg1，10.88.1.0/24（§6.1） ----
+for s in $(uci -q show network | sed -n "s/^network\.\(@device\[[0-9]*\]\)\.name='br-lan'$/\1/p"); do
+	uci set "network.$s.name=seg1"
+	uci set "network.$s.ipv6=1"   # 网段网桥打开 IPv6（全局默认关闭，见 /etc/sysctl.d/90-mask.conf）
+done
+uci -q batch <<UCI
+set network.lan.device='seg1'
+delete network.lan.ipaddr
+add_list network.lan.ipaddr='10.88.1.1/24'
+set network.lan.ip6assign='64'
+set network.lan.ip6hint='1'
+UCI
+
+# ---- dnsmasq 只做 DHCPv4，DNS 端口关闭；DHCP 下发网关做 DNS（§8.1） ----
+# 设备上不留痕（§1.1 原则 6、§11.1，docs/sim-findings.md 发现 37）：
+# quietdhcp：不往 syslog 记例行的 DHCP（DHCPDISCOVER、OFFER、REQUEST、ACK、RELEASE 每次都写客户端的 MAC，ACK 还写主机名），
+#   出错的（例如 DHCPNAK）照样记，排查用；
+# dhcp-ignore-names：不用客户端报的主机名（"Alices-iPhone"）。DNS 端口关着，名字本来就没用；不用它，出错的那几行和
+#   租约文件（/tmp/dhcp.leases，内存盘）里也就没有它
+uci -q batch <<UCI
+set dhcp.@dnsmasq[0].port='0'
+set dhcp.@dnsmasq[0].quietdhcp='1'
+set dhcp.@dnsmasq[0].extraconftext='dhcp-ignore-names'
+delete dhcp.lan.dhcp_option
+add_list dhcp.lan.dhcp_option='6,10.88.1.1'
+set dhcp.lan.dhcpv6='disabled'
+set dhcp.wan.ignore='1'
+UCI
+
+uci commit network
+uci commit dhcp
+
+# ---- 升级带过来的 WiFi（D101）；hostapd 只往 syslog 写警告（不写例行的连上、断开，带着设备的 MAC；发现 37）----
+# 射频一般在这之后才被检测到（/etc/hotplug.d/ieee80211/09-mask-wifi-log 做同样的两步）；这里管已经生成好配置的射频。
+# 升级以后第一次开机，OpenWrt 按 board.json 的默认值（设置用 WiFi）生成了无线配置：换成升级带过来的
+# /etc/mask/wifi（firmware/files/usr/libexec/mask/wifi 的 restore），netifd 在这之后才启动，不会先发出设置用 WiFi
+if [ -f /etc/config/wireless ]; then
+	/usr/libexec/mask/wifi restore uci-defaults
+	/usr/libexec/mask/wifi quiet
+fi
+
+# sysntpd 在构建时就不启用（firmware/build.sh 的 DISABLED_SERVICES）；镜像里没有 dropbear（D126）
+
+exit 0

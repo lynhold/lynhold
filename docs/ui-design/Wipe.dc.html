@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>紧急清除与胁迫口令</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.danger{background:#FBECE9;border:1px solid #EBB5AA;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;color:#5A2118}
+.danger h2{margin:0;font-size:18px;color:#7A2417}
+.danger ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn:focus-visible,a:focus-visible,.hold:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.hold{position:relative;overflow:hidden;width:100%;min-height:56px;border-radius:14px;border:0;background:#B63B29;color:#FFFFFF;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+.hold .fill{position:absolute;inset:0 auto 0 0;width:40%;background:#8E2B1C}
+.hold .lb{position:relative}
+.ic{flex:none;width:20px;height:20px}
+.ok{color:#0B6A62}
+.st{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hint{border-radius:12px;padding:12px 14px;display:flex;gap:10px;font-size:14px;line-height:1.55;background:#FBF3E0;color:#4D3500;border:1px solid #EBD39A}
+h3{margin:0;font-size:17px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1000px">
+<header class="top">
+<a class="back" href="System.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>系统</a>
+<h1 class="ttl">紧急清除</h1>
+</header>
+<main class="main">
+
+<section class="danger" aria-label="清除范围">
+<h2>清除后无法恢复</h2>
+<ul>
+<li>节点和凭据</li>
+<li>订阅地址</li>
+<li>群组和线路</li>
+<li>Tor 状态和网桥</li>
+<li>域名解析缓存</li>
+</ul>
+<p class="sm" style="margin:0">做法是先销毁加密密钥，再删除加密文件。存储上就算有残留，没有密钥也读不出来。设备随后回到首次启动状态。</p>
+</section>
+
+<button class="hold" type="button" aria-describedby="hold-help"><span class="fill" aria-hidden="true"></span><span class="lb">按住 3 秒清除</span></button>
+<p id="hold-help" class="sm mut" style="margin:-4px 4px 0;text-align:center">松手就取消。不用输入密码，来得及在被检查前完成。</p>
+
+<section class="card" aria-label="胁迫口令">
+<div class="st"><h3>胁迫口令</h3><span class="sm ok">已设置</span></div>
+<p style="margin:0;font-size:14px">在登录页或解锁页输入胁迫口令，设备会立即执行紧急清除。页面显示的是和密码错误一样的提示，耗时也一样，旁人看不出发生了什么。</p>
+<p class="sm mut" style="margin:0">登录页和解锁页上不会出现任何和胁迫口令有关的文字。清除之后再打开管理界面，看到的是首次启动向导。</p>
+<div class="two"><button class="btn" type="button">修改</button><button class="btn" type="button">关闭胁迫口令</button></div>
+</section>
+
+<div class="hint" role="note">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3l9-16z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+<span>胁迫口令要和管理员密码明显不同，免得手误清掉全部配置。建议定期导出加密备份。</span>
+</div>
+
+</main>
+<dc-import name="TabBar" active="more" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

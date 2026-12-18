@@ -1,0 +1,11 @@
+#!/bin/sh
+# 射频被检测到时（DESIGN.md §6.5、§11.1，docs/sim-findings.md 发现 37）：在 OpenWrt 自己的 10-wifi-detect 之前
+# 生成无线配置（同一个命令，它再执行一次什么都不改），给射频设好 hostapd 的 syslog 级别（只记警告），
+# 这样 10-wifi-detect 启动的 hostapd 从一开始就不记例行的连上、断开（带着设备的 MAC）。
+# 生成的配置是 board.json 的默认值（设置用 WiFi）：有升级带过来的 WiFi（/etc/mask/wifi，D101）就先换成它，
+# hostapd 一开始发的就是用户的 WiFi
+[ "${ACTION}" = "add" ] && [ -f /etc/board.json ] || exit 0
+# 生成配置经平台脚本：WiFi 上联的临时改动（§6.8）不能跟着它 commit 进存储
+/usr/libexec/mask/wifi detect
+/usr/libexec/mask/wifi restore hotplug
+/usr/libexec/mask/wifi quiet

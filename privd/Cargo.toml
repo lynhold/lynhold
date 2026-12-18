@@ -1,0 +1,40 @@
+[package]
+name = "privd"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "控制面：数据模型、校验、sing-box 配置和 guard 集合的生成（DESIGN.md §11）"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+zeroize = "1"
+# 只有 privparse 用到：订阅的 Clash YAML 和 HTTPS
+yaml-rust2 = { version = "0.10", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
+# 会话令牌的 SHA-256（privd 只存哈希，§12.3）；rustls 已经带着它
+ring = { version = "0.17", default-features = false }
+# 常数时间比较（会话令牌的哈希、口令的校验值，§11.7、§12.3）；rustls、argon2 已经带着它
+subtle = { version = "2", default-features = false }
+rustls-pki-types = { version = "1", features = ["std"] }
+
+[features]
+default = ["insecure-test-backend", "test-release-key", "test-hooks", "test-clock"]
+# 只给模拟环境和单元测试：没有 TPM 时设备绑定的设备密钥放在一个目录的文件里（daemon/devkey.rs），
+# 没有任何保护。固件用 --no-default-features 编译，设备上的 privd 不带这个后端（D81）
+insecure-test-backend = []
+# 引擎发布的测试公钥（release-keys/test-ed25519.pub；私钥在 sim/conf/release/，谁都能用它签）：只给模拟环境和
+# 虚拟机测试的镜像（TEST_RELEASE_KEY=1 firmware/build.sh）。正式构建（RELEASE=1）带着它就失败（D84）
+test-release-key = []
+# 测试用的钩子：引擎升级的每一步可以故意让 privd 崩溃（daemon/upgrade.rs 的 crash_point）。固件里没有
+test-hooks = []
+# 测试用的时钟（daemon/clock.rs，D85）：模拟环境和宿主机共用一个时钟，privd 绝不能真的去调它。带这个特性时"现在"是
+# 真实时间加上测试控制的偏移，调时钟只改这个偏移，也从不写 RTC。固件里没有（firmware/build.sh 用 build-info 检查）
+test-clock = []
+
+[dev-dependencies]
+proptest = "1"

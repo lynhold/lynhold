@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["privd", "privweb"]
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# 调试版也优化依赖：Argon2 在未优化时慢几十倍，模拟环境和测试都用调试版
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# 模拟环境用的 privparse（sim/build-privparse.sh）：静态链接（沙箱里只有它自己，D88），和固件一样按 release 编
+# （panic = "abort"、LTO），带默认特性（测试钩子）。单独一个 profile，输出不覆盖 firmware/build.sh 编出来的
+# 不带测试特性的那一份（target/x86_64-unknown-linux-musl/release/）
+[profile.sim-static]
+inherits = "release"

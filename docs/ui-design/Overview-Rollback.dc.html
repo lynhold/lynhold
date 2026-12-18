@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>总览 · 已回滚</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.ic{flex:none;width:20px;height:20px}
+.hero{background:#FBF3E0;border:1px solid #EBD39A;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:flex-start}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#8A5A00;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:24px;line-height:1.25;font-weight:700;color:#4D3500}
+.hero p{margin:4px 0 0;font-size:14px;color:#4D3500}
+.steps{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.st{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:12px}
+.st .rail{display:flex;flex-direction:column;align-items:center}
+.mk{flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.mk.done{background:#0B776E;color:#FFFFFF}
+.mk.fail{background:#B63B29;color:#FFFFFF}
+.mk.back{background:#33576F;color:#FFFFFF}
+.vl{flex:1;width:2px;background:#0B776E;min-height:14px;margin:3px 0}
+.vl.g{background:#D6DDE3}
+.sb{padding-bottom:12px}
+.sn{font-weight:600}
+.ss{font-size:13px;color:#55636E}
+.bad{color:#97301F}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:14px}
+.kv dt{color:#55636E}
+.kv dd{margin:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 900px">
+<header class="top">
+<h1 class="ttl">总览</h1>
+<span class="chip">全局模式</span>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="当前状态">
+<span class="badge"><svg class="ic" style="width:26px;height:26px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7"></path><path d="M4 4v5h5"></path></svg></span>
+<div>
+<h2>检查没通过，已回滚</h2>
+<p>现在用的是上一份配置，网络已经恢复。新配置没有保存。</p>
+</div>
+</section>
+
+<section class="card" aria-label="失败原因">
+<div class="cap">这次改了什么</div>
+<dl class="kv" style="margin:0">
+<dt>改动</dt><dd>群组「出口」：加入节点 出口-3</dd>
+<dt>失败在</dt><dd>健康检查</dd>
+<dt>原因</dt><dd class="bad">经新链访问回显端点超时（15 秒）。出口-3 的握手被服务端拒绝，可能是密钥填错了。</dd>
+</dl>
+</section>
+
+<section class="card" aria-label="事务记录">
+<div class="cap">配置事务</div>
+<ol class="steps">
+<li class="st"><span class="rail"><span class="mk done"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg></span><span class="vl"></span></span><div class="sb"><div class="sn">收紧</div></div></li>
+<li class="st"><span class="rail"><span class="mk done"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg></span><span class="vl"></span></span><div class="sb"><div class="sn">生效</div></div></li>
+<li class="st"><span class="rail"><span class="mk done"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg></span><span class="vl"></span></span><div class="sb"><div class="sn">清理旧连接</div></div></li>
+<li class="st"><span class="rail"><span class="mk fail"><svg style="width:12px;height:12px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></span><span class="vl g"></span></span><div class="sb"><div class="sn bad">健康检查没通过</div></div></li>
+<li class="st"><span class="rail"><span class="mk back"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7"></path><path d="M4 4v5h5"></path></svg></span></span><div class="sb" style="padding-bottom:0"><div class="sn">已回滚</div><div class="ss">恢复了上一份配置和防火墙集合</div></div></li>
+</ol>
+</section>
+
+<div class="two">
+<a class="btn" href="Group.dc.html">修改后重试</a>
+<a class="btn pri" href="Main.dc.html">知道了</a>
+</div>
+
+</main>
+<dc-import name="TabBar" active="overview" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

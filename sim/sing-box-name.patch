@@ -1,0 +1,144 @@
+--- sing-box.orig/box.go
++++ sing-box/box.go
+@@ -494,7 +494,7 @@
+ 		s.Close()
+ 		return err
+ 	}
+-	s.logger.Info("sing-box pre-started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
++	s.logger.Info("mask-tunnel pre-started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
+ 	return nil
+ }
+ 
+@@ -504,7 +504,7 @@
+ 		s.Close()
+ 		return err
+ 	}
+-	s.logger.Info("sing-box started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
++	s.logger.Info("mask-tunnel started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
+ 	return nil
+ }
+ 
+--- sing-box.orig/cmd/sing-box/cmd.go
++++ sing-box/cmd/sing-box/cmd.go
+@@ -26,7 +26,7 @@
+ )
+ 
+ var mainCommand = &cobra.Command{
+-	Use:              "sing-box",
++	Use:              "mask-tunnel",
+ 	PersistentPreRun: preRun,
+ }
+ 
+--- sing-box.orig/cmd/sing-box/cmd_api_openconnect_auth.go
++++ sing-box/cmd/sing-box/cmd_api_openconnect_auth.go
+@@ -29,7 +29,7 @@
+ 	RunE: func(cmd *cobra.Command, args []string) error {
+ 		err := runAPIOpenConnectAuth()
+ 		if errors.Is(err, errAuthInterrupted) {
+-			writeAuthLine(`interrupted; the challenge is still pending — run "sing-box api openconnect auth" again, or "sing-box api openconnect cancel" to restart authentication`)
++			writeAuthLine(`interrupted; the challenge is still pending — run "mask-tunnel api openconnect auth" again, or "mask-tunnel api openconnect cancel" to restart authentication`)
+ 			os.Exit(130)
+ 		}
+ 		return wrapAuthError("openconnect", err)
+--- sing-box.orig/cmd/sing-box/cmd_api_openconnect_status.go
++++ sing-box/cmd/sing-box/cmd_api_openconnect_status.go
+@@ -88,6 +88,6 @@
+ 	block.flush()
+ 	if challenge != nil {
+ 		writeStderrLine("")
+-		writeStderrLine(`run "sing-box api openconnect auth" to answer`)
++		writeStderrLine(`run "mask-tunnel api openconnect auth" to answer`)
+ 	}
+ }
+--- sing-box.orig/cmd/sing-box/cmd_api_openvpn_auth.go
++++ sing-box/cmd/sing-box/cmd_api_openvpn_auth.go
+@@ -26,7 +26,7 @@
+ 	RunE: func(cmd *cobra.Command, args []string) error {
+ 		err := runAPIOpenVPNAuth()
+ 		if errors.Is(err, errAuthInterrupted) {
+-			writeAuthLine(`interrupted; the challenge is still pending — run "sing-box api openvpn auth" again, or "sing-box api openvpn cancel" to stop the client`)
++			writeAuthLine(`interrupted; the challenge is still pending — run "mask-tunnel api openvpn auth" again, or "mask-tunnel api openvpn cancel" to stop the client`)
+ 			os.Exit(130)
+ 		}
+ 		return wrapAuthError("openvpn", err)
+--- sing-box.orig/cmd/sing-box/cmd_api_openvpn_status.go
++++ sing-box/cmd/sing-box/cmd_api_openvpn_status.go
+@@ -94,6 +94,6 @@
+ 	block.flush()
+ 	if challenge != nil {
+ 		writeStderrLine("")
+-		writeStderrLine(`run "sing-box api openvpn auth" to continue`)
++		writeStderrLine(`run "mask-tunnel api openvpn auth" to continue`)
+ 	}
+ }
+--- sing-box.orig/cmd/sing-box/cmd_api_tailscale_ssh.go
++++ sing-box/cmd/sing-box/cmd_api_tailscale_ssh.go
+@@ -16,7 +16,7 @@
+ 	Long: "SSH into a Tailscale peer.\n\n" +
+ 		"The local ssh binary is executed against the Tailscale address of the peer, so the machine running " +
+ 		"this command must be able to route Tailscale addresses into the Tailscale endpoint itself, " +
+-		"usually by running behind a sing-box instance with a tun inbound.\n\n" +
++		"usually by running behind a mask-tunnel instance with a tun inbound.\n\n" +
+ 		"The user defaults to the current user, and Tailscale SSH authentication is not available: " +
+ 		"the peer is reached as an ordinary SSH server.",
+ 	Args: cobra.ExactArgs(1),
+--- sing-box.orig/cmd/sing-box/cmd_run.go
++++ sing-box/cmd/sing-box/cmd_run.go
+@@ -209,7 +209,7 @@
+ 			closed()
+ 			if osSignal != syscall.SIGHUP {
+ 				if err != nil {
+-					log.Error(E.Cause(err, "sing-box did not closed properly"))
++					log.Error(E.Cause(err, "mask-tunnel did not closed properly"))
+ 				}
+ 				return nil
+ 			}
+@@ -229,5 +229,5 @@
+ 		return
+ 	default:
+ 	}
+-	log.Fatal("sing-box did not close!")
++	log.Fatal("mask-tunnel did not close!")
+ }
+--- sing-box.orig/cmd/sing-box/cmd_version.go
++++ sing-box/cmd/sing-box/cmd_version.go
+@@ -12,7 +12,7 @@
+ 
+ var commandVersion = &cobra.Command{
+ 	Use:   "version",
+-	Short: "Print current version of sing-box",
++	Short: "Print current version of mask-tunnel",
+ 	Run:   printVersion,
+ 	Args:  cobra.NoArgs,
+ }
+@@ -29,7 +29,7 @@
+ 		os.Stdout.WriteString(C.Version + "\n")
+ 		return
+ 	}
+-	version := "sing-box version " + C.Version + "\n\n"
++	version := "mask-tunnel version " + C.Version + "\n\n"
+ 	version += "Environment: " + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH + "\n"
+ 
+ 	var tags string
+--- sing-box.orig/experimental/clashapi/server.go
++++ sing-box/experimental/clashapi/server.go
+@@ -361,5 +361,5 @@
+ }
+ 
+ func version(w http.ResponseWriter, r *http.Request) {
+-	render.JSON(w, r, render.M{"version": "sing-box " + C.Version, "premium": true, "meta": true})
++	render.JSON(w, r, render.M{"version": "mask-tunnel " + C.Version, "premium": true, "meta": true})
+ }
+--- sing-box.orig/protocol/tailscale/endpoint.go
++++ sing-box/protocol/tailscale/endpoint.go
+@@ -76,7 +76,9 @@
+ )
+ 
+ func init() {
+-	version.SetVersion(strings.TrimSpace(tailscaleroot.VersionDotTxt) + "-0-(sing-box " + C.Version + ")")
++	// mask: report only the Tailscale version to the control server and peers
++	// (Hostinfo.IPNVersion), without naming this program or its version.
++	version.SetVersion(strings.TrimSpace(tailscaleroot.VersionDotTxt))
+ }
+ 
+ func RegisterEndpoint(registry *endpoint.Registry) {

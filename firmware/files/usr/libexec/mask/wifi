@@ -1,0 +1,416 @@
+#!/bin/sh
+# privd 调用（--wifi-hook，接口见 privd/src/daemon/wifi.rs）：WiFi 的 SSID、密码和加密方式写进 UCI wireless，
+# 再让 netifd 重新加载。它们本来就不加密（§11.7：锁定时也要发出 WiFi，用户才能连上来解锁），所以直接 commit。
+#
+#   status   输出 radio=、setup=、pending=、encryption=、ssid=、country= 六行，再给每个射频一行 device=（W2，
+#            见 wifi-radios）
+#   apply    标准输入三行：SSID、密码、加密方式（sae：只用 WPA3；sae-mixed：WPA2/WPA3 过渡，§6.5）；后面可以有
+#            country=<国家代码> 一行（所有射频）、每个射频一行 device=<名字> <开 1|0> <信道|auto> <频宽>（W1、W2，
+#            D125；privd 已经按 status 报的核对过）。改之前把整个 /etc/config/wireless 原样备份到内存盘（没确认之前
+#            只备份一次）
+#   join     输出两行：现在的 SSID、密码（加入 WiFi 的二维码，W4）
+#   confirm  丢掉备份，确认过的设置记进 KEPT（见下）；revert 把备份原样放回去；reset 恢复成设置用 WiFi
+#            （/etc/mask/setup-wifi，构建镜像时定的），删掉 KEPT
+#   keep     （privd 启动时调用）没有等确认的修改时，把现在的设置记进 KEPT：整机在确认期里重启过的话，那次修改
+#            留下了、不会再改回去（内存盘里的备份没了），它就是以后升级要带过去的。现在是设置用 WiFi 时什么都不做
+#            （见 keep() 前面）
+#   restore  （不是 privd 调的）升级带过来的 KEPT 用到还是设置用 WiFi 的 AP 接口上：新固件第一次开机时 OpenWrt 按
+#            board.json 的默认值（设置用 WiFi）生成无线配置，首次启动（uci-defaults）和射频被检测到时
+#            （/etc/hotplug.d/ieee80211/09-mask-wifi-log）调用，只 commit、不重新加载。后面跟调用的地方
+#            （uci-defaults 或 hotplug）：有 KEPT 时往内核日志写一行"谁调用的、换了几个 AP 接口"，不写名称、密码、MAC
+#            （§11.1）。写内核日志而不用 logger：两处都可能在开机早期（/etc/init.d/boot，S10）执行，那时 logd 还没有
+#            启动（S12），logger 写的会丢；logd 启动以后会读进内核日志里已有的行。这一行只用 ASCII（内核日志经
+#            /dev/kmsg 读出时把非 ASCII 的字节转义）
+#   reload   只让 netifd 重新加载（privd 恢复时：紧急状态下改了、还没生效的）
+#            revert、reset 后面可以跟 --no-reload：照样改、commit，只是不重新加载（privd 在紧急状态下这样调用：
+#            重新加载会把 privd 关掉的上联口重新拉起来；恢复时或者下次开机时生效，docs/sim-findings.md 发现 39）
+#   detect   （不是 privd 调的）射频被检测到时生成无线配置（OpenWrt 的 wifi config，生成了新射频的配置时它会 commit），
+#            在锁里、不带 WiFi 上联的临时改动（见下）
+#   quiet    （不是 privd 调的）每个射频（wifi-device）还没有 log_level 的，设成 4：hostapd 的模块日志往 syslog
+#            只写警告，不写例行的连上、断开（"STA <MAC> IEEE 802.11: associated""WPA: pairwise key handshake
+#            completed" 一类，带着设备的 MAC；§11.1、docs/sim-findings.md 发现 37）。AP-STA-CONNECTED 这类事件行
+#            不归这个级别管（hostapd 的启动参数 -s，OpenWrt 没有对应的设置，DESIGN.md §17）。
+#            射频被检测到时（/etc/hotplug.d/ieee80211/09-mask-wifi-log，在 OpenWrt 生成配置、启动 hostapd 之前）
+#            和首次启动（uci-defaults）调用；apply、reset 时也补上。已经有 log_level 的（有人在排查问题）不动
+#
+# 每个 AP 接口都设成同一个 SSID、密码和加密方式，挂在网段 1（UCI 的 lan，网桥 seg1）。SSID 和密码只从标准输入来，
+# 只经双引号里的变量交给 uci（一个参数，不经过 eval 或 uci batch），所以里面有引号、空格、$、; 都没关系；
+# privd 已经保证它们没有换行和别的控制字符。加密方式只接受 sae 和 sae-mixed 两个值。
+#
+# 射频的设置（国家代码、每个射频开没开、信道、频宽，D125）另记在 RADIO（/etc/mask/wifi-radio）：country= 一行，
+# 每个射频一行 <频段> <开 1|0> <信道|auto> <频宽>（按频段对应：新固件生成的射频名字可能不一样）。确认时写；privd 启动
+# 时（keep）和 KEPT 一样只在不是设置用 WiFi 时写（新固件开机、还没 restore 的那一刻，现在的是 OpenWrt 生成的默认值）；
+# 有等确认的修改时不动；reset 不删它、不改射频（国家和信道是射频一直在广播的）。在保留清单里，restore 按频段用上。
+#
+# 固件升级保留用户的 WiFi（DESIGN.md §14、§14.2，D101）：KEPT（/etc/mask/wifi，只有 root 能读写）是确认过的 SSID、
+# 密码、加密方式三行，在固件的保留清单里（/lib/upgrade/keep.d/mask），不带整个 /etc/config/wireless。确认时写；
+# 等确认的修改不写（改回去的话 KEPT 里还是原来的）；还是设置用 WiFi 时没有它（设置用 WiFi 是镜像的，新固件用它
+# 自己的）；reset（紧急清除）最先删掉它。新固件开机时由 restore 用上，不经 board.json：OpenWrt 把 board.json 里
+# WiFi 的默认值原样夹在单引号里交给 uci batch（/lib/wifi/mac80211.uc），SSID 或密码里有单引号就生成不了配置；
+# 这里和 apply 一样只经 uci set。
+#
+# WiFi 上联（§6.8，D111）的客户端接口（wireless.wlup）只是 UCI 的临时改动，名称和密码不能进存储：这里每次 commit
+# 都经 wlup-lib.sh 的 wl_commit（先撤掉它、commit、再加回去），改无线配置的几个动作都在同一把锁里（netcfg 也拿它）。
+# 客户端接口在 AP 列表之外（只认 mode ap 的接口）。
+. /lib/functions.sh
+. /usr/libexec/mask/wlup-lib.sh
+
+SETUP=/etc/mask/setup-wifi
+KEPT=/etc/mask/wifi
+RADIO=/etc/mask/wifi-radio
+RADIOS=/usr/libexec/mask/wifi-radios
+CONF=/etc/config/wireless
+RUN=/var/run/mask
+PREV=$RUN/wifi.prev
+umask 077
+mkdir -p "$RUN"
+
+aps=""
+_ap() {
+	local mode
+	config_get mode "$1" mode
+	[ "$mode" = ap ] && aps="$aps $1"
+}
+load() {
+	aps=""
+	config_load wireless
+	config_foreach _ap wifi-iface
+}
+have_radio() { [ -n "$(ls /sys/class/ieee80211/ 2>/dev/null)" ]; }
+
+# hostapd 的 syslog 级别（OpenWrt 无线配置 wifi-device 的 log_level：0 调试、1、2 信息（默认）、3 通知、4 警告）
+LOG_LEVEL=4
+_quiet() {
+	local level
+	config_get level "$1" log_level
+	[ -n "$level" ] || uci set "wireless.$1.log_level=$LOG_LEVEL"
+}
+# 只 uci set，由调用的人 commit
+quiet_log() {
+	config_load wireless
+	config_foreach _quiet wifi-device
+}
+first_ap() { set -- $aps; echo "$1"; }
+NORELOAD=""
+[ "${2:-}" = --no-reload ] && NORELOAD=1
+reload() { [ -n "$NORELOAD" ] || ubus call network reload; }
+
+set_all() {
+	local s
+	[ -n "$aps" ] || return 0
+	for s in $aps; do
+		uci set "wireless.$s.ssid=$1"
+		uci set "wireless.$s.key=$2"
+		uci set "wireless.$s.encryption=$3"
+		uci set "wireless.$s.network=lan"
+		uci set "wireless.$s.disabled=0"
+	done
+	set_radios
+	quiet_log
+	wl_commit
+	reload
+}
+
+# 射频的设置（D125），apply 读进来的 country、devs；都是空的（reset）时什么都不改。只 uci set
+country=""
+devs=""
+_country() { uci set "wireless.$1.country=$country"; }
+set_radios() {
+	local n on ch w
+	[ -n "$country" ] && config_foreach _country wifi-device
+	printf '%s' "$devs" | while read -r n on ch w; do
+		[ -n "$n" ] && set_radio "$n" "$on" "$ch" "$w"
+	done
+}
+
+# 一个射频：$1 名字、$2 开（1|0）、$3 信道（auto|数字）、$4 频宽。htmode 的前缀照旧（HE、VHT、HT……），只换数字；
+# NOHT（不支持 HT 的老硬件）只有 20
+set_radio() {
+	local ht pre
+	ht=$(uci -q get "wireless.$1.htmode")
+	uci set "wireless.$1.disabled=$((1 - $2))"
+	uci set "wireless.$1.channel=$3"
+	pre=${ht%%[0-9]*}
+	case "$ht" in
+	NOHT | "") ;;
+	*) uci set "wireless.$1.htmode=$pre$4" ;;
+	esac
+}
+
+# 现在的射频设置，RADIO 的格式（见开头）
+_radio_line() {
+	local band disabled channel htmode on w
+	config_get band "$1" band
+	config_get disabled "$1" disabled
+	config_get channel "$1" channel
+	config_get htmode "$1" htmode
+	[ -n "$cur_country" ] || config_get cur_country "$1" country
+	on=1; [ "$disabled" = 1 ] && on=0
+	w=${htmode##*[!0-9]}
+	case "$w" in '' | *[!0-9]*) w=20 ;; esac
+	[ -n "$band" ] && radio_out="$radio_out$band $on ${channel:-auto} $w
+"
+}
+radio_lines() {
+	cur_country=""; radio_out=""
+	config_load wireless
+	config_foreach _radio_line wifi-device
+	[ -n "$radio_out" ] || return 1
+	printf 'country=%s\n%s' "$cur_country" "$radio_out"
+}
+
+# 现在的射频设置记进 RADIO；有等确认的修改时不动，内容没变就不写
+keep_radio() {
+	[ -f "$PREV" ] && return 0
+	radio_lines > "$RADIO.tmp" || { rm -f "$RADIO.tmp"; return 0; }
+	if cmp -s "$RADIO.tmp" "$RADIO"; then rm -f "$RADIO.tmp"; else mv "$RADIO.tmp" "$RADIO"; fi
+}
+
+# OpenWrt 生成无线配置（wifi config）：生成了新射频的配置时它会 commit 整个无线配置，所以先撤掉上联的临时改动。
+# 调用的人拿着锁
+# 这一次新生成了配置的射频（UCI 的名字）追加到 NEW：restore 只把 RADIO 用到它们上（见 restore_radio）
+NEW=$RUN/wifi-new-radios
+devices() { uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'; }
+detect() {
+	local before
+	before=$(devices)
+	wlup_unset
+	/sbin/wifi config
+	wlup_set
+	mkdir -p "$RUN"
+	devices | grep -vxF "$before" >> "$NEW" || true
+}
+
+# 有射频、还没有 AP 接口（开机时的热插拔还没跑）：先按设置用 WiFi 生成。调用的人拿着锁
+ensure() {
+	load
+	if have_radio && [ -z "$aps" ]; then
+		detect
+		load
+	fi
+}
+
+# 读 SSID、密码、加密方式到 a、b、c。设置用 WiFi 的文件里加密方式可以省略（就是 sae）
+read_three() {
+	a=""; b=""; c=""
+	IFS= read -r a || return 1
+	IFS= read -r b || return 1
+	IFS= read -r c || true
+	[ -n "$c" ] || c=sae
+	[ -n "$a" ] && [ ${#b} -ge 8 ] && [ ${#b} -le 63 ] && { [ "$c" = sae ] || [ "$c" = sae-mixed ]; }
+}
+
+# 第一个 AP 接口现在的 SSID、密码、加密方式到 ssid、key、enc；没有 AP 接口时失败
+live() {
+	local s
+	load
+	s=$(first_ap)
+	[ -n "$s" ] || return 1
+	ssid=$(uci -q get "wireless.$s.ssid")
+	key=$(uci -q get "wireless.$s.key")
+	enc=$(uci -q get "wireless.$s.encryption")
+}
+
+# 现在的设置记进 KEPT（见开头）。有等确认的修改时不动；内容没变就不写（privd 每次启动都调用）。
+# 现在是设置用 WiFi（和 status 的 setup 同一个判断：密码是设置用 WiFi 的）：确认时（keep confirm）删掉 KEPT，
+# 用户确认了回到设置用 WiFi；privd 启动时（keep）不动它。新固件第一次开机，OpenWrt 刚按 board.json 生成了设置用
+# WiFi、restore 还没换上的那一刻（射频被检测到的热插拔和 privd 的启动谁先谁后说不定），privd 看到的就是设置用
+# WiFi，这时删掉的话升级带过来的 WiFi 就没了
+keep() {
+	[ -f "$PREV" ] && return 0
+	live || return 0
+	if read_three < "$SETUP" && [ "$key" = "$b" ]; then
+		[ "$1" = confirm ] && { rm -f "$KEPT"; keep_radio; }
+		return 0
+	fi
+	keep_radio
+	printf '%s\n%s\n%s\n' "$ssid" "$key" "$enc" > "$KEPT.tmp" || return 1
+	if [ -z "$enc" ] || ! read_three < "$KEPT.tmp"; then
+		rm -f "$KEPT.tmp"
+		echo "现在的 WiFi 设置不是能带进新固件的（加密方式 $enc）" >&2
+		return 1
+	fi
+	if cmp -s "$KEPT.tmp" "$KEPT"; then rm -f "$KEPT.tmp"; else mv "$KEPT.tmp" "$KEPT"; fi
+}
+
+# keep 和 restore 不同时跑：新固件开机时，射频被检测到的热插拔（restore）和 privd 的启动（keep）可能同时调用；
+# keep 一项一项读 UCI，不能读到 restore 换了一半的 AP 接口（名称还是设置用 WiFi 的，密码已经是用户的）。
+# 里面只有 uci、cmp、mv 这些，不启动常驻的进程，锁不会被带走
+locked() { ( flock 9 && "$@" ) 9> "$RUN/wifi.lock"; }
+
+# KEPT 用到密码还是设置用 WiFi 的 AP 接口上（只 uci set，由调用的人 commit）。KEPT 的内容不对就不用（留着设置用 WiFi）。
+# 密码最后换：uci set 了还没 commit 的改动别的进程也看得到（/tmp/.uci），privd 启动时的 keep 碰上换了一半的
+# AP 接口，看到的密码还是设置用 WiFi 的，什么都不做；不会把名称换了、加密方式没换的那一组记下来
+# RADIO 按频段用到现在的射频上（只 uci set，由调用的人 commit）：同一个频段有几个射频时按顺序对应（第 n 个 5 GHz 的
+# 射频用 RADIO 里第 n 行 5g）。国家代码不是两个大写字母、行的格式不对的不用；频宽不在这个射频可选的里面时不改频宽。
+# 只用到刚生成配置的射频上：升级以后第一次开机（uci-defaults，这时无线配置全是新生成的），或者 detect 这一次新生成的
+# （NEW，射频被检测到的热插拔）。每次开机的热插拔都调用 restore，已经有配置的射频不动：确认期里整机重启过的话，现在的
+# 设置比 RADIO 新（privd 启动时的 keep 再记下来），不能改回去。用完以后一个射频都没开着时（新硬件的频段和原来的
+# 不一样），这次关掉的重新打开：不能让 WiFi 整个消失
+_restore_radio() {
+	local band line on ch w widths k
+	config_get band "$1" band
+	r_seen="$r_seen $band"
+	k=$(printf '%s\n' $r_seen | grep -cxF "$band")
+	if [ -n "$r_only" ]; then
+		printf '%s\n' "$r_only" | grep -qxF "$1" || return 0
+	fi
+	[ -n "$r_country" ] && uci set "wireless.$1.country=$r_country"
+	[ -n "$band" ] || return 0
+	line=$(grep "^$band " "$RADIO" | sed -n "${k}p")
+	set -- "$1" $line
+	[ $# = 5 ] || return 0
+	on=$3; ch=$4; w=$5
+	case "$on" in 0 | 1) ;; *) return 0 ;; esac
+	case "$ch" in auto | [0-9] | [0-9][0-9] | [0-9][0-9][0-9]) ;; *) return 0 ;; esac
+	widths=$("$RADIOS" widths "$1" 2>/dev/null)
+	case ",$widths," in
+	*",$w,"*) ;;
+	*) w=$(uci -q get "wireless.$1.htmode"); w=${w##*[!0-9]}; [ -n "$w" ] || w=20 ;;
+	esac
+	set_radio "$1" "$on" "$ch" "$w"
+	[ "$on" = 0 ] && r_off="$r_off $1"
+	r_n=$((r_n + 1))
+}
+_radio_on() { [ "$(uci -q get "wireless.$1.disabled")" = 1 ] || r_any=1; }
+restore_radio() {
+	local d
+	r_n=0; r_country=""; r_only=""; r_seen=""; r_off=""; r_any=""
+	if [ "$1" != uci-defaults ]; then
+		r_only=$(cat "$NEW" 2>/dev/null)
+		rm -f "$NEW"
+		[ -n "$r_only" ] || return 0
+	fi
+	[ -f "$RADIO" ] || return 0
+	r_country=$(sed -n 's/^country=\([A-Z][A-Z]\)$/\1/p' "$RADIO" | head -n 1)
+	config_load wireless
+	config_foreach _restore_radio wifi-device
+	config_foreach _radio_on wifi-device
+	if [ -z "$r_any" ]; then
+		for d in $r_off; do uci set "wireless.$d.disabled=0"; done
+	fi
+}
+radio_note() {
+	[ "$r_n" -gt 0 ] || return 0
+	echo "<13>mask-wifi: restore ($1): $r_n radio(s) set" 2>/dev/null > /dev/kmsg || true
+}
+
+restore() {
+	local s n=0 from
+	case "$1" in uci-defaults|hotplug) from=$1 ;; *) from=other ;; esac
+	restore_radio "$from"
+	[ -f "$KEPT" ] || { radio_note "$from"; return 0; }
+	read_three < "$KEPT" || { echo "$KEPT 的内容不对，没有用它" >&2; radio_note "$from"; return 0; }
+	ssid=$a; key=$b; enc=$c
+	read_three < "$SETUP" || return 0
+	load
+	for s in $aps; do
+		[ "$(uci -q get "wireless.$s.key")" = "$b" ] || continue
+		uci set "wireless.$s.ssid=$ssid"
+		uci set "wireless.$s.encryption=$enc"
+		uci set "wireless.$s.key=$key"
+		n=$((n + 1))
+	done
+	# 只有调用的地方和个数（见开头），不写国家代码；<13>：user.notice
+	echo "<13>mask-wifi: restore ($from): $n AP interface(s) replaced, $r_n radio(s) set" 2>/dev/null > /dev/kmsg || true
+}
+
+case "$1" in
+status)
+	load
+	radio=0; have_radio && radio=1
+	s=$(first_ap)
+	ssid=""; key=""; enc=""
+	[ -n "$s" ] && {
+		ssid=$(uci -q get "wireless.$s.ssid")
+		key=$(uci -q get "wireless.$s.key")
+		enc=$(uci -q get "wireless.$s.encryption")
+	}
+	setup=0
+	if read_three < "$SETUP" && [ -n "$key" ] && [ "$key" = "$b" ]; then
+		setup=1
+	fi
+	pending=0; [ -f "$PREV" ] && pending=1
+	printf 'radio=%s\nsetup=%s\npending=%s\nencryption=%s\nssid=%s\n' "$radio" "$setup" "$pending" "$enc" "$ssid"
+	cur_country=""
+	_c() { [ -n "$cur_country" ] || config_get cur_country "$1" country; }
+	config_foreach _c wifi-device
+	printf 'country=%s\n' "$cur_country"
+	[ "$radio" = 1 ] && "$RADIOS" 2>/dev/null
+	exit 0
+	;;
+join)
+	live || exit 69
+	printf '%s\n%s\n' "$ssid" "$key"
+	;;
+apply)
+	read_three || { echo "要三行：SSID、密码、加密方式（sae 或 sae-mixed）" >&2; exit 65; }
+	ssid=$a; key=$b; enc=$c
+	bad() { echo "认不出的输入" >&2; exit 65; }
+	while IFS= read -r line; do
+		case "$line" in
+		country=[A-Z][A-Z]) country=${line#country=} ;;
+		device=*)
+			set -- ${line#device=}
+			[ $# = 4 ] || bad
+			[ "$(uci -q get "wireless.$1")" = wifi-device ] || bad
+			case "$2" in 0 | 1) ;; *) bad ;; esac
+			case "$3" in auto | [0-9] | [0-9][0-9] | [0-9][0-9][0-9]) ;; *) bad ;; esac
+			case "$4" in 20 | 40 | 80 | 160 | 320) ;; *) bad ;; esac
+			devs="$devs$1 $2 $3 $4
+"
+			;;
+		"") ;;
+		*) bad ;;
+		esac
+	done
+	do_apply() {
+		ensure
+		[ -n "$(first_ap)" ] || { echo "没有 WiFi 接口" >&2; exit 69; }
+		if [ ! -f "$PREV" ]; then
+			cp "$CONF" "$PREV.tmp" && mv "$PREV.tmp" "$PREV"
+		fi
+		set_all "$ssid" "$key" "$enc"
+	}
+	locked do_apply || exit $?
+	;;
+confirm)
+	rm -f "$PREV"
+	locked keep confirm
+	;;
+keep)
+	locked keep
+	;;
+restore)
+	do_restore() { restore "$1"; wl_commit; }
+	locked do_restore "${2:-}"
+	;;
+revert)
+	[ -f "$PREV" ] || exit 0
+	do_revert() { cp "$PREV" "$CONF.mask-tmp" && mv "$CONF.mask-tmp" "$CONF" && rm -f "$PREV"; }
+	locked do_revert || exit 1
+	reload
+	;;
+detect)
+	locked detect
+	;;
+quiet)
+	do_quiet() { quiet_log; wl_commit; }
+	locked do_quiet
+	;;
+reload)
+	reload
+	;;
+reset)
+	# 先删 KEPT：后面哪一步失败了，升级也不会再带走用户的 WiFi
+	rm -f "$KEPT" "$KEPT.tmp"
+	read_three < "$SETUP" || { echo "没有设置用 WiFi" >&2; exit 1; }
+	rm -f "$PREV"
+	do_reset() { ensure; set_all "$a" "$b" "$c"; }
+	locked do_reset
+	;;
+*)
+	echo "用法：$0 status|apply|join|confirm|keep|revert|reset|restore [uci-defaults|hotplug]|detect|quiet|reload [--no-reload]" >&2
+	exit 64
+	;;
+esac

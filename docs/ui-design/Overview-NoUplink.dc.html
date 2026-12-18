@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>总览 · 上游网络没接通</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.ic{flex:none;width:20px;height:20px}
+.hero{background:#FBF3E0;border:1px solid #EBD39A;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:flex-start}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#8A5A00;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:24px;line-height:1.25;font-weight:700;color:#4D3500}
+.hero p{margin:4px 0 0;font-size:14px;color:#4D3500}
+.hop{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:12px;align-items:start}
+.rail{display:flex;flex-direction:column;align-items:center;align-self:stretch}
+.dot{width:12px;height:12px;border-radius:50%;margin-top:5px;flex:none;background:#FFFFFF;border:2px solid #AEB9C2}
+.dot.me{border:3px solid #0B776E}
+.dot.bad{width:16px;height:16px;margin-top:3px;border:0;background:#8A5A00;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.ln{flex:1;width:3px;margin:4px 0;min-height:22px;background:repeating-linear-gradient(180deg,#C9D2D9 0 5px,transparent 5px 9px)}
+.hb{padding-bottom:14px;min-width:0}
+.hn{font-weight:600}
+.hs{font-size:13px;color:#55636E}
+.warn{color:#6B4500}
+.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.stack{display:flex;flex-direction:column;gap:8px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 950px">
+<header class="top">
+<h1 class="ttl">总览</h1>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="当前状态">
+<span class="badge"><svg class="ic" style="width:28px;height:28px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v5M15 3v5"></path><path d="M6 8h12v3a6 6 0 0 1-12 0V8z"></path><path d="M12 17v4"></path></svg></span>
+<div>
+<h2>上游网络没接通</h2>
+<p>路由器没有从光猫或宽带路由器拿到地址，所以现在上不了网。没有任何流量出去。</p>
+</div>
+</section>
+
+<section class="card" aria-label="哪里断了">
+<div class="cap">断在路由器和上游之间</div>
+<div>
+<div class="hop">
+<span class="rail"><span class="dot me"></span><span class="ln"></span></span>
+<div class="hb"><div class="hn">本设备</div><div class="hs">正常</div></div>
+</div>
+<div class="hop">
+<span class="rail"><span class="dot bad"><svg style="width:10px;height:10px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></span><span class="ln"></span></span>
+<div class="hb"><div class="hn warn">上游（光猫或宽带路由器）</div><div class="hs">自动获取地址：等了 2 分钟没有回应</div></div>
+</div>
+<div class="hop">
+<span class="rail"><span class="dot"></span></span>
+<div class="hb" style="padding-bottom:0"><div class="hn mut">线路</div><div class="hs">上游接通后自动连接</div></div>
+</div>
+</div>
+</section>
+
+<section class="card" aria-label="先检查">
+<div class="cap">先检查</div>
+<ol class="steps">
+<li>网线一头插在这台路由器的 WAN 口，另一头插在光猫或宽带路由器上</li>
+<li>光猫已经通电，指示灯正常</li>
+<li>家里别的设备直接连光猫能不能上网</li>
+</ol>
+<span class="sm mut">接通后这里会自动恢复，不用点任何东西。</span>
+</section>
+
+<section class="card" aria-label="上游不会自动分配地址">
+<div class="cap">你的宽带需要手动设置？</div>
+<div class="stack">
+<a class="btn" href="WizardUplink.dc.html">手动填写地址</a>
+<a class="btn" href="WizardUplink.dc.html">拨号上网（宽带账号）</a>
+</div>
+</section>
+
+</main>
+<dc-import name="TabBar" active="overview" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":950}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

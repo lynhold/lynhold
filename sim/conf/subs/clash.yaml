@@ -1,0 +1,15 @@
+proxies:
+  - name: Clash-REALITY
+    type: vless
+    server: 198.51.100.10
+    port: 443
+    uuid: c278aae8-8cbe-4688-a79e-3e7786a7fe9e
+    network: tcp
+    tls: true
+    flow: xtls-rprx-vision
+    servername: www.site.test
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: Fo9D9pzTALlzDHtrNSZGFIGgFO1jbBTfQKdQ0cZ6fkE
+      short-id: 86569f7fe55c8725
+  - { name: Clash-SS, type: ss, server: 198.51.100.10, port: 8388, cipher: 2022-blake3-aes-128-gcm, password: "FDKK41s5QDHiFBfdDFmyCA==" }

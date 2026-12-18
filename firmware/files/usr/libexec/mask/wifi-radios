@@ -1,0 +1,124 @@
+#!/usr/bin/ucode
+// /usr/libexec/mask/wifi 调用（DESIGN.md §6.5"国家、频段和信道"，D125）。
+//
+//   （不带参数）    每个射频（UCI 的 wifi-device）输出一行
+//                   device=<名字> <频段> <开 1|0> <信道|auto> <频宽> <可选的频宽> <可选的信道> <要检测雷达的>
+//                   清单用逗号分隔，空的写 -（privd/src/daemon/wifi.rs 的 Radio::parse）
+//   widths <名字>   这个射频可选的频宽，逗号分隔（restore 用：带过来的频宽不在里面就不改）
+//
+// 可选的频宽：/etc/board.json 里这个频段的 modes（OpenWrt 的 wifi-detect 按硬件生成）中前缀和现在的 htmode 一样的
+// （HE20、HE40、HE80 → 20,40,80）；htmode 是 NOHT 时只有 20。
+// 可选的信道：nl80211 按现在的国家代码报的这个频段的频点，去掉禁用的，去掉不能主动发射（no-IR）又不属于雷达检测的；
+// 要检测雷达的（DFS）留着，另外列出来。没找到对应的 phy（射频还没被检测到）时清单是空的。
+// 不输出国家代码以外的任何设备标识（MAC、phy 的路径）
+'use strict';
+import { readfile } from 'fs';
+import { cursor } from 'uci';
+import { find_phy } from 'wifi.utils';
+let nl = require('nl80211');
+
+const BANDS = { '2g': '2G', '5g': '5G', '6g': '6G' };
+
+// 和 OpenWrt 的 wifi-detect.uc 一样按频率算信道和频段
+function channel_of(freq) {
+	if (freq == 2484)
+		return 14;
+	if (freq == 5935)
+		return 2;
+	if (freq < 2484)
+		return (freq - 2407) / 5;
+	if (freq >= 4910 && freq <= 4980)
+		return (freq - 4000) / 5;
+	if (freq < 5950)
+		return (freq - 5000) / 5;
+	return (freq - 5950) / 5;
+}
+
+function band_of(freq) {
+	if (freq > 50000)
+		return null;
+	if (freq > 5900)
+		return '6g';
+	if (freq > 4000)
+		return '5g';
+	if (freq > 2000)
+		return '2g';
+	return null;
+}
+
+let board = json(readfile('/etc/board.json') ?? '{}') ?? {};
+
+// board.json 的 wlan 按 phy 的名字或者路径记（wifi-detect 的 wiphy_get_entry）；UCI 的 wifi-device 有同一个 path
+function modes_of(s, phy) {
+	for (let name, w in board.wlan ?? {}) {
+		let b = w.info?.bands?.[BANDS[s.band]];
+		if (b && (name == phy || (s.path != null && w.path == s.path)))
+			return b.modes ?? [];
+	}
+	return [];
+}
+
+function widths_of(s, phy) {
+	let pre = match(s.htmode ?? '', /^([A-Z]+)([0-9]+)$/);
+	if (!pre)
+		return [ 20 ];
+	let out = [];
+	for (let m in modes_of(s, phy)) {
+		let x = match(m, /^([A-Z]+)([0-9]+)$/);
+		if (x && x[1] == pre[1])
+			push(out, +x[2]);
+	}
+	if (!length(out))
+		push(out, +pre[2]);
+	return sort(out, (a, b) => a - b);
+}
+
+let wiphys = {};
+for (let p in nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { split_wiphy_dump: true }) ?? [])
+	if (p?.wiphy_name)
+		wiphys[p.wiphy_name] = p;
+
+function channels_of(phy, band) {
+	let ok = [], dfs = [];
+	for (let b in wiphys[phy]?.wiphy_bands ?? []) {
+		for (let f in b?.freqs ?? []) {
+			if (band_of(f.freq) != band || f.disabled || (f.no_ir && !f.radar))
+				continue;
+			let c = channel_of(f.freq);
+			push(ok, c);
+			if (f.radar)
+				push(dfs, c);
+		}
+	}
+	return [ ok, dfs ];
+}
+
+function list(v) {
+	return length(v) ? join(',', v) : '-';
+}
+
+let uci = cursor(null, null, null, { strict: false });
+let devices = [];
+uci.foreach('wireless', 'wifi-device', (s) => push(devices, s));
+
+if (ARGV[0] == 'widths') {
+	for (let s in devices)
+		if (s['.name'] == ARGV[1])
+			print(join(',', widths_of(s, find_phy(s))) + '\n');
+	exit(0);
+}
+
+for (let s in devices) {
+	let name = s['.name'];
+	if (!match(name, /^[A-Za-z0-9_]{1,32}$/) || !BANDS[s.band])
+		continue;
+	let phy = find_phy(s);
+	// ucode 没有解构赋值
+	let cd = phy ? channels_of(phy, s.band) : [ [], [] ];
+	let ok = cd[0], dfs = cd[1];
+	let ht = match(s.htmode ?? '', /^[A-Z]+([0-9]+)$/);
+	// 手改过、认不出的信道当成自动（privd 不收半对的行）
+	let channel = match(s.channel ?? '', /^[0-9]{1,3}$/) ? s.channel : 'auto';
+	printf('device=%s %s %d %s %d %s %s %s\n', name, s.band, s.disabled == '1' ? 0 : 1, channel,
+		ht ? +ht[1] : 20, list(widths_of(s, phy)), list(ok), list(dfs));
+}

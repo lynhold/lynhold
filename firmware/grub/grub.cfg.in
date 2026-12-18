@@ -1,0 +1,31 @@
+# 启动菜单（DESIGN.md §14.5、D135；firmware/mkab.sh 把 @ROOT@ 换成根分区的 PARTUUID 去掉分区号的部分）。
+# 只在刷机时写进引导分区，升级不改它。环境块 grubenv：slot 是确认过的系统，try 是只试一次的系统（这里清空），
+# trial、zero、prev 只给 privd 用。第一项是这次要启动的系统，第二项是另一个：第一项的内核读不出来、不是内核时
+# GRUB 接着启动第二项（fallback）。内核崩溃时 panic=10 重启，那时 try 已经清空，回到 slot。
+serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1 --rtscts=off
+terminal_input console serial; terminal_output console serial
+
+set timeout=3
+load_env
+if [ -n "$try" ]; then
+	set boot="$try"
+	set try=
+	save_env try
+	echo "mask: trying $boot"
+else
+	set boot="$slot"
+fi
+if [ "$boot" = "b" ]; then
+	set part=3; set other=a; set opart=2
+else
+	set boot=a; set part=2; set other=b; set opart=3
+fi
+set default=0
+set fallback=1
+
+menuentry "mask ($boot)" {
+	linux /boot/vmlinuz-$boot root=@ROOT@$part rootwait panic=10 console=tty1 console=ttyS0,115200n8 noinitrd mask.slot=$boot
+}
+menuentry "mask ($other)" {
+	linux /boot/vmlinuz-$other root=@ROOT@$opart rootwait panic=10 console=tty1 console=ttyS0,115200n8 noinitrd mask.slot=$other
+}

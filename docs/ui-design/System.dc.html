@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>系统</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:8px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:0 16px;display:flex;flex-direction:column}
+.sec{font-size:13px;color:#55636E;font-weight:500;margin:10px 4px 2px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid #E6EBEF;color:inherit;text-decoration:none}
+.row:first-child{border-top:0}
+.row .v{color:#55636E;font-size:14px;text-align:right}
+a.row:focus-visible,.btn:focus-visible,input:focus-visible+.tr,select:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.dng{border-color:#B63B29;color:#97301F;width:100%;min-height:48px;font-size:15px}
+.ic{flex:none;width:20px;height:20px}
+.sel{min-height:44px;border:1px solid #C9D2D9;border-radius:10px;padding:8px 10px;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px}
+.sw{position:relative;display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.tr{width:48px;height:28px;border-radius:14px;background:#AEB9C2;position:relative;display:inline-block}
+.tr::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+.tr{background:#0B776E}
+.sw input:checked+.tr::after{left:23px}
+.danger{background:#FFFFFF;border:1px solid #EBB5AA;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.ok{color:#0B6A62}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1350px">
+<header class="top">
+<a class="back" href="More.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>更多</a>
+<h1 class="ttl">系统</h1>
+</header>
+<main class="main">
+
+<h2 class="sec">安全</h2>
+<section class="card">
+<a class="row" href="System.dc.html"><span>管理员密码</span><span class="v">修改 ›</span></a>
+<a class="row" href="Wipe.dc.html"><span>胁迫口令</span><span class="v">已设置 ›</span></a>
+<a class="row" href="Wizard2.dc.html"><span>断电后解锁</span><span class="v">自动 ›</span></a>
+<div class="row" style="flex-direction:column;align-items:flex-start;gap:2px;padding:10px 0"><span>HTTPS 证书指纹（SHA-256）</span><span class="mono mut" style="word-break:break-all">4F:2A:91:C3:…:5D:7C:0E</span><span class="sm mut">浏览器显示的指纹和这里一致，才说明连的是你的设备。</span></div>
+<div class="row"><div><div>SSH</div><div class="sm mut">默认关闭</div></div><label class="sw"><input type="checkbox" aria-label="SSH"><span class="tr"></span></label></div>
+</section>
+
+<h2 class="sec">线路与时间</h2>
+<section class="card">
+<div class="row"><label for="syschain">系统线路<div class="sm mut">按网段模式下，订阅、对时、升级走这条</div></label><select id="syschain" class="sel"><option>多跳</option><option>单跳</option><option>Tor</option></select></div>
+<div class="row"><span>RTC</span><span class="v ok">正常</span></div>
+<div class="row"><span>时间源</span><span class="v">自己的 VPS + Roughtime · 一致</span></div>
+</section>
+
+<h2 class="sec">语言</h2>
+<section class="card">
+<div class="row"><label for="lang">界面语言</label><select id="lang" class="sel"><option>简体中文</option><option>繁體中文</option><option>فارسی</option><option>Русский</option><option>Português (Brasil)</option><option>Français</option><option>English</option><option>Bahasa Indonesia</option></select></div>
+</section>
+
+<h2 class="sec">升级</h2>
+<section class="card">
+<div class="row"><div><div>固件</div><div class="sm mut">[版本号] · 经隧道下载，校验签名后才安装</div></div><button class="btn" type="button">检查更新</button></div>
+<a class="row" href="System.dc.html"><span>引擎</span><span class="v">mask-tunnel 1.14.4-mask · Xray · tor · lyrebird ›</span></a>
+</section>
+
+<h2 class="sec">备份</h2>
+<section class="card">
+<a class="row" href="System.dc.html"><span>导出加密备份</span><span class="v">›</span></a>
+<a class="row" href="System.dc.html"><span>从备份恢复</span><span class="v">›</span></a>
+</section>
+
+<h2 class="sec">维护</h2>
+<section class="card">
+<a class="row" href="System.dc.html"><span>日志</span><span class="v">只在内存 ›</span></a>
+<a class="row" href="WizardUplink.dc.html"><span>上联方式</span><span class="v">自动获取 ›</span></a>
+<a class="row" href="System.dc.html"><span>重新生成上联口 MAC</span><span class="v">›</span></a>
+<a class="row" href="System.dc.html"><span>恢复出厂设置</span><span class="v">›</span></a>
+</section>
+
+<h2 class="sec">紧急</h2>
+<section class="danger">
+<div class="sm" style="color:#6E2014">一键擦除节点、凭据、订阅和 Tor 状态，设备回到首次启动状态，无法恢复。</div>
+<a class="btn dng" href="Wipe.dc.html">紧急清除</a>
+</section>
+
+</main>
+<dc-import name="TabBar" active="more" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1350}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

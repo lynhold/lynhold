@@ -1,0 +1,46 @@
+--- sing-tun.orig/monitor_linux_default.go
++++ sing-tun/monitor_linux_default.go
+@@ -3,6 +3,9 @@
+ package tun
+ 
+ import (
++	"os"
++	"strconv"
++
+ 	"github.com/sagernet/netlink"
+ 	"github.com/sagernet/sing/common"
+ 	E "github.com/sagernet/sing/common/exceptions"
+@@ -10,9 +13,32 @@
+ 	"golang.org/x/sys/unix"
+ )
+ 
++// defaultRouteTable returns an extra routing table to look for the default
++// route in when the main table has none, from SING_TUN_DEFAULT_ROUTE_TABLE.
++// A router that keeps its uplink default route in a policy-routing table
++// (and none in main, on purpose) still gets a default interface; unset, the
++// behaviour is unchanged. Only detection: no route or rule is touched.
++func defaultRouteTable() int {
++	table, err := strconv.Atoi(os.Getenv("SING_TUN_DEFAULT_ROUTE_TABLE"))
++	if err != nil || table <= 0 || table > 0x7fffffff || table == unix.RT_TABLE_MAIN {
++		return 0
++	}
++	return table
++}
++
+ func (m *defaultInterfaceMonitor) checkUpdate() error {
++	err := m.checkUpdateTable(unix.RT_TABLE_MAIN)
++	if err == ErrNoRoute {
++		if table := defaultRouteTable(); table != 0 {
++			return m.checkUpdateTable(table)
++		}
++	}
++	return err
++}
++
++func (m *defaultInterfaceMonitor) checkUpdateTable(table int) error {
+ 	var linkIndex int
+-	err := netlink.RouteListFilteredIter(netlink.FAMILY_ALL, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE, func(route netlink.Route) bool {
++	err := netlink.RouteListFilteredIter(netlink.FAMILY_ALL, &netlink.Route{Table: table}, netlink.RT_FILTER_TABLE, func(route netlink.Route) bool {
+ 		if route.Dst != nil || route.Type != unix.RTN_UNICAST {
+ 			return true
+ 		}

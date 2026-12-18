@@ -1,0 +1,29 @@
+# 固件升级（sysupgrade）保留的数据，只有这些（DESIGN.md §14、§14.2，D96、D101）；其余全部重置。
+# /lib/upgrade/mask-keep.sh 让 sysupgrade 只按这个文件做备份：OpenWrt 自带的保留清单（keep.d 里别的文件、
+# /etc/sysupgrade.conf）和改过的软件包配置文件（/etc/config/ 下的 WiFi、网络等）都不再带进新固件。
+# WiFi 只带用户确认过的名称、密码、加密方式（下面的 /etc/mask/wifi），不带整个 /etc/config/wireless。
+# 一行一个文件或目录（目录：里面的文件和符号链接）。
+#
+# 加密配置（最近 3 代，设备绑定模式的上联 MAC 和 ULA 前缀在里面）、管理员口令和胁迫口令的校验值（keystore）、
+# 界面语言（§11.7）
+/etc/privd/state/keystore.json
+/etc/privd/state/config.enc
+/etc/privd/state/config.enc.1
+/etc/privd/state/config.enc.2
+/etc/privd/state/language
+# 节点的实测出口（D127，和配置同一把数据密钥加密）：升级以后不用从头测
+/etc/privd/state/measured
+# 管理界面的证书和私钥（privweb，§12.3）：升级以后证书指纹不变
+/etc/privweb/cert.pem
+/etc/privweb/key.pem
+# 升级装的引擎和装过的最高发布序号（§14.1，D84）：开机时 privd 比较它和新固件自带的引擎，用发布序号大的那个
+/etc/mask/engines/
+# 装过的最高固件发布序号（§14.2，D96）：防降级；新系统开机时比它大就是刚升级过
+/etc/mask/firmware-highest
+# 上次保存的时间（§6.6，D85）：开机时它和构建时间里大的那个是时钟的下限
+/etc/mask/time
+# 用户确认过的 WiFi 名称、密码、加密方式（D101，明文，只有 root 能读）：新固件第一次开机时用它，不回到设置用 WiFi。
+# 还是设置用 WiFi 时没有这个文件（/usr/libexec/mask/wifi 的 keep、restore）
+/etc/mask/wifi
+# 射频的设置（D125）：国家代码、每个频段开没开、信道、频宽。紧急清除不删它（/usr/libexec/mask/wifi 的 keep、restore）
+/etc/mask/wifi-radio

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>更多</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:0 16px;display:flex;flex-direction:column}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.lnk{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:64px;color:inherit;text-decoration:none;border-top:1px solid #E6EBEF}
+.lnk:first-child{border-top:0}
+.lnk:focus-visible,.btn:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.av{width:36px;height:36px;border-radius:10px;background:#E6F3F1;color:#0B6A62;display:flex;align-items:center;justify-content:center}
+.ln{font-weight:500}
+.ic{flex:none;width:20px;height:20px}
+.hint{border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.55;background:#EAF0F5;color:#23384A;border:1px solid #CBD8E3}
+.hint .hd{display:flex;gap:10px;align-items:flex-start}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #B9C9D6;background:#FFFFFF;color:#23384A;font:inherit;font-size:14px;font-weight:500;cursor:pointer;align-self:flex-start}
+</style>
+</helmet>
+<div class="scr" style="min-height: 844px">
+<header class="top">
+<h1 class="ttl">更多</h1>
+</header>
+<main class="main">
+
+<nav class="card" aria-label="更多页面">
+<a class="lnk" href="WiFi.dc.html"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0"></path><path d="M6 12.5a9 9 0 0 1 12 0"></path><path d="M9 16a4 4 0 0 1 6 0"></path><path d="M12 19h.01"></path></svg></span><div><div class="ln">WiFi</div><div class="sm mut">2 个 SSID · 国家或地区 US</div></div><span class="mut" aria-hidden="true">›</span></a>
+<a class="lnk" href="Ports.dc.html"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="10" rx="1.5"></rect><path d="M8 8V5h8v3"></path><path d="M8 12v2M11 12v2M14 12v2"></path></svg></span><div><div class="ln">网口与网段</div><div class="sm mut">上联 eth0 · 2 个网段 · 1 个口已封锁</div></div><span class="mut" aria-hidden="true">›</span></a>
+<a class="lnk" href="LeakTest.dc.html"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.5-4.5"></path></svg></span><div><div class="ln">泄漏自检</div><div class="sm mut">3 分钟前 · 全部通过</div></div><span class="mut" aria-hidden="true">›</span></a>
+<a class="lnk" href="System.dc.html"><span class="av"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg></span><div><div class="ln">系统</div><div class="sm mut">口令解锁 · 胁迫口令已设置 · 简体中文</div></div><span class="mut" aria-hidden="true">›</span></a>
+</nav>
+
+<div class="hint" role="note">
+<div class="hd">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>
+<span>建议用浏览器的无痕模式打开管理界面。这个界面本身不缓存页面，也不在浏览器里存数据，但浏览记录里还是会留下地址。</span>
+</div>
+<button class="btn" type="button">知道了，不再提示</button>
+</div>
+
+</main>
+<dc-import name="TabBar" active="more" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

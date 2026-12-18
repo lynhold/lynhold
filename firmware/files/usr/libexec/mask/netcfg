@@ -1,0 +1,263 @@
+#!/bin/sh
+# privd 调用（D74、D75）：把网络侧的运行时配置交给 netifd。从标准输入读，三种输入：
+#
+#   lock                           撤掉解锁后才有的设置（锁定、privd 刚启动）
+#   reset                          同上，并且所有上联口回到 DHCP（紧急清除、第一份配置回滚）
+#   ula <前缀>                     下面这些行合起来是解锁后的完整状态
+#   uplink <网卡> dhcp
+#   uplink <网卡> static <地址/前缀长度> <网关>
+#   uplink <网卡> pppoe <ppp 网卡名>
+#   ppp-user <网卡> <账号>
+#   ppp-pass <网卡> <密码>
+#   uplink <网卡> off              这个有线上联口这次不用（用 WiFi 上联时，D111）：临时改成 proto none，一个帧都不发
+#   uplink <客户端接口> wifi <射频>  WiFi 上联（§6.8），后面跟这几行（每行的值到行尾为止，可以有空格）：
+#   wifi-ssid <名称>
+#   wifi-key <密码>                开放网络不给这一行
+#   wifi-hidden 1                  隐藏网络（只有它带名称探测）
+#   wifi-mac <MAC>
+#   uplink6 <网卡>                 只给 IPv6 的上联（D115，§6.10）：privd 在这个口上打开了 IPv6，加一个临时的 dhcpv6 接口
+#                                  （<接口>6，挂在 @<接口> 下面），odhcp6c 拿地址和路由，路由进 uplink 表
+#   uplink-mac <网卡> <MAC>        这一次顺便把这个有线上联口的 MAC 换掉（D130，"系统"页的上联 MAC 重新生成）：
+#                                  不是状态，只在 privd 要换的那一次给；别的时候不给，网卡上的 MAC 就不动
+#
+# 存储里只留一件不算机密的事：上联口是不是 DHCP（proto 是 dhcp 还是 none）。不是 DHCP 的口在
+# 锁定期间什么都不发。ULA 前缀、手动地址、只给 IPv6 时的 dhcpv6 接口只做 UCI 的临时改动（/tmp/.uci，在内存里），不 commit，
+# netifd 重新加载时照样读得到；宽带账号密码写进内存盘里只有 root 能读的 pppd 选项文件，
+# 不经过 UCI，也不出现在 pppd 的命令行里。
+#
+# 顺序很重要：先丢掉所有临时改动，再 commit proto，最后才加临时改动。任何时候 commit 都带不上机密。
+#
+# WiFi 上联（§6.8，D111）：客户端接口（wireless.wlup）也只做临时改动，名称、密码另在内存盘里有一份
+# （wlup-lib.sh 的 WLUP_CONF），别处 commit 无线配置时先撤掉它、commit 完再加回去。它挂在 wwan 接口下
+# （uci-defaults 里 commit 过，不自动启动）：wwan 起来时 netifd 才建这个接口。重新加载以后显式让 wwan 起来
+# （换射频时 netifd 有时把它留在禁用状态，2026-12-11 虚拟机里试过）；不用 WiFi 上联时让它下去，再删掉内存盘里
+# 带着密码的文件。新建的客户端接口由热插拔（/etc/hotplug.d/net/20-mask-wlup）挂上网卡层的链。
+#
+# 参数 --no-reload（privd 在紧急状态下这样调用）：照样改 UCI、删选项文件，只是最后不让 netifd 重新加载。
+# 重新加载会重启配置变了的接口，把 privd 关掉的上联口重新拉起来；改好的配置在恢复时（privd 再调用一次，
+# 不带这个参数）或者下次开机时生效（docs/sim-findings.md 发现 39 的 H2）
+. /lib/functions.sh
+. /etc/guard/platform.sh
+. /usr/libexec/mask/wlup-lib.sh
+
+RUN=/var/run/mask
+umask 077
+mkdir -p "$RUN"
+reload=1
+[ "${1:-}" = --no-reload ] && reload=""
+input=$(cat)
+
+# 物理网卡名 -> netifd 的 interface 名
+iface_of() {
+	local dev="$1" found=""
+	_match() {
+		local d
+		config_get d "$1" device
+		[ "$d" = "$dev" ] && found="$1"
+	}
+	config_load network
+	config_foreach _match interface
+	echo "$found"
+}
+
+changed=""
+commit_proto() {
+	if [ "$(uci -q get "network.$1.proto")" != "$2" ]; then
+		uci set "network.$1.proto=$2"
+		changed=1
+	fi
+}
+
+# pppd 选项文件里的引号串：反斜杠和双引号要转义
+ppp_quote() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+uci -q revert network
+rm -f "$RUN"/ppp-*.opts
+wl_locked wlup_clear
+wifi=""
+w_radio=""; w_ssid=""; w_key=""; w_hidden=""; w_mac=""
+macs=""
+
+# 用这个网卡的 netifd 接口（上联口自己的，和只给 IPv6 时临时加的 <接口>6）
+ifaces_on() {
+	local dev="$1" out=""
+	_on() {
+		local d
+		config_get d "$1" device
+		[ "$d" = "$dev" ] && out="$out $1"
+	}
+	config_load network
+	config_foreach _on interface
+	echo $out
+}
+
+# 上联口换 MAC 以前先让它安静下来（D130，发现 76）。ubus 的 down 不等：netifd 让 DHCP、DHCPv6、拨号的客户端退出
+# （DHCP 退出前发 release，DHCPv6 也发，拨号发 PADT），之后才撤掉地址。这些都要在旧 MAC 下做完：等客户端退出（最多
+# 10 秒），还在的直接杀掉，再撤掉网卡上的 IPv4 和全局 IPv6 地址。不然 release 和找网关的 ARP 带着旧地址从新 MAC 发出去，
+# 上级网络能把新旧两个身份连起来。netifd 起客户端时网卡名是单独一个参数（udhcpc 的 -i、odhcp6c 的最后一个）或者
+# nic-<网卡>（pppd）
+proto_pids() {
+	local dev="$1" p c
+	for p in /proc/[0-9]*; do
+		read -r c 2>/dev/null < "$p/comm" || continue
+		case "$c" in udhcpc | odhcp6c | pppd) ;; *) continue ;; esac
+		tr '\0' '\n' 2>/dev/null < "$p/cmdline" | grep -qxF -e "$dev" -e "nic-$dev" && echo "${p#/proc/}"
+	done
+}
+quiesce() {
+	local dev="$1" i n=0 pids
+	shift
+	for i in "$@"; do ubus call network.interface."$i" down 2>/dev/null; done
+	# BusyBox 的 sleep 只认整数秒
+	while [ -n "$(proto_pids "$dev")" ] && [ $n -lt 10 ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	pids=$(proto_pids "$dev")
+	[ -z "$pids" ] || kill -9 $pids 2>/dev/null
+	ip -4 addr flush dev "$dev"
+	ip -6 addr flush dev "$dev" scope global
+}
+
+case "$input" in
+lock) ;;
+reset)
+	for dev in $UPLINK_DEVS; do
+		i=$(iface_of "$dev")
+		[ -n "$i" ] && commit_proto "$i" dhcp
+	done
+	[ -n "$changed" ] && uci commit network
+	;;
+*)
+	# 第一遍：存储里的 proto
+	while IFS= read -r line; do
+		case "$line" in
+		"uplink "*)
+			rest=${line#uplink }
+			dev=${rest%% *}
+			rest=${rest#* }
+			mode=${rest%% *}
+			# WiFi 上联和不用的有线口：存储里的 proto 不变（wwan 在 uci-defaults 里 commit 过）
+			[ "$mode" = wifi ] || [ "$mode" = off ] && continue
+			i=$(iface_of "$dev")
+			[ -n "$i" ] || { echo "没有用 $dev 的接口" >&2; exit 1; }
+			if [ "$mode" = dhcp ]; then commit_proto "$i" dhcp; else commit_proto "$i" none; fi
+			;;
+		esac
+	done <<EOT
+$input
+EOT
+	[ -n "$changed" ] && uci commit network
+
+	# 第二遍：临时改动
+	while IFS= read -r line; do
+		kw=${line%% *}
+		rest=${line#* }
+		case "$kw" in
+		ula) uci set "network.globals.ula_prefix=$rest" ;;
+		uplink)
+			dev=${rest%% *}
+			rest=${rest#* }
+			mode=${rest%% *}
+			args=${rest#* }
+			case "$mode" in
+			wifi)
+				[ -n "$WLUP_IF" ] && [ "$dev" = "$WLUP_IF" ] || { echo "$dev 不是这个平台的 WiFi 上联接口" >&2; exit 1; }
+				wifi=1; w_radio=$args
+				continue
+				;;
+			esac
+			i=$(iface_of "$dev")
+			case "$mode" in
+			off) uci set "network.$i.proto=none" ;;
+			static)
+				uci set "network.$i.proto=static"
+				uci set "network.$i.ipaddr=${args%% *}"
+				uci set "network.$i.gateway=${args#* }"
+				;;
+			pppoe)
+				uci set "network.$i.proto=pppoe"
+				uci set "network.$i.pppname=$args"
+				uci set "network.$i.pppd_options=noccp file $RUN/ppp-$dev.opts"
+				;;
+			esac
+			;;
+		ppp-user)
+			dev=${rest%% *}
+			printf 'user "%s"\n' "$(ppp_quote "${rest#* }")" >> "$RUN/ppp-$dev.opts"
+			;;
+		ppp-pass)
+			dev=${rest%% *}
+			printf 'password "%s"\n' "$(ppp_quote "${rest#* }")" >> "$RUN/ppp-$dev.opts"
+			;;
+		uplink6)
+			# 不发主机名（FQDN），不接受服务器发起的重新配置，不要前缀委派（客户端照旧只有 ULA，§6.4），SLAAC 的接口标识
+			# 随机（odhcp6c 每次启动换一个），默认路由不带源地址（sourcefilter 0），路由进 uplink 表（写表号：写表名
+			# netifd 不认），DNS 不给本机用（peerdns 0，钩子另记一份给引导解析）。设备直接写网卡名：只给 IPv6 时
+			# IPv4 的接口（DHCP）一直起不来，@wan 这样的别名设备也就一直不在（虚拟机里量过：NO_DEVICE）
+			dev=$rest
+			if [ -n "$WLUP_IF" ] && [ "$dev" = "$WLUP_IF" ]; then i=wwan; else i=$(iface_of "$dev"); fi
+			[ -n "$i" ] || { echo "没有用 $dev 的接口" >&2; exit 1; }
+			uci set "network.${i}6=interface"
+			uci set "network.${i}6.device=$dev"
+			uci set "network.${i}6.proto=dhcpv6"
+			uci set "network.${i}6.reqaddress=try"
+			uci set "network.${i}6.reqprefix=no"
+			uci set "network.${i}6.noclientfqdn=1"
+			uci set "network.${i}6.noacceptreconfig=1"
+			uci set "network.${i}6.ip6ifaceid=random"
+			uci set "network.${i}6.sourcefilter=0"
+			uci set "network.${i}6.ip6table=100"
+			uci set "network.${i}6.peerdns=0"
+			uci set "network.${i}6.delegate=0"
+			;;
+		wifi-ssid) w_ssid=$rest ;;
+		wifi-key) w_key=$rest ;;
+		wifi-hidden) w_hidden=$rest ;;
+		wifi-mac) w_mac=$rest ;;
+		uplink-mac) macs="$macs ${rest%% *}=${rest#* }" ;;
+		esac
+	done <<EOT
+$input
+EOT
+	if [ -n "$wifi" ]; then
+		[ -n "$w_radio" ] && [ -n "$w_ssid" ] && [ -n "$w_mac" ] || { echo "WiFi 上联缺射频、名称或 MAC" >&2; exit 1; }
+		printf '%s\n%s\n%s\n%s\n%s\n' "$w_radio" "$w_ssid" "$w_key" "$w_hidden" "$w_mac" > "$WLUP_CONF.tmp" &&
+			mv "$WLUP_CONF.tmp" "$WLUP_CONF" || exit 1
+		wl_locked wlup_set || { echo "WiFi 上联的配置写不进去" >&2; exit 1; }
+	fi
+	;;
+esac
+
+if [ -n "$reload" ]; then
+	# WiFi 上联换了 MAC（重新生成，或者口令模式下换到另一个网络，D111）：旧的客户端接口先安静下来，再让 netifd 按新的 MAC 重建
+	if [ -n "$wifi" ] && [ -e "/sys/class/net/$WLUP_IF" ] &&
+		[ "$(cat "/sys/class/net/$WLUP_IF/address")" != "$(echo "$w_mac" | tr 'A-F' 'a-f')" ]; then
+		quiesce "$WLUP_IF" wwan $(ifaces_on "$WLUP_IF")
+	fi
+	ubus call network reload
+	if [ -n "$WLUP_IF" ]; then
+		if [ -n "$wifi" ]; then
+			ubus call network.interface.wwan up
+		else
+			ubus call network.interface.wwan down 2>/dev/null
+		fi
+	fi
+	# 换有线上联口的 MAC（D130）：用这个网卡的接口先停下（DHCP、DHCPv6、拨号的客户端退出），改 MAC，再拉起来，
+	# 客户端按新的 MAC 重新开始（DHCP 的 client id 跟着 MAC 走，sendclientid hardware）。存储里没有这个网卡的
+	# macaddr，netifd 不会把它改回去。紧急状态下（--no-reload）不做：拉起接口会把审计关掉的上联口打开
+	for pair in $macs; do
+		dev=${pair%%=*}
+		mac=${pair#*=}
+		case " $UPLINK_DEVS " in *" $dev "*) ;; *) echo "$dev 不是上联口" >&2; exit 1 ;; esac
+		ifs=$(ifaces_on "$dev")
+		quiesce "$dev" $ifs
+		ip link set dev "$dev" down && ip link set dev "$dev" address "$mac"
+		rc=$?
+		ip link set dev "$dev" up
+		for i in $ifs; do ubus call network.interface."$i" up; done
+		[ "$rc" = 0 ] || { echo "$dev 的 MAC 没有改成" >&2; exit 1; }
+	done
+fi
+# 不用 WiFi 上联了：wifi-scripts 生成的 wpa_supplicant 配置里还有上一个网络的密码
+[ -n "$wifi" ] || wlup_scrub

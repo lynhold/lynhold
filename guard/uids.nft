@@ -1,0 +1,13 @@
+# 服务用户的 uid，构建时固定（DESIGN.md §7.1 第 5 步）。
+# 规则里只用数字，不依赖加载时解析用户名。
+define UID_SINGBOX    = 1001
+define UID_XRAY       = 1002
+define UID_TORPT      = 1003
+define UID_TORPT_WIDE = 1004
+define UID_PRIVPARSE  = 1005
+# 首次配置的引导解析（D76）：唯一能在没有线路时经上联口直接联网的用户，只到得了 boot_entry 里的几项
+define UID_PRIVBOOT   = 1006
+# 管理界面网关（privweb，§11.1）：只在管理网段回复 80/443，不许连本机回环、隧道或上联口
+define UID_PRIVWEB    = 1007
+# 网页登录的检测（D114，§6.9）：只在检测的几秒里经上联口连 portal_probe 里的几项（上游 DNS、检测地址的 TCP 80）
+define UID_PRIVPORTAL = 1008

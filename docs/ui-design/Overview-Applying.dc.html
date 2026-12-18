@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>总览 · 正在应用配置</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.ic{flex:none;width:20px;height:20px}
+.hero{background:#EAF0F5;border:1px solid #CBD8E3;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:flex-start}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#33576F;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:24px;line-height:1.25;font-weight:700;color:#1E3A4E}
+.hero p{margin:4px 0 0;font-size:14px;color:#2A4558}
+.steps{display:flex;flex-direction:column}
+.st{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:12px}
+.st .rail{display:flex;flex-direction:column;align-items:center}
+.mk{flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
+.mk.done{background:#0B776E;color:#FFFFFF}
+.mk.run{border:3px solid #0B776E;border-right-color:#CDE7E3;border-bottom-color:#CDE7E3}
+.mk.wait{border:2px solid #C9D2D9;color:#55636E;background:#FFFFFF}
+.vl{flex:1;width:2px;background:#D6DDE3;min-height:14px;margin:3px 0}
+.vl.done{background:#0B776E}
+.sb{padding-bottom:14px}
+.sn{font-weight:600}
+.ss{font-size:13px;color:#55636E}
+.note{font-size:13px;color:#55636E;padding:0 4px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 900px">
+<header class="top">
+<h1 class="ttl">总览</h1>
+<span class="chip">全局模式</span>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="当前状态">
+<span class="badge"><svg class="ic" style="width:26px;height:26px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2"></circle><circle cx="18" cy="6" r="2"></circle><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"></path></svg></span>
+<div>
+<h2>正在切换线路</h2>
+<p>多跳 → Tor。切换过程中客户端会断网几秒，不会有明文流量出去。</p>
+</div>
+</section>
+
+<section class="card" aria-label="配置事务进度">
+<div class="cap">配置事务 · 第 4 步，共 5 步</div>
+<ol class="steps" style="margin:0;padding:0;list-style:none">
+<li class="st">
+<span class="rail"><span class="mk done"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg></span><span class="vl done"></span></span>
+<div class="sb"><div class="sn">收紧</div><div class="ss">新入口加入白名单；所有客户端网段先进入 Tor 限制（拦截 UDP）</div></div>
+</li>
+<li class="st">
+<span class="rail"><span class="mk done"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg></span><span class="vl done"></span></span>
+<div class="sb"><div class="sn">生效</div><div class="ss">切换到新线路，启动 tor</div></div>
+</li>
+<li class="st">
+<span class="rail"><span class="mk done"><svg style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg></span><span class="vl done"></span></span>
+<div class="sb"><div class="sn">清理旧连接</div><div class="ss">已中断 214 个旧连接</div></div>
+</li>
+<li class="st" aria-current="step">
+<span class="rail"><span class="mk run" aria-hidden="true"></span><span class="vl"></span></span>
+<div class="sb"><div class="sn">健康检查</div><div class="ss">经新链访问自己 VPS 上的回显端点…… Tor 电路建立 85%</div></div>
+</li>
+<li class="st">
+<span class="rail"><span class="mk wait">5</span></span>
+<div class="sb" style="padding-bottom:0"><div class="sn mut">放宽</div><div class="ss">撤掉旧链的白名单条目，保存配置</div></div>
+</li>
+</ol>
+</section>
+
+<p class="note">检查不通过会自动回滚到上一份配置。任何一步失败，防火墙都保持关闭。</p>
+
+</main>
+<dc-import name="TabBar" active="overview" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

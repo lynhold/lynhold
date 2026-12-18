@@ -1,0 +1,370 @@
+{
+ "log": {
+  "logLevel": "warning",
+  "access": "none"
+ },
+ "inbounds": [
+  {
+   "tag": "vless-xhttp-tls-in",
+   "listen": "198.51.100.10",
+   "port": 9480,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xh",
+     "mode": "auto"
+    },
+    "security": "tls",
+    "tlsSettings": {
+     "alpn": [
+      "h2"
+     ],
+     "certificates": [
+      {
+       "certificateFile": "certs/l1.test.crt",
+       "keyFile": "certs/l1.test.key"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tag": "vless-xhttp-h3-in",
+   "listen": "198.51.100.10",
+   "port": 9481,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/x3",
+     "mode": "auto"
+    },
+    "security": "tls",
+    "tlsSettings": {
+     "alpn": [
+      "h3"
+     ],
+     "certificates": [
+      {
+       "certificateFile": "certs/l1.test.crt",
+       "keyFile": "certs/l1.test.key"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tag": "vless-xhttp-ech-in",
+   "listen": "198.51.100.10",
+   "port": 9482,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xe",
+     "mode": "auto"
+    },
+    "security": "tls",
+    "tlsSettings": {
+     "alpn": [
+      "h2"
+     ],
+     "certificates": [
+      {
+       "certificateFile": "certs/cdn.test.crt",
+       "keyFile": "certs/cdn.test.key"
+      }
+     ],
+     "echServerKeys": "ACCiYq4+p8EmTR+3YDAPlHOHKMOuXQKM8Fwrb/pe2DGd/wBH/g0AQwAAIAAgrKxlQ3y8nf5vBdRvPPBzJ1avV+qjhUHRPAhuoH+RDFEADAABAAEAAQACAAEAAwAMY2RuLWVjaC50ZXN0AAA="
+    }
+   }
+  },
+  {
+   "tag": "reality-xhttp-in",
+   "listen": "198.51.100.10",
+   "port": 9483,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xr",
+     "mode": "auto"
+    },
+    "security": "reality",
+    "realitySettings": {
+     "target": "93.184.216.34:443",
+     "serverNames": [
+      "www.site.test"
+     ],
+     "privateKey": "kPnOyMAJaaIVyH03hFeqd7t8VxAhKmywtrA9oHrlYEE",
+     "shortIds": [
+      "86569f7fe55c8725"
+     ]
+    }
+   }
+  },
+  {
+   "tag": "reality-xhttp-mldsa65-in",
+   "listen": "198.51.100.10",
+   "port": 9484,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xm",
+     "mode": "auto"
+    },
+    "security": "reality",
+    "realitySettings": {
+     "target": "93.184.216.36:443",
+     "serverNames": [
+      "www.site.test"
+     ],
+     "privateKey": "kPnOyMAJaaIVyH03hFeqd7t8VxAhKmywtrA9oHrlYEE",
+     "shortIds": [
+      "86569f7fe55c8725"
+     ],
+     "mldsa65Seed": "Cli-N72Kci5O4b4K8DWedv_ncA3u5mlqw4xvHyKc9T4"
+    }
+   }
+  },
+  {
+   "tag": "vmess-kcp-in",
+   "listen": "198.51.100.10",
+   "port": 9485,
+   "protocol": "vmess",
+   "settings": {
+    "clients": [
+     {
+      "id": "0b7d5e43-91c2-4f6a-b8e1-2d3c4b5a6978"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "kcp",
+    "finalmask": {
+     "udp": [
+      {
+       "type": "mkcp-legacy",
+       "settings": {
+        "value": "kcp-sim-seed"
+       }
+      },
+      {
+       "type": "mkcp-legacy",
+       "settings": {
+        "header": "wechat"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tag": "vmess-tcp-http-in",
+   "listen": "198.51.100.10",
+   "port": 9486,
+   "protocol": "vmess",
+   "settings": {
+    "clients": [
+     {
+      "id": "0b7d5e43-91c2-4f6a-b8e1-2d3c4b5a6978"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "rawSettings": {
+     "header": {
+      "type": "http",
+      "request": {
+       "path": [
+        "/th"
+       ],
+       "headers": {
+        "Host": [
+         "th.test"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "tag": "vless-enc-vision-in",
+   "listen": "198.51.100.10",
+   "port": 9487,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "flow": "xtls-rprx-vision"
+     }
+    ],
+    "decryption": "mlkem768x25519plus.native.600s.aK3PGRDUQq6q8Bz0vT4Ws_ciJzokvN8nbFiR5yWMc1I"
+   },
+   "streamSettings": {
+    "network": "raw"
+   }
+  },
+  {
+   "tag": "trojan-tls-in",
+   "listen": "198.51.100.10",
+   "port": 9488,
+   "protocol": "trojan",
+   "settings": {
+    "clients": [
+     {
+      "password": "trojan-xray-password"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "tls",
+    "tlsSettings": {
+     "certificates": [
+      {
+       "certificateFile": "certs/l1.test.crt",
+       "keyFile": "certs/l1.test.key"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tag": "trojan-pin-ca-in",
+   "listen": "198.51.100.10",
+   "port": 9492,
+   "protocol": "trojan",
+   "settings": {
+    "clients": [
+     {
+      "password": "trojan-xray-password"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "tls",
+    "tlsSettings": {
+     "certificates": [
+      {
+       "certificateFile": "certs/pin.test.crt",
+       "keyFile": "certs/pin.test.key"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tag": "vless-enc-xhttp-in",
+   "listen": "198.51.100.10",
+   "port": 9489,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "mlkem768x25519plus.native.600s.aK3PGRDUQq6q8Bz0vT4Ws_ciJzokvN8nbFiR5yWMc1I"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xx",
+     "mode": "auto"
+    }
+   }
+  },
+  {
+   "tag": "vless-enc-kcp-in",
+   "listen": "198.51.100.10",
+   "port": 9493,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "mlkem768x25519plus.native.600s.aK3PGRDUQq6q8Bz0vT4Ws_ciJzokvN8nbFiR5yWMc1I"
+   },
+   "streamSettings": {
+    "network": "kcp",
+    "finalmask": {
+     "udp": [
+      {
+       "type": "mkcp-legacy",
+       "settings": {
+        "value": "kcp-fm-seed"
+       }
+      },
+      {
+       "type": "mkcp-legacy",
+       "settings": {
+        "header": "wechat"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "protocol": "freedom",
+   "settings": {
+    "finalRules": [
+     {
+      "action": "allow"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+# 上游 DHCP 给的 DNS 服务器记在内存盘里，每个上联口一个文件（D76）。
+# 只给首次配置的引导解析用：加密 DNS（DoH）都连不上时，才退回用它（明文），而且要用户当次同意过。
+# netifd 的 peerdns 关着（firmware/files/etc/uci-defaults/90-mask），不会拿它做别的；本机的 DNS 照样走隧道。
+#
+# /lib/netifd/dhcp.script 在每次 bound、renew、deconfig 之后在子 shell 里 source 本文件：
+# $1 是事件，$interface 是网卡名（udhcpc -i），$dns 是服务器列表（空格分隔）。
+dir=/var/run/mask/upstream-dns
+case "$interface" in
+""|*[!A-Za-z0-9._-]*) exit 0 ;;
+esac
+case "$1" in
+bound|renew)
+	umask 077
+	mkdir -p "$dir"
+	: > "$dir/.$interface"
+	for s in $dns; do
+		# 只记 IPv4 地址，别的原样丢掉
+		case "$s" in
+		*[!0-9.]*) ;;
+		*.*.*.*) echo "$s" >> "$dir/.$interface" ;;
+		esac
+	done
+	mv "$dir/.$interface" "$dir/$interface"
+	;;
+deconfig)
+	rm -f "$dir/$interface"
+	;;
+esac

@@ -1,0 +1,47 @@
+# 上游跟踪和漏洞扫描（D98，DESIGN.md §14.4）：每天一次，或手动触发。有需要处理、需要复查的条目，或者有检查
+# 没有完成，这次运行就失败（GitHub 给仓库的维护者发通知）；报告在运行的输出和附件里。
+# 隧道程序按 sim/build-singbox.sh、Xray 按 sim/build-xray.sh 现编（和 sim.yml、firmware.yml 同一个 Go）；固件的软件包要有固件构建的
+# manifest，这里不编固件，跳过这一项，在编过固件的机器上跑全部检查。
+name: upstream
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 编隧道程序（mask-tunnel）
+        run: sim/build-singbox.sh
+
+      # Xray 的版本检查、漏洞扫描读 sim/bin/xray（D124）
+      - name: 编 Xray
+        run: sim/build-xray.sh
+
+      - name: 检查
+        run: python3 tools/upstream/check.py --skip openwrt-packages --json upstream-report.json
+
+      - name: 保存报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-report
+          path: upstream-report.json
+          if-no-files-found: ignore

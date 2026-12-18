@@ -1,0 +1,1 @@
+vless://c278aae8-8cbe-4688-a79e-3e7786a7fe9e@198.51.100.10:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.site.test&fp=chrome&pbk=Fo9D9pzTALlzDHtrNSZGFIGgFO1jbBTfQKdQ0cZ6fkE&sid=86569f7fe55c8725&type=tcp#%E8%AE%A2%E9%98%85-REALITY

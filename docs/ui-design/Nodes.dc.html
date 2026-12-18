@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>节点与群组</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+.gh{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.gn{font-weight:600;font-size:16px}
+.gp{font-size:13px;color:#55636E}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn.sm{padding:0 12px;font-size:14px}
+.btn:focus-visible,a:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.chip.warn{border-color:#E8C77E;color:#6B4A00;background:#FBF3E0}
+.chip.bad{border-color:#E3A497;color:#97301F;background:#FBECE9}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#E3E8EC;border-radius:12px;padding:3px;gap:3px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:transparent;font:inherit;font-size:14px;color:#33414C}
+.seg button[aria-pressed="true"]{background:#FFFFFF;color:#111B23;font-weight:600;box-shadow:0 1px 2px rgba(17,27,35,.14)}
+.nd{display:grid;grid-template-columns:12px minmax(0,1fr) auto;column-gap:10px;align-items:center;min-height:52px;padding:6px 0;border-top:1px solid #E6EBEF}
+.cur{width:8px;height:8px;border-radius:50%;background:#0B776E}
+.nn{font-weight:500}
+.nm{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:13px;color:#55636E}
+.lat{font-size:13px;color:#0B6A62}
+.lat.bad{color:#97301F}
+.lnk{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;color:inherit;text-decoration:none}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1250px">
+<header class="top">
+<h1 class="ttl">节点</h1>
+<a class="btn sm pri" href="Import.dc.html">导入</a>
+</header>
+<main class="main">
+
+<div class="seg" role="group" aria-label="查看方式">
+<button type="button" aria-pressed="true">群组</button>
+<button type="button" aria-pressed="false">全部节点</button>
+<button type="button" aria-pressed="false">订阅</button>
+</div>
+
+<section class="card" aria-label="群组 入口">
+<div class="gh"><div><div class="gn">入口</div><div class="gp">故障切换 · 3 个节点 · 用在 多跳、单跳、Tor、共享出口</div></div><a class="btn sm" href="Group.dc.html">设置</a></div>
+<div class="nd"><span class="cur" aria-label="当前使用"></span><div><div class="nn">入口-1</div><div class="nm"><span>REALITY</span><span class="mono">203.0.113.10</span></div></div><span class="lat mono">38 ms</span></div>
+<div class="nd"><span></span><div><div class="nn">入口-2</div><div class="nm"><span>Hysteria2</span><span class="chip warn">没开混淆 · 易被识别</span></div></div><span class="lat mono">54 ms</span></div>
+<div class="nd"><span></span><div><div class="nn">入口-3</div><div class="nm"><span>AnyTLS</span><span class="mono">203.0.113.30</span></div></div><span class="lat mono bad">超时</span></div>
+</section>
+
+<section class="card" aria-label="群组 出口">
+<div class="gh"><div><div class="gn">出口</div><div class="gp">最低延迟 · 2 个节点 · 用在 多跳</div></div><a class="btn sm" href="Group.dc.html">设置</a></div>
+<div class="nd"><span class="cur" aria-label="当前使用"></span><div><div class="nn">出口-2</div><div class="nm"><span>WireGuard</span><span class="chip">实测 DE</span></div></div><span class="lat mono">142 ms</span></div>
+<div class="nd"><span></span><div><div class="nn">出口-3</div><div class="nm"><span>VLESS Encryption</span><span class="chip">实测 NL</span></div></div><span class="lat mono">160 ms</span></div>
+</section>
+
+<section class="card" aria-label="群组 CDN 入口">
+<div class="gh"><div><div class="gn">CDN 入口</div><div class="gp">轮换 · 每 30 分钟 · 1 个节点</div></div><a class="btn sm" href="Group.dc.html">设置</a></div>
+<div class="nd"><span class="cur" aria-label="当前使用"></span><div><div class="nn">CDN-A</div><div class="nm"><span>VLESS + WebSocket</span><span class="chip">Cloudflare</span><span class="chip">ECH</span><span>2 个 IP</span></div></div><span class="lat mono">63 ms</span></div>
+</section>
+
+<section class="card" aria-label="群组 WARP">
+<div class="gh"><div><div class="gn">WARP</div><div class="gp">手动 · 1 个节点 · 用在 共享出口</div></div><a class="btn sm" href="Group.dc.html">设置</a></div>
+<div class="nd"><span class="cur" aria-label="当前使用"></span><div><div class="nn">WARP</div><div class="nm"><span>WireGuard</span><span class="chip">Cloudflare</span></div></div><span class="lat mono">96 ms</span></div>
+</section>
+
+<button class="btn" type="button">测全部延迟</button>
+
+<section class="card" aria-label="订阅">
+<a class="lnk" href="SubDiff.dc.html"><div><div class="gn" style="font-size:15px">订阅更新</div><div class="gp">上次拉取 2 小时前 · 有 3 项变化待确认</div></div><span class="chip warn">3</span></a>
+</section>
+
+</main>
+<dc-import name="TabBar" active="nodes" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1250}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

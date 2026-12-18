@@ -1,0 +1,419 @@
+#!/usr/sbin/nft -f
+# ============================================================
+# guard：唯一的安全边界（DESIGN.md §7）
+#
+# 本文件在一个 nft 事务里原子地把开机时的 guard_boot（全部丢弃）
+# 换成完整的规则（§7.1 第 3 步）。文件里有任何一处错误，整个事务
+# 都不生效，guard_boot 保持原样，网络不启动。
+#
+# 运行时 privd 只增删集合里的元素，不改规则。
+# 服务用户的 uid 在构建时固定（§7.1 第 5 步），见 uids.nft。
+# ============================================================
+
+include "uids.nft"
+# 平台相关，构建时按平台生成：上联口的物理网卡名（define UPLINK_DEVS = { "eth0" }）和全部物理网口
+# （define PORT_DEVS = { "eth0", "eth1" }，上联口和有线客户端口都在里面，D107）
+include "platform.nft"
+# 网页登录窗口里那台设备的包（D114，§6.9）：prerouting 逐包打上，策略路由 1106 号规则按它查 uplink 表。
+# privd 的 routing.rs 用同一个值；内核 WireGuard 的标记避开它
+define PORTAL_MARK = 0x00004d50
+# 内核里的 WireGuard、AmneziaWG（D137，§9"AmneziaWG 和内核 WireGuard 的做法"）：接口发出的加密包带这个标记（FwMark），
+# 1107 号规则按它查 uplink 表；快速通道的连接在 forward 里打上同一个值的连接跟踪标记。privd 的 kwg.rs 用同一个值
+define KWG_MARK = 0x00004d57
+
+# 先建一个空表再删，保证 delete 一定成功（第一次加载和重复加载都适用）。
+# guard_boot 是开机时"全部丢弃"的最小规则集（guard-boot.nft），在同一个事务里换掉。
+table inet guard_boot
+delete table inet guard_boot
+table inet guard
+delete table inet guard
+table netdev guard_nd
+delete table netdev guard_nd
+table bridge guard_br
+delete table bridge guard_br
+
+# ------------------------------------------------------------
+# 三层：本机进出和转发（§7.2）
+# ------------------------------------------------------------
+table inet guard {
+  # 第一跳白名单（带 interval，放得下 Hysteria2 端口跳跃的端口段）
+  set sb_entry  { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  set xr_entry  { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  set pt_entry  { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  set sf_rdv    { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  # 内核里的 WireGuard 的对端（D137）：只有带 wg_marks 里的标记的包（内核里的 WireGuard 发的加密包）能经上联口去；
+  # IPv6 上联的在 wg_entry6
+  set wg_entry  { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  set wg_marks  { type mark; }
+  set sf_wide   { type inet_proto; }
+  set no_public { type ipv4_addr; flags interval;
+                  elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                               172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } }
+
+  set uplink_ifaces { type ifname; }
+  set client_ifaces { type ifname; }
+  set mgmt_ifaces   { type ifname; }
+  set noudp_ifaces  { type ifname; }
+  set nov6_ifaces   { type ifname; }
+  # 快速通道（D137）：走快速通道的网段网桥、内核里的 WireGuard 接口（mwgK），网桥 → 包的标记（0x4d60 + K，
+  # 1160+K 号规则查表 140+K）
+  set fast_ifaces   { type ifname; }
+  set wg_ifaces     { type ifname; }
+  map fast_marks    { type ifname : mark; }
+  # 快速通道的流量（不经引擎，Clash API 里没有）：总览的吞吐量加上它们（I5）。审计的指纹（nft -s）不含计数的值
+  counter fast_up   { }
+  counter fast_down { }
+  set lockdown      { type ifname; }
+  # 管理界面：443 是 privweb 的 HTTPS；80 只回一个跳到 https 的 308（用户只敲了地址时），别的什么都没有
+  set mgmt_ports    { type inet_service; elements = { 80, 443 } }
+  set ctl_socks     { type inet_service; }
+  # 首次配置的引导解析（D76）：这次要用的地址 . 协议 . 端口（加密 DNS 的服务器、订阅服务器、
+  # 退回明文时上游给的 DNS）。privd 只在引导解析期间放，最长 60 秒，结束就清空；平时必须是空的（审计检查）
+  set boot_entry    { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  # 网页登录（D114，§6.9）。privd 维护，平时是空的（审计检查），元素带超时：privd 不在了也会到点自己消失。
+  # portal_probe：检测的这几秒 privportal 要连的几项（上游 DNS 的 UDP 53，检测地址的 TCP 80）；
+  # portal_clients、portal_ips：登录窗口里那台设备（IPv4 地址 . MAC）和它的地址；
+  # portal_dns：窗口里那台设备的 DNS 改送哪里（上游 DHCP 给的服务器），键是登录标记
+  set portal_probe   { type ipv4_addr . inet_proto . inet_service; flags timeout; }
+  set portal_clients { type ipv4_addr . ether_addr; flags timeout; }
+  set portal_ips     { type ipv4_addr; flags timeout; }
+  map portal_dns     { type mark : ipv4_addr; }
+  # 只给 IPv6 的上联（D115，§6.10）。uplink6_ifaces：privd 打开了 IPv6 的上联口，平时是空的；下面 IPv6 的放行都要求
+  # 网卡在里面，只用 IPv4 的上联和以前完全一样。sb_entry6、boot_entry6 和 sb_entry、boot_entry 一样，地址是 IPv6
+  # （节点的原生 IPv6 地址，或者按 NAT64 前缀换算出来的 IPv4 地址）
+  # portal_probe6：查 NAT64 前缀（RFC 7050）的这几秒里 privportal 要连的上游 IPv6 DNS（UDP 53），元素带超时
+  set uplink6_ifaces { type ifname; }
+  set sb_entry6   { type ipv6_addr . inet_proto . inet_service; flags interval; }
+  # Xray 插件（D124）负责的第一跳的 IPv6 地址（IPv4 的在 xr_entry）
+  set xr_entry6   { type ipv6_addr . inet_proto . inet_service; flags interval; }
+  set wg_entry6   { type ipv6_addr . inet_proto . inet_service; flags interval; }
+  set boot_entry6 { type ipv6_addr . inet_proto . inet_service; flags interval; }
+  set portal_probe6 { type ipv6_addr . inet_proto . inet_service; flags timeout; }
+
+  # 网页登录窗口（D114）：给那台设备的包打标记。优先级 mangle，在目的地址转换和路由之前；标记不存进连接跟踪，
+  # 窗口一关（元素删掉、到点）下一个包就没有标记
+  chain prerouting_mark {
+    type filter hook prerouting priority mangle; policy accept;
+    # 快速通道的网段（D137）：按网桥打上 0x4d60 + K，1160+K 号规则查表 140+K（default dev mwgK）。写在登录标记之前：
+    # 网页登录窗口里那台设备照旧按登录标记走上联口
+    iifname @fast_ifaces meta mark set iifname map @fast_marks
+    iifname @client_ifaces ip saddr . ether saddr @portal_clients meta mark set $PORTAL_MARK
+  }
+
+  chain prerouting_nat {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname @uplink_ifaces return
+    # 网页登录窗口里那台设备的 DNS 改送上游 DHCP 给的服务器（D114）；portal_dns 是空的时不转换，下面也不交给引擎：
+    # 发给路由器的在 input 被丢，发给别处的在 forward 被拒
+    meta mark $PORTAL_MARK meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map @portal_dns
+    meta mark $PORTAL_MARK return
+    # 写死外部 DNS（如 8.8.8.8）的设备也被接管到本机 DNS。
+    # 引擎监听 1053 而不是 53，这样它不需要任何特权（D72）
+    iifname @client_ifaces meta l4proto { tcp, udp } th dport 53 redirect to :1053
+  }
+
+  chain output_nat {
+    type nat hook output priority -100; policy accept;
+    # 本机进程（resolv.conf 指向 127.0.0.1）的 DNS 同样交给引擎
+    oif "lo" meta l4proto { tcp, udp } th dport 53 redirect to :1053
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif "lo" accept
+    ct state invalid drop
+    # 紧急断网的网段：只剩拿地址（DHCP）和打开管理界面（好把紧急断网关掉），DNS 和别的一律不行。
+    # 写在上联规则前面，所以自己排除上联口（上联优先：接口集合放错了也不会从上联口放进来）
+    iifname @lockdown iifname != @uplink_ifaces udp dport 67 accept
+    iifname @lockdown iifname != @uplink_ifaces iifname @mgmt_ifaces tcp dport @mgmt_ports accept
+    iifname @lockdown drop
+    ct state established,related accept
+    iifname @uplink_ifaces udp sport 67 udp dport 68 accept
+    # 只给 IPv6 的上联（D115）：路由通告（链路本地地址发的）、邻居发现（跳数限制 255：经过路由器转发的到不了这里）、
+    # 组播侦听的查询（跳数限制 1），DHCPv6 服务器的回复（回给组播的请求，连接跟踪对不上）。这几种都出不了这条链路
+    iifname @uplink6_ifaces ip6 hoplimit 255 ip6 saddr fe80::/10 icmpv6 type nd-router-advert accept
+    iifname @uplink6_ifaces ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+    iifname @uplink6_ifaces ip6 hoplimit 1 ip6 saddr fe80::/10 icmpv6 type mld-listener-query accept
+    iifname @uplink6_ifaces ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+    iifname @uplink_ifaces drop
+    # sing-box TUN system 栈：客户端 TCP 被改写成 172.19.0.2 -> 172.19.0.1:<临时端口>
+    iifname "tun-out" ip saddr 172.19.0.2 ip daddr 172.19.0.1 meta l4proto tcp accept
+    iifname "tun-out" ip6 saddr fdfe:dcba:9876::2 ip6 daddr fdfe:dcba:9876::1 meta l4proto tcp accept
+    iifname "tun-out" drop
+    iifname @client_ifaces meta l4proto { icmp, ipv6-icmp } accept
+    iifname @client_ifaces udp dport { 1053, 67, 547 } accept   # DNS（重定向后）、DHCPv4、DHCPv6
+    iifname @client_ifaces tcp dport 1053 accept
+    iifname @mgmt_ifaces tcp dport @mgmt_ports accept
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    iifname @lockdown drop
+    oifname @lockdown drop
+    # 网页登录窗口（D114，§6.9），都在丢上联口的两条之前，顺序要紧：
+    # 1. 目的是 FakeIP、tun-out、网段的回重置：设备缓存里窗口打开以前引擎给的 FakeIP 不能出现在上游的局域网上
+    meta mark $PORTAL_MARK ip daddr { 198.18.0.0/15, 172.19.0.0/30, 10.88.0.0/16 } meta l4proto tcp reject with tcp reset
+    # 2. 出方向：新连接只认单独的 SYN（连接跟踪默认从连接中间的包也会建新条目）；已有的连接要已经换过源地址，
+    #    也就是窗口里建的；DNS 只到 portal_dns（prerouting_nat 转换过的）
+    iifname @client_ifaces oifname @uplink_ifaces meta mark $PORTAL_MARK tcp flags & (fin | syn | rst | ack) == syn ct state new tcp option maxseg size set rt mtu accept
+    iifname @client_ifaces oifname @uplink_ifaces meta mark $PORTAL_MARK meta l4proto tcp ct status snat accept
+    iifname @client_ifaces oifname @uplink_ifaces meta mark $PORTAL_MARK udp dport 53 ct status dnat accept
+    # 3. 回方向：只有窗口里建的连接（换过源地址），只回到窗口里那台设备
+    iifname @uplink_ifaces oifname @client_ifaces ct state established,related ct status snat ip daddr @portal_ips accept
+    # 4. 剩下的带标记的包：TCP 回重置（窗口打开以前就有的连接、上联口没有路由时），QUIC 和别的 UDP 回端口不可达，
+    #    浏览器马上退回 TCP；窗口关上以后经上联口建的连接（换过源地址、没有标记）同样重置，它们不会进 tun-out
+    iifname @client_ifaces meta mark $PORTAL_MARK meta l4proto tcp reject with tcp reset
+    iifname @client_ifaces meta mark $PORTAL_MARK meta l4proto udp reject with icmpx port-unreachable
+    iifname @client_ifaces meta mark $PORTAL_MARK drop
+    #    快速通道的连接也换过源地址（经 wg 接口），它们带连接跟踪的标记 KWG_MARK，不在这里（D137）。窗口里建的连接
+    #    窗口关上以后落进快速通道的，没有这个标记，照旧重置
+    iifname @client_ifaces ct status snat ct mark != $KWG_MARK meta l4proto tcp reject with tcp reset
+    iifname @client_ifaces ct status snat ct mark != $KWG_MARK drop
+    iifname @uplink_ifaces drop
+    oifname @uplink_ifaces drop
+    iifname @noudp_ifaces meta l4proto udp reject with icmpx port-unreachable
+    iifname @nov6_ifaces meta nfproto ipv6 reject with icmpv6 admin-prohibited
+    iifname @client_ifaces oifname @client_ifaces drop
+    tcp flags syn tcp option maxseg size set rt mtu
+    ct state invalid drop
+    # 快速通道的计数（D137）：在 established 之前，进出两个方向的包都数到
+    iifname @fast_ifaces oifname @wg_ifaces counter name fast_up
+    iifname @wg_ifaces oifname @fast_ifaces counter name fast_down
+    ct state established,related accept
+    # 快速通道的新连接：打上连接跟踪的标记（见上面网页登录的第 4 条）。经 wg 接口新进来的连接一律不收
+    iifname @fast_ifaces oifname @wg_ifaces ct mark set $KWG_MARK accept
+    iifname @client_ifaces oifname "tun-out" accept
+  }
+
+  chain output {
+    type filter hook output priority filter; policy drop;
+    # 上联口只发源地址是这个口自己地址的包（docs/sim-findings.md 发现 26）：fib 查源地址是不是出口网卡上的
+    # 本机地址。tun-out 的 172.19.0.1、网段的地址、别的口的地址都不行；地址刚被拿掉、换掉以后，用旧地址的连接
+    # 也发不出去。唯一的例外是 DHCP 客户端拿到地址之前的请求（0.0.0.0）。写在最前面：后面所有放行上联口的规则
+    # 都只看目的地址
+    oifname @uplink_ifaces meta skuid 0 ip saddr 0.0.0.0 ip daddr 255.255.255.255 udp sport 68 udp dport 67 accept
+    # IPv6 的同类例外（只给 IPv6 的上联，D115）：地址冲突检测的邻居请求、拿到链路本地地址之前的组播侦听报告，源地址是 ::
+    oifname @uplink6_ifaces ip6 saddr :: ip6 hoplimit 255 icmpv6 type nd-neighbor-solicit accept
+    oifname @uplink6_ifaces ip6 saddr :: ip6 hoplimit 1 ip6 daddr ff02::16 icmpv6 type mld2-listener-report accept
+    oifname @uplink_ifaces fib saddr . oif type != local drop
+    # 同上的回程：DHCP 的回复、管理界面的回复（同样不走上联口）
+    oifname @lockdown oifname != @uplink_ifaces udp sport 67 udp dport 68 accept
+    oifname @lockdown oifname != @uplink_ifaces oifname @mgmt_ifaces tcp sport @mgmt_ports accept
+    oifname @lockdown drop
+    meta skuid $UID_PRIVPARSE oif "lo" tcp dport @ctl_socks accept
+    meta skuid $UID_PRIVPARSE drop
+    # 引导解析的用户（D76）：只能经上联口连 boot_entry 里的几项，别的一律不行（包括本机回环和隧道）
+    oifname @uplink_ifaces meta skuid $UID_PRIVBOOT ip daddr . meta l4proto . th dport @boot_entry accept
+    oifname @uplink6_ifaces meta skuid $UID_PRIVBOOT ip6 daddr . meta l4proto . th dport @boot_entry6 accept
+    meta skuid $UID_PRIVBOOT drop
+    # 网页登录的检测（D114）：privportal 只能经上联口连 portal_probe 里的几项（检测的几秒里才有）
+    oifname @uplink_ifaces meta skuid $UID_PRIVPORTAL ip daddr . meta l4proto . th dport @portal_probe accept
+    oifname @uplink6_ifaces meta skuid $UID_PRIVPORTAL ip6 daddr . meta l4proto . th dport @portal_probe6 accept
+    meta skuid $UID_PRIVPORTAL drop
+    # 管理界面网关（privweb）：只允许经管理网段回复 80/443，不许连本机回环、隧道或上联口
+    oifname @mgmt_ifaces oifname != @uplink_ifaces meta skuid $UID_PRIVWEB tcp sport @mgmt_ports accept
+    meta skuid $UID_PRIVWEB drop
+    # Xray 插件（D124）：回环上只能回包（TCP 从自己的入站端口 20000–22999；UDP 从 SOCKS 入站为每个 UDP 会话另开的
+    # 临时端口，Xray v26.11.9 起如此）、用 TCP 连 sing-box 给它开的回环入站（23000–23999：VLESS 入站只收 TCP，前一跳的
+    # UDP 包在这条 VLESS 连接里，Xray 不往这段端口发 UDP）；上联口只能连 xr_entry、xr_entry6；
+    # 别的一律不行（tun-out、本机别的端口、DNS 都不行）。回包只认连接跟踪里回复方向的：只看源端口的话，Xray 把自己的
+    # 套接字绑到这段端口上就能连本机任何端口（Clash API、控制用的 SOCKS、DNS）；回复方向的包只能发给先往 Xray 的端口发过包的一方
+    meta skuid $UID_XRAY oif "lo" ip daddr 127.0.0.1 tcp sport 20000-22999 ct direction reply accept
+    meta skuid $UID_XRAY oif "lo" ip daddr 127.0.0.1 meta l4proto udp ct direction reply accept
+    meta skuid $UID_XRAY oif "lo" ip daddr 127.0.0.1 tcp dport 23000-23999 accept
+    oifname @uplink_ifaces meta skuid $UID_XRAY ip daddr . meta l4proto . th dport @xr_entry accept
+    oifname @uplink6_ifaces meta skuid $UID_XRAY ip6 daddr . meta l4proto . th dport @xr_entry6 accept
+    meta skuid $UID_XRAY drop
+    oif "lo" accept
+    oifname "tun-out" accept
+    oifname @uplink_ifaces meta skuid 0 udp sport 68 udp dport 67 accept
+    # 只给 IPv6 的上联（D115）：路由请求、邻居发现（跳数限制 255）、组播侦听的报告（跳数限制 1，发往链路范围的组播），
+    # 都出不了这条链路；DHCPv6 客户端（root，从链路本地地址发）；引擎只连 sb_entry6
+    oifname @uplink6_ifaces ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
+    oifname @uplink6_ifaces ip6 hoplimit 1 ip6 daddr ff02::/16 icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } accept
+    oifname @uplink6_ifaces meta skuid 0 ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept
+    oifname @uplink6_ifaces meta skuid $UID_SINGBOX ip6 daddr . meta l4proto . th dport @sb_entry6 accept
+    oifname @uplink_ifaces meta skuid $UID_SINGBOX    ip daddr . meta l4proto . th dport @sb_entry accept
+    oifname @uplink_ifaces meta skuid $UID_TORPT      ip daddr . meta l4proto . th dport @pt_entry accept
+    oifname @uplink_ifaces meta skuid $UID_TORPT_WIDE ip daddr . meta l4proto . th dport @sf_rdv accept
+    # 先写 udp dport 再查 sf_wide：反过来写，nftables 1.1 会报协议冲突（OpenWrt 上实测，docs/sim-findings.md 发现 10）
+    oifname @uplink_ifaces meta skuid $UID_TORPT_WIDE udp dport 1024-65535 meta l4proto @sf_wide ip daddr != @no_public accept
+    # 内核里的 WireGuard 发的加密包（D137）：带 FwMark 的标记、发往在用的内核节点的对端
+    oifname @uplink_ifaces meta mark @wg_marks ip daddr . meta l4proto . th dport @wg_entry accept
+    oifname @uplink6_ifaces meta mark @wg_marks ip6 daddr . meta l4proto . th dport @wg_entry6 accept
+    oifname @uplink_ifaces drop
+    # 引擎经内核节点的接口出去（绑定网卡的 direct 出站，D137）；别的用户（root 也一样）都不能经这些接口发包
+    oifname @wg_ifaces meta skuid $UID_SINGBOX accept
+    oifname @client_ifaces accept
+  }
+
+  # 网页登录窗口（D114）：那台设备的包从上联口出去时换成上联口的地址。平时客户端的流量从不换源地址
+  # （tun-out 不做地址转换），所以 forward 里的 ct status snat 只出现在窗口里建的连接上
+  chain postrouting_nat {
+    type nat hook postrouting priority srcnat; policy accept;
+    oifname @uplink_ifaces meta mark $PORTAL_MARK masquerade
+    # 快速通道（D137）：服务端只认隧道地址
+    oifname @wg_ifaces masquerade
+  }
+}
+
+# ------------------------------------------------------------
+# 二层：网段网桥里的帧（§7.3，D55、D107）
+#
+# 网桥内部转发的帧不经过三层的表（OpenWrt 不装 br_netfilter），网段网桥里的过滤都在这里。
+# 物理网口（platform.nft 的 PORT_DEVS）只有在 client_ports 里才能经网桥收发帧：privd 确认口上没有别的
+# DHCP 服务器、路由通告和拨号服务器以后才放进去（隔离检测），网线拔掉、又看到这些时拿出来。
+# 集合空着（guard 刚加载、privd 还没起来）时，物理口上的帧一律进不了、出不了网桥；WiFi 接口照常。
+# ------------------------------------------------------------
+table bridge guard_br {
+  # 隔离检测通过的有线客户端口（和 netdev guard_nd 的 nd_client_ports 一样，privd 在同一个事务里维护）
+  set client_ports { type ifname; }
+  # 各网段的 10.88.N.0/24；ULA 的 /64 和 fe80::/10
+  set seg_v4 { type ipv4_addr; flags interval; }
+  set seg_v6 { type ipv6_addr; flags interval; }
+  # 拉黑的设备（D131）：从它来的、发给它的帧在转发、进路由器、路由器发出三处都丢。privd 按配置写，配置锁着时是空的
+  set blocked_macs { type ether_addr; }
+  # 在线设备和流量（D131，设备页）：内核自己记，元素 5 分钟没更新就自己消失，privd 只读、不写，审计不查元素。
+  # dev_seen：MAC . 进来的网桥端口；dev_up：路由器从它收到的字节数；dev_down：路由器发给它的单播字节数
+  set dev_seen { type ether_addr . ifname; size 1024; flags dynamic,timeout; timeout 5m; }
+  set dev_up   { type ether_addr; size 1024; flags dynamic,timeout; timeout 5m; counter; }
+  set dev_down { type ether_addr; size 1024; flags dynamic,timeout; timeout 5m; counter; }
+
+  # 网桥端口之间转发的帧
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    iifname $PORT_DEVS iifname != @client_ports drop
+    oifname $PORT_DEVS oifname != @client_ports drop
+    ether saddr @blocked_macs drop
+    ether daddr @blocked_macs drop
+    update @dev_seen { ether saddr . iifname }
+    # 网段里的 DHCP、DHCPv6 服务器和路由器只有路由器本身，它的报文从本机发出（output 链），不经转发。
+    # 从任何一个口（有线、WiFi）进来、要转发的这些报文一律丢弃
+    udp sport { 67, 547 } drop
+    icmpv6 type { nd-router-advert, nd-redirect } drop
+    # 只转发本网段内部的流量
+    ether type arp accept
+    ip saddr @seg_v4 ip daddr @seg_v4 accept
+    ip saddr @seg_v4 ip daddr { 224.0.0.0/4, 255.255.255.255 } accept
+    ip6 saddr @seg_v6 ip6 daddr @seg_v6 accept
+    ip6 saddr @seg_v6 ip6 daddr ff00::/8 accept
+    ip6 daddr ff02::/16 accept
+  }
+
+  # 发给路由器本身的帧
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iifname $PORT_DEVS iifname != @client_ports drop
+    ether saddr @blocked_macs drop
+    update @dev_seen { ether saddr . iifname }
+    update @dev_up { ether saddr }
+    udp sport { 67, 547 } drop
+    icmpv6 type { nd-router-advert, nd-redirect } drop
+  }
+
+  # 路由器自己发进网桥的帧：隔离中的口收不到我们的 DHCP、RA 和别的任何东西
+  chain output {
+    type filter hook output priority filter; policy accept;
+    oifname $PORT_DEVS oifname != @client_ports drop
+    ether daddr @blocked_macs drop
+    # 只数在线设备的（广播、组播和不认识的 MAC 不建元素）
+    ether daddr . oifname @dev_seen update @dev_down { ether daddr }
+  }
+}
+
+# ------------------------------------------------------------
+# 网卡层：每个物理口的出口兜底（§7.4）
+#
+# 链挂在全部物理网口上（PORT_DEVS），默认按上联口处理；只有隔离检测通过的有线客户端口（nd_client_ports）例外。
+# 按上联口处理：只放行 ARP、DHCP 客户端报文、发往白名单并集的 IPv4（nd_entry 是三层的 sb_entry、xr_entry、wg_entry
+# 加上引导解析期间的 boot_entry，privd 在同一个批处理里维护）；只给 IPv6 的上联（D115）打开了 IPv6 的口另有 IPv6 的
+# 一份（链路范围的邻居发现、组播侦听、DHCPv6 客户端，发往 nd_entry6 的包）。源地址也要对（docs/sim-findings.md 发现 26）：
+# IPv4 的源地址、ARP 的发送方地址必须是出这一帧的那个上联口此刻的地址（nd_src 的元素是 地址 . 网卡，
+# 和三层的 fib saddr . oif 一样按网卡分开），只有拿到地址之前的 DHCP 请求和地址探测可以是 0.0.0.0。
+# 网卡层用不了 fib：内核只许带出口网卡的 fib 用在三层的 output、postrouting、forward 钩子上，OpenWrt 也没有
+# netdev 族的 fib 模块，fib 更看不到 ARP 和 PPPoE 帧里面的地址。所以 nd_src 由 privd 按网卡上实际的地址
+# 维护（地址一变，经 netlink 马上同步；审计每一轮再核对）。它出错只会断网、不会泄漏：
+# 空着（开机、privd 不在）时除了 0.0.0.0 的 DHCP 和地址探测什么都出不去；地址换了而 privd 还没跟上，
+# 新地址的包出不去，集合里剩下的旧地址已经不在网卡上，三层的 fib 不让内核用它发包；集合里多出一个不属于
+# 上联口的地址（privd 出错），三层的 fib 照样不让用，能用它的只有自己拼帧的 root（本来就能改 guard）。
+# 原始套接字、AF_PACKET 绕过三层 output 链的包在这里被拦住。
+# 链挂在 platform.nft 列出的所有物理网口上（一条链挂多个网卡）；
+# 热插拔的口（USB 网卡、手机共享）由 hotplug 脚本按同一模板挂上（P2）。
+# ------------------------------------------------------------
+table netdev guard_nd {
+  set nd_entry { type ipv4_addr . inet_proto . inet_service; flags interval; }
+  set sf_wide  { type inet_proto; }
+  set no_public { type ipv4_addr; flags interval;
+                  elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                               172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } }
+  set lockdown_ports { type ifname; }
+  # 隔离检测通过的有线客户端口（和 bridge guard_br 的 client_ports 一样）；上联口（privd 按配置写，上联优先用）
+  set nd_client_ports { type ifname; }
+  set nd_uplinks { type ifname; }
+  # 拨号（PPPoE，D75）：标记为拨号的物理上联口，和装在 PPPoE 帧里的 IPv4 白名单
+  # （内容和 nd_entry 一样，元素写成整数：地址 . 协议号 . 端口）
+  set nd_pppoe { type ifname; }
+  set nd_pppoe_entry { typeof @ll,304,32 . @ll,248,8 . @ll,352,16; flags interval; }
+  # 上联口此刻的 IPv4 地址 . 网卡，privd 维护。nd_src：物理上联口自己的地址；nd_pppoe_src：拨号的口在
+  # ppp 网卡上拿到的地址 . PPPoE 帧走的物理口，地址写成整数，给 PPPoE 帧里面的源地址用（272：以太网头 +
+  # PPPoE 头 + PPP 协议号之后，IPv4 头的第 12 字节起）
+  set nd_src { type ipv4_addr . ifname; }
+  # 只给 IPv6 的上联（D115，§6.10），privd 维护，平时是空的：nd_v6 是打开了 IPv6 的物理上联口；nd_src6 是它此刻的
+  # IPv6 地址（链路本地的和全局的）. 网卡，和 nd_src 一样；nd_entry6 是三层的 sb_entry6、xr_entry6、wg_entry6 加上引导解析期间的 boot_entry6、
+  # 查 NAT64 前缀期间的 portal_probe6
+  set nd_v6 { type ifname; }
+  set nd_src6 { type ipv6_addr . ifname; }
+  set nd_entry6 { type ipv6_addr . inet_proto . inet_service; flags interval; }
+  set nd_pppoe_src { typeof @ll,272,32 . meta oifname; }
+
+  chain port_egress {
+    type filter hook egress devices = $PORT_DEVS priority filter; policy drop;
+    oifname @lockdown_ports drop
+    # 隔离检测通过的客户端口：经网桥出去的帧由二层表管（§7.3）。上联优先：同时被当成上联口的照样按上联口处理
+    oifname @nd_client_ports oifname != @nd_uplinks accept
+    # ARP：发送方只能是上联口自己的地址；地址探测（DHCP 客户端检查拿到的地址有没有人用）是 0.0.0.0
+    meta protocol arp arp saddr ip 0.0.0.0 accept
+    meta protocol arp arp saddr ip . oifname @nd_src accept
+    meta protocol arp drop
+    # IPv4：拿到地址之前的 DHCP 请求是 0.0.0.0 -> 255.255.255.255；其余源地址必须是上联口自己的
+    meta protocol ip ip saddr 0.0.0.0 ip daddr 255.255.255.255 udp sport 68 udp dport 67 accept
+    meta protocol ip ip saddr . oifname != @nd_src drop
+    meta protocol ip udp sport 68 udp dport 67 accept
+    meta protocol ip ip daddr . meta l4proto . th dport @nd_entry accept
+    # 网页登录窗口（D114）：带登录标记的 TCP 和 DNS。目的地三层已经查过（§6.9）；只有 root 能给包打标记
+    meta protocol ip meta mark $PORTAL_MARK meta l4proto tcp accept
+    meta protocol ip meta mark $PORTAL_MARK udp dport 53 accept
+    meta protocol ip udp dport 1024-65535 meta l4proto @sf_wide ip daddr != @no_public accept
+    # IPv6（只给 IPv6 的上联，D115）：只有 nd_v6 里的口。地址冲突检测、拿到地址之前的组播侦听报告源地址是 ::，
+    # 其余源地址必须是这个口此刻的地址（nd_src6）。邻居发现（跳数限制 255）和组播侦听（跳数限制 1）出不了这条链路
+    meta protocol ip6 oifname != @nd_v6 drop
+    meta protocol ip6 ip6 saddr :: ip6 hoplimit 255 icmpv6 type nd-neighbor-solicit accept
+    meta protocol ip6 ip6 saddr :: ip6 hoplimit 1 ip6 daddr ff02::16 icmpv6 type mld2-listener-report accept
+    meta protocol ip6 ip6 saddr . oifname != @nd_src6 drop
+    meta protocol ip6 ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
+    meta protocol ip6 ip6 hoplimit 1 ip6 daddr ff02::/16 icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } accept
+    meta protocol ip6 ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept
+    meta protocol ip6 ip6 daddr . meta l4proto . th dport @nd_entry6 accept
+
+    # 拨号（PPPoE，D75）。IP 包从 ppp-<网卡> 出去（它在 uplink_ifaces 里，三层的白名单照常生效），
+    # 内核再把它封装成 PPPoE 帧从物理口发出。这里放行得和 IPv4 一样严：
+    #   - 只有 privd 标记为拨号的物理口（nd_pppoe，平时是空的）才放行；
+    #   - 发现阶段（0x8863）和链路控制（LCP、PAP、CHAP、IPCP）放行，它们只到得了对端的拨号服务器；
+    #   - 承载 IPv4 的帧（PPP 协议号 0x0021）要看里面：IPv4 头 20 字节、不是分片，
+    #     目的地址 . 协议 . 目的端口在 nd_pppoe_entry 里才放行。原始套接字自己拼的帧同样过这一关；
+    #   - 其余（IPv6、压缩协议等）一律丢弃。
+    # 偏移从以太网头算起，单位是位：以太网头 14 字节 + PPPoE 头 6 字节 + PPP 协议号 2 字节，后面是 IPv4 头。
+    #   160: PPP 协议号  176: 版本和头长  224: 分片标志和偏移  248: 协议  272: 源地址  304: 目的地址
+    #   352: 目的端口。源地址和三层一样必须是上联口（ppp 网卡）自己的地址（nd_pppoe_src）
+    # 必须从链路层头（@ll）算：从网络层头（@nh）算的写法，nftables 1.0.9 和 1.1.6 列出规则时都会崩溃
+    # （docs/sim-findings.md 发现 16）。
+    oifname @nd_pppoe meta protocol 0x8863 accept
+    oifname @nd_pppoe meta protocol 0x8864 @ll,160,16 { 0xc021, 0xc023, 0xc223, 0x8021 } accept
+    oifname @nd_pppoe meta protocol 0x8864 @ll,160,16 0x0021 @ll,176,8 0x45 @ll,224,16 & 0x3fff == 0 @ll,272,32 . oifname @nd_pppoe_src @ll,304,32 . @ll,248,8 . @ll,352,16 @nd_pppoe_entry accept
+  }
+
+  chain port_ingress {
+    type filter hook ingress devices = $PORT_DEVS priority filter; policy accept;
+    iifname @lockdown_ports drop
+  }
+}

@@ -1,0 +1,232 @@
+# 模拟环境和控制面的自动测试（DESIGN.md §16.1）。
+# GitHub 的 Ubuntu 机器内核开着 IPv6，所以 sim/tests/test_ipv6.py 在这里才会真正运行。
+name: sim
+
+on:
+  push:
+    paths:
+      - "guard/**"
+      - "sim/**"
+      - "privd/**"
+      - "privweb/**"
+      - "web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rustfmt.toml"
+      - "firmware/build.sh"
+      - ".github/workflows/sim.yml"
+  pull_request:
+    paths:
+      - "guard/**"
+      - "sim/**"
+      - "privd/**"
+      - "privweb/**"
+      - "web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rustfmt.toml"
+      - "firmware/build.sh"
+      - ".github/workflows/sim.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 并发：推送（push）各跑各的，后来的推送不会取消已经开始的运行（每个提交一组）；只有同一个拉取请求上
+# 更新的推送取消旧的运行。协调者的进行中快照在提交说明里写 [skip ci]：GitHub 只看这次推送最上面那个提交的说明，
+# 带 [skip ci] 就根本不建运行（所以也不会取消任何运行）。已验收的提交要单独推送，或者放在最上面推送；
+# 和快照一起推送、快照在最上面时它没有运行，要手动触发（workflow_dispatch）
+concurrency:
+  group: sim-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # OpenWrt 的工具链（静态链接的 privparse 用，见下面）放在这里，和固件的任务一样
+      OWRT: /home/runner/owrt
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 系统软件包
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
+            python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
+            simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
+          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和 TCP 上的测试）直接接 swtpm，卸掉它
+          sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
+          # 记下镜像里 /run 的挂载选项（docs/sim-findings.md 发现 3：某一版镜像上从 /run 执行程序被拒绝）
+          findmnt -no OPTIONS /run || true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+
+      # 编译完立刻保存缓存：actions/cache 默认只在整个任务成功时才保存，
+      # 后面的测试失败会让下一次又从头编译
+      - name: 恢复隧道程序（mask-tunnel）缓存
+        id: singbox
+        uses: actions/cache/restore@v4
+        with:
+          # 引擎升级的测试还要另外两个版本：-next（"新版本"）、-unpatched（没打功能补丁的），见 sim/build-singbox.sh
+          path: |
+            sim/bin/mask-tunnel
+            sim/bin/mask-tunnel-next
+            sim/bin/mask-tunnel-unpatched
+          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+
+      - name: 编译隧道程序（mask-tunnel）
+        if: steps.singbox.outputs.cache-hit != 'true'
+        run: sim/build-singbox.sh
+
+      - name: 保存隧道程序（mask-tunnel）缓存
+        if: steps.singbox.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          # 引擎升级的测试还要另外两个版本：-next（"新版本"）、-unpatched（没打功能补丁的），见 sim/build-singbox.sh
+          path: |
+            sim/bin/mask-tunnel
+            sim/bin/mask-tunnel-next
+            sim/bin/mask-tunnel-unpatched
+          key: ${{ steps.singbox.outputs.cache-primary-key }}
+
+      # Xray（D124）：模拟世界里的 Xray 服务端用 sim/bin/xray 和上一个大版本 sim/bin/xray-old；模拟环境的路由器也用
+      # sim/bin/xray（固件里的由 firmware/build.sh 另编）。版本、提交和换掉的模块只在 sim/build-xray.sh 里
+      - name: 恢复 Xray 缓存
+        id: xray
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            sim/bin/xray
+            sim/bin/xray-old
+          key: xray-${{ runner.os }}-${{ hashFiles('sim/build-xray.sh') }}
+
+      - name: 编译 Xray
+        if: steps.xray.outputs.cache-hit != 'true'
+        run: sim/build-xray.sh
+
+      - name: 保存 Xray 缓存
+        if: steps.xray.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            sim/bin/xray
+            sim/bin/xray-old
+          key: ${{ steps.xray.outputs.cache-primary-key }}
+
+      # Tailscale 的测试（D86）：外部世界里的 Headscale（sim/build-headscale.sh，版本固定）
+      - name: 恢复 Headscale 缓存
+        id: headscale
+        uses: actions/cache/restore@v4
+        with:
+          path: sim/bin/headscale
+          key: headscale-${{ runner.os }}-${{ hashFiles('sim/build-headscale.sh') }}
+
+      - name: 编译 Headscale
+        if: steps.headscale.outputs.cache-hit != 'true'
+        run: sim/build-headscale.sh
+
+      - name: 保存 Headscale 缓存
+        if: steps.headscale.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: sim/bin/headscale
+          key: ${{ steps.headscale.outputs.cache-primary-key }}
+
+      # 管理界面的前端（web/，R3b）：先编译，privweb 编译时把 web/dist 编进去。Node 固定 22 这一个大版本
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 前端：类型检查、单元测试、编译
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+          npm run build
+
+      - name: 缓存 Rust 编译结果
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: privd：格式、lint、测试
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          # PRIVD_SWTPM_TEST：privd 自己拼的 TPM 命令对 swtpm 走一遍（privd/tests/tpm_swtpm.rs，D81）
+          # SINGBOX、XRAY：随机模型生成的配置交给真的隧道程序、Xray 检查（singbox_check.rs、xray_check.rs）
+          SINGBOX="$PWD/sim/bin/mask-tunnel" XRAY="$PWD/sim/bin/xray" PRIVD_SWTPM_TEST=1 cargo test
+          cargo build
+
+      # privparse 在 privd 建的沙箱里运行（D88），沙箱的根目录里只有它自己：模拟环境用静态链接的 musl 版，和固件
+      # 同一个做法（Rust 的 musl 目标，C 代码用 OpenWrt 的工具链编）。工具链按官方 sha256sums 校验，缓存起来。
+      # 不用静态的 glibc：它多用几个系统调用，在设备的白名单下被沙箱终止（sim/build-privparse.sh）
+      - name: Rust 的 musl 目标
+        run: rustup target add x86_64-unknown-linux-musl
+
+      - name: 恢复 OpenWrt 工具链缓存
+        id: owrt_tc
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/openwrt-toolchain-*.tar.zst
+            ${{ env.OWRT }}/sha256sums
+          key: owrt-toolchain-${{ hashFiles('firmware/build.sh') }}
+
+      - name: 模拟环境用的 privparse（静态链接，D88）
+        run: |
+          firmware/build.sh fetch-toolchain
+          sim/build-privparse.sh
+
+      - name: 保存 OpenWrt 工具链缓存
+        if: steps.owrt_tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/openwrt-toolchain-*.tar.zst
+            ${{ env.OWRT }}/sha256sums
+          key: ${{ steps.owrt_tc.outputs.cache-primary-key }}
+
+      # sudo 只按自己的安全路径找命令，找不到 cargo；所以先以普通用户编译，再用 root 运行测试程序
+      - name: privd：集合脚本真正加载进 nft（需要 root）
+        run: |
+          bin=$(cargo test --test nft_apply --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .target.name == "nft_apply") | .executable')
+          sudo PRIVD_NFT_TEST=1 "$bin"
+
+      # 浏览器的测试（sim/tests/test_browser.py、test_ui_e2e.py）：Node 版 Playwright，用运行机上已经装好的 Chrome，
+      # 不另外下载浏览器
+      - name: Playwright
+        run: |
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install -g playwright@1.63.0
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+          echo "NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+
+      - name: 模拟环境（抓包测试）
+        run: sudo -E python3 -m pytest sim/tests -v -rfEs -p no:cacheprovider
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-logs
+          # 只要日志和抓包：state、devkey 这些目录只有 root 能读，上传会失败
+          path: |
+            /run/masksim/*.log
+            /run/masksim/*.pcap
+            web/screenshots/
+          if-no-files-found: ignore

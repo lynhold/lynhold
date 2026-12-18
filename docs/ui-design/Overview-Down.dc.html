@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>总览 · 断网保护中</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.row+.row{border-top:1px solid #E6EBEF}
+.rl{display:flex;align-items:center;gap:10px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible,a:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.ic{flex:none;width:20px;height:20px}
+.ok{color:#0B776E}
+.hero{background:#FBECE9;border:1px solid #EBB5AA;border-radius:16px;padding:18px;display:flex;gap:14px;align-items:flex-start}
+.hero .badge{flex:none;width:52px;height:52px;border-radius:50%;background:#B63B29;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.hero h2{margin:0;font-size:24px;line-height:1.25;font-weight:700;color:#7A2417}
+.hero p{margin:4px 0 0;font-size:14px;color:#5A2118}
+.hop{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:start}
+.rail{display:flex;flex-direction:column;align-items:center;align-self:stretch}
+.dot{width:12px;height:12px;border-radius:50%;background:#0B776E;margin-top:5px;flex:none}
+.dot.me{background:#FFFFFF;border:3px solid #0B776E}
+.dot.bad{width:16px;height:16px;margin-top:3px;background:#B63B29;color:#FFFFFF;display:flex;align-items:center;justify-content:center}
+.dot.off{background:#FFFFFF;border:2px solid #AEB9C2}
+.ln{flex:1;width:3px;margin:4px 0;min-height:22px;background:repeating-linear-gradient(180deg,#0B776E 0 5px,transparent 5px 9px)}
+.ln.off{background:repeating-linear-gradient(180deg,#C9D2D9 0 5px,transparent 5px 9px)}
+.hb{padding-bottom:14px;min-width:0}
+.hn{font-weight:600}
+.hs{font-size:13px;color:#55636E}
+.hv{font-size:13px;padding-top:2px}
+.bad{color:#97301F}
+.hint{border-radius:12px;padding:12px 14px;display:flex;gap:10px;font-size:14px;line-height:1.55;background:#FBF3E0;color:#4D3500;border:1px solid #EBD39A}
+.stack{display:flex;flex-direction:column;gap:8px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1000px">
+<header class="top">
+<h1 class="ttl">总览</h1>
+<span class="chip">全局模式</span>
+</header>
+<main class="main">
+
+<section class="hero" aria-label="当前状态">
+<span class="badge"><svg class="ic" style="width:28px;height:28px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"></path><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"></path></svg></span>
+<div>
+<h2>隧道不通，已断网</h2>
+<p>没有任何流量出去，不会泄漏。这是保护状态，不是故障；换一条能用的线路就能恢复。</p>
+</div>
+</section>
+
+<section class="card" aria-label="线路状态">
+<div class="cap">线路 · 多跳 · 断在第 1 跳</div>
+<div>
+<div class="hop">
+<span class="rail"><span class="dot me"></span><span class="ln"></span></span>
+<div class="hb"><div class="hn">本设备</div><div class="hs">上联 · 已联网</div></div>
+<span></span>
+</div>
+<div class="hop">
+<span class="rail"><span class="dot bad"><svg style="width:10px;height:10px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></span><span class="ln off"></span></span>
+<div class="hb"><div class="hn bad">入口-1 连不上</div><div class="hs">连接超时，已重试 3 次 · 群组「入口」没有其他可用节点</div></div>
+<span class="hv mono bad">超时</span>
+</div>
+<div class="hop">
+<span class="rail"><span class="dot off"></span></span>
+<div class="hb" style="padding-bottom:0"><div class="hn mut">出口-2</div><div class="hs">未连接</div></div>
+<span></span>
+</div>
+</div>
+</section>
+
+<section class="card" aria-label="下一步">
+<div class="cap">下一步</div>
+<div class="stack">
+<a class="btn pri" href="Exit.dc.html">切换到其他线路</a>
+<a class="btn" href="Nodes.dc.html">查看群组「入口」</a>
+<a class="btn" href="LeakTest.dc.html">运行自检</a>
+</div>
+</section>
+
+<div class="hint" role="note">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3l9-16z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+<span>群组「入口」只有 1 个能用的节点。建议再加一个不同协议、不同服务商的备用节点。</span>
+</div>
+
+<section class="card" aria-label="安全状态">
+<div class="cap">安全状态</div>
+<div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>防火墙兜底</span><span class="sm mut">已加载，拦截了所有明文</span></div>
+<div class="row"><span class="rl"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>上联</span><span class="sm mut">已联网</span></div>
+</div>
+</section>
+
+</main>
+<dc-import name="TabBar" active="overview" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

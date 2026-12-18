@@ -1,0 +1,68 @@
+--- sing-tun.orig/tun_linux.go
++++ sing-tun/tun_linux.go
+@@ -35,6 +35,7 @@
+ 	iovecsOutputDefault []unix.Iovec
+ 	interfaceCallback   *list.Element[DefaultInterfaceUpdateCallback]
+ 	options             Options
++	preconfigured       bool
+ 	readAccess          sync.Mutex
+ 	writeAccess         sync.Mutex
+ 	vnetHdr             bool
+@@ -141,6 +142,29 @@
+ func (t *NativeTun) configure(tunLink netlink.Link) error {
+ 	err := netlink.LinkSetMTU(tunLink, int(t.options.MTU))
+ 	if errors.Is(err, unix.EPERM) {
++		// No CAP_NET_ADMIN: the interface was created and configured by a
++		// privileged supervisor; do not touch addresses, routes or rules.
++		t.preconfigured = true
++		// The descriptor was still opened with IFF_VNET_HDR when GSO is on
++		// (sing-box turns it on when an endpoint such as WireGuard or
++		// Tailscale handles flows): enable the matching virtio-net header
++		// handling, or every packet read from the device is misparsed.
++		// Fail instead of running with a device that cannot work.
++		if t.options.GSO {
++			err = t.enableGSO()
++			if err != nil {
++				return E.Cause(err, "enable offload on preconfigured device")
++			}
++		} else {
++			// The device outlives the engine: an earlier run may have turned
++			// offloads on. Without IFF_VNET_HDR the kernel would still hand
++			// over large unsegmented packets and TCP would stall, so turn
++			// them off again, and fail if that is not possible.
++			err = unix.IoctlSetInt(t.tunFd, unix.TUNSETOFFLOAD, 0)
++			if err != nil {
++				return E.Cause(err, "clear offload on preconfigured device")
++			}
++		}
+ 		return nil
+ 	} else if err != nil {
+ 		return E.Cause(err, "set mtu")
+@@ -324,12 +348,14 @@
+ 		return E.Cause(err, "find tun interface")
+ 	}
+ 
+-	err = netlink.LinkSetUp(tunLink)
+-	if err != nil {
+-		return E.Cause(err, "set tun up")
++	if !t.preconfigured || tunLink.Attrs().Flags&net.FlagUp == 0 {
++		err = netlink.LinkSetUp(tunLink)
++		if err != nil {
++			return E.Cause(err, "set tun up")
++		}
+ 	}
+ 
+-	if t.options.EXP_ExternalConfiguration {
++	if t.options.EXP_ExternalConfiguration || t.preconfigured {
+ 		return nil
+ 	}
+ 
+@@ -381,7 +407,7 @@
+ 	if t.interfaceCallback != nil {
+ 		t.options.InterfaceMonitor.UnregisterCallback(t.interfaceCallback)
+ 	}
+-	if t.options.FileDescriptor != 0 || t.options.EXP_ExternalConfiguration {
++	if t.options.FileDescriptor != 0 || t.options.EXP_ExternalConfiguration || t.preconfigured {
+ 		return common.Close(common.PtrOrNil(t.tunFile))
+ 	}
+ 	if t.options.DNSModeOrDefault() != DNSModeDisabled && t.options.NetNs == "" {

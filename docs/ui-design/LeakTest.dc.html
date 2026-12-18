@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>泄漏自检</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;gap:6px}
+.ch{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+.cn{font-weight:600;font-size:16px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible,a:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.ic{flex:none;width:20px;height:20px}
+.ok{color:#0B776E}
+.rs{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid #E6EBEF}
+.rn{font-weight:500}
+.rd{font-size:13px;color:#55636E}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1000px">
+<header class="top">
+<a class="back" href="More.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>更多</a>
+<h1 class="ttl">泄漏自检</h1>
+</header>
+<main class="main">
+
+<section class="card" aria-label="这台手机">
+<div class="ch"><div><div class="cn">这台手机</div><div class="sm mut">在浏览器里检查 WebRTC、DNS、IPv6</div></div><button class="btn pri" type="button">开始</button></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">WebRTC</div><div class="rd">只看到出口 IP <span class="mono">198.51.100.20</span></div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">DNS</div><div class="rd">解析请求来自出口，不是你家的 IP</div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">IPv6</div><div class="rd">从出口 <span class="mono">2001:db8::20</span> 出去</div></div></div>
+<div class="sm mut" style="padding-top:4px">3 分钟前 · 全部通过</div>
+</section>
+
+<section class="card" aria-label="路由器侧">
+<div class="ch"><div><div class="cn">每条线路</div><div class="sm mut">由路由器逐条检测出口 IP 和 DNS</div></div><button class="btn" type="button">全部检测</button></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">多跳</div><div class="rd">出口 IP 和 DNS 出口都是 <span class="mono">198.51.100.20</span>；IPv6 正常</div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">单跳</div><div class="rd">出口 IP 和 DNS 出口都是 <span class="mono">203.0.113.10</span></div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">Tor</div><div class="rd">出口是 Tor 出口节点；DNS 由 Tor 解析；UDP 被拦截</div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">Tor 网桥</div><div class="rd">上联口上只有发往网桥的包，没有 DNS</div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">共享出口</div><div class="rd">出口 IP 属于 Cloudflare WARP；DNS 经 WARP 隧道解析</div></div></div>
+<div class="rs"><svg class="ic ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><div><div class="rn">CDN 单跳</div><div class="rd">出口 IP 和 DNS 出口一致</div></div></div>
+</section>
+
+<p class="sm mut" style="margin:0 4px">检测流量经隧道发到你自己的 VPS（回显服务、STUN、权威 DNS），不用第三方检测网站。</p>
+
+</main>
+<dc-import name="TabBar" active="more" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

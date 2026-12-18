@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>线路</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:20px 20px 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:4px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.card.on{border-color:#0B776E;box-shadow:0 0 0 3px #DDEFEC}
+.sec{font-size:13px;color:#55636E;font-weight:500;margin:6px 4px 0}
+.ch{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cn{font-weight:600;font-size:16px}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn.sm{min-height:44px;padding:0 14px;font-size:14px}
+.btn:focus-visible,a:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.chip.ok{border-color:#9FCFC8;color:#0B6A62;background:#EAF5F3}
+.chip.warn{border-color:#E8C77E;color:#6B4A00;background:#FBF3E0}
+.chip.off{color:#55636E;background:#F1F4F6}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.mp{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.mp .h{font-size:13px;border:1px solid #D6DDE3;border-radius:6px;padding:1px 8px;background:#F7F9FA;white-space:nowrap}
+.mp .a{width:16px;height:3px;border-radius:2px;background:repeating-linear-gradient(90deg,#0B776E 0 4px,transparent 4px 7px)}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#E3E8EC;border-radius:12px;padding:3px;gap:3px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:transparent;font:inherit;font-size:15px;color:#33414C;cursor:pointer}
+.seg button[aria-pressed="true"]{background:#FFFFFF;color:#111B23;font-weight:600;box-shadow:0 1px 2px rgba(17,27,35,.14)}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lnk{display:flex;align-items:center;justify-content:space-between;min-height:48px;color:inherit;text-decoration:none}
+.ic{flex:none;width:20px;height:20px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1200px">
+<header class="top">
+<h1 class="ttl">线路</h1>
+<a class="btn sm pri" href="ChainEdit.dc.html">新建线路</a>
+</header>
+<main class="main">
+
+<div class="seg" role="group" aria-label="线路模式">
+<button type="button" aria-pressed="true">全局</button>
+<button type="button" aria-pressed="false">按网段</button>
+</div>
+<p class="sm mut" style="margin:0 4px">所有设备走同一条线路。按网段绑定线路在「网口与网段」里设置。</p>
+
+<h2 class="sec">线路</h2>
+
+<section class="card on" aria-label="多跳">
+<div class="ch"><span class="cn">多跳</span><span class="chip ok">正在使用</span></div>
+<p class="sm mut" style="margin:0">入口只知道你是谁，出口只知道你去哪。</p>
+<div class="mp"><span class="h">入口</span><span class="a"></span><span class="h">出口</span></div>
+<div class="chips"><span class="chip">IPv6</span><span class="chip">UDP</span><span class="chip">DNS 由出口解析</span></div>
+<div class="foot"><span class="sm mut">出口 IP 198.51.100.20 · 德国</span><a class="btn sm" href="ChainEdit.dc.html">编辑</a></div>
+</section>
+
+<section class="card" aria-label="单跳">
+<div class="ch"><span class="cn">单跳</span><span class="chip">可用 · 41 ms</span></div>
+<p class="sm mut" style="margin:0">单跳：这个节点同时知道你是谁、你去了哪里。</p>
+<div class="mp"><span class="h">入口</span></div>
+<div class="chips"><span class="chip">IPv6</span><span class="chip">UDP</span><span class="chip">DNS 由出口解析</span></div>
+<div class="foot"><a class="btn sm" href="ChainEdit.dc.html">编辑</a><a class="btn sm" href="Overview-Applying.dc.html">切换到这条</a></div>
+</section>
+
+<section class="card" aria-label="Tor">
+<div class="ch"><span class="cn">Tor</span><span class="chip">可用</span></div>
+<div class="mp"><span class="h">入口</span><span class="a"></span><span class="h">Tor 网络</span></div>
+<div class="chips"><span class="chip off">不带 UDP</span><span class="chip">DNS 由 Tor 出口解析</span></div>
+<div class="foot"><a class="btn sm" href="ChainEdit.dc.html">编辑</a><a class="btn sm" href="Overview-Applying.dc.html">切换到这条</a></div>
+</section>
+
+<section class="card" aria-label="Tor 网桥">
+<div class="ch"><span class="cn">Tor 网桥</span><span class="chip">可用 · 2 条网桥</span></div>
+<div class="mp"><span class="h">WebTunnel 网桥</span><span class="a"></span><span class="h">Tor 网络</span></div>
+<div class="chips"><span class="chip off">不带 UDP</span><span class="chip">不经过自己的 VPS</span></div>
+<div class="foot"><a class="btn sm" href="TorBridge.dc.html">网桥设置</a><a class="btn sm" href="Overview-Applying.dc.html">切换到这条</a></div>
+</section>
+
+<section class="card" aria-label="共享出口">
+<div class="ch"><span class="cn">共享出口</span><span class="chip">可用 · 96 ms</span></div>
+<div class="mp"><span class="h">入口</span><span class="a"></span><span class="h">WARP</span></div>
+<div class="chips"><span class="chip">IPv6</span><span class="chip">UDP</span><span class="chip">DNS 经 WARP 隧道解析</span></div>
+<div class="foot"><a class="btn sm" href="ChainEdit.dc.html">编辑</a><a class="btn sm" href="Overview-Applying.dc.html">切换到这条</a></div>
+</section>
+
+<section class="card" aria-label="CDN 单跳">
+<div class="ch"><span class="cn">CDN 单跳</span><span class="chip">可用 · 63 ms</span></div>
+<div class="mp"><span class="h">CDN 入口 · Cloudflare</span></div>
+<div class="chips"><span class="chip">IPv6</span><span class="chip">UDP</span><span class="chip warn">CDN 能看到目的地</span></div>
+<div class="foot"><a class="btn sm" href="ChainEdit.dc.html">编辑</a><a class="btn sm" href="Overview-Applying.dc.html">切换到这条</a></div>
+</section>
+
+<h2 class="sec">更多</h2>
+<section class="card" style="padding-top:4px;padding-bottom:4px">
+<a class="lnk" href="Import.dc.html"><span>添加 WARP</span><span class="mut">一键注册，不需要邮箱 ›</span></a>
+<a class="lnk" href="TorBridge.dc.html" style="border-top:1px solid #E6EBEF"><span>Snowflake 例外</span><span class="mut">关闭 ›</span></a>
+</section>
+
+</main>
+<dc-import name="TabBar" active="exit" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

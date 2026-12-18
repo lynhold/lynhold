@@ -1,0 +1,23 @@
+# 路由通告和 DHCPv6（odhcpd）。测试经控制台改 ra_flags、ra_pref64 后 /etc/init.d/odhcpd restart
+config odhcpd 'odhcpd'
+	option maindhcp '0'
+	option leasefile '/tmp/odhcpd.leases'
+	option leasetrigger '/bin/true'
+	option loglevel '6'
+
+config dhcp 'lan6'
+	option interface 'lan6'
+	option ra 'server'
+	option dhcpv6 'server'
+	# 上游没有 IPv6 默认路由，照样通告自己是默认路由器
+	option ra_default '1'
+	option ra_flags 'other-config'
+	option ra_pref64 '2001:db8:64::/96'
+	list dns '2001:db8:6::1'
+	# 生存期都很短，续租、过期、路由器生存期到零在一次测试里就能遇到
+	option ra_maxinterval '30'
+	option ra_mininterval '10'
+	option ra_lifetime '90'
+	option max_preferred_lifetime '120'
+	option max_valid_lifetime '240'
+	option leasetime '5m'

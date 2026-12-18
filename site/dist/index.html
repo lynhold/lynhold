@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Lynhold · Privacy router for the home</title>
+<meta name="description" content="Lynhold sits behind your existing router. Phones, laptops and TVs on its WiFi send all their traffic through an encrypted tunnel, with no apps to install.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lynhold">
+<meta property="og:title" content="Lynhold · Privacy router for the home">
+<meta property="og:description" content="Lynhold sits behind your existing router. Phones, laptops and TVs on its WiFi send all their traffic through an encrypted tunnel, with no apps to install.">
+<link rel="canonical" href="https://lynhold.com/">
+<meta property="og:url" content="https://lynhold.com/">
+<meta property="og:image" content="https://lynhold.com/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="All traffic. Encrypted tunnels only.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#E9ECEA">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(assets/fonts/inter-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400;font-display:swap;src:url(assets/fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:300 700;font-display:swap;src:url(assets/fonts/space-grotesk-latin-wght-normal.woff2) format("woff2")}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{overscroll-behavior:none}
+body{margin:0;background:#FFFFFF;color:#1F2937;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:26px}
+a{color:inherit}
+:focus-visible{outline:3px solid #0F766E;outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:16px;top:-80px;z-index:10;padding:10px 18px;border-radius:999px;background:#1F2937;color:#FFFFFF;font-weight:600;text-decoration:none}
+.skip:focus{top:10px}
+.w{width:100%;max-width:720px;margin:0 auto;box-sizing:border-box;padding:0 16px}
+.dm{color:#4B5563}
+.sec{padding:64px 0}
+.soft{background:#F3F4F6}
+.dk{display:none}
+.eb{margin:0;display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;background:#E6F4F1;color:#0F766E;font-size:13px;line-height:18px;font-weight:600}
+.h2{margin:14px 0 0;font-size:32px;line-height:40px;font-weight:700;letter-spacing:-.015em}
+.sub{margin:10px 0 0;font-size:17px;line-height:27px;color:#4B5563}
+.card{background:#FFFFFF;border-radius:20px;box-shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px -12px rgba(17,24,39,.12)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;box-sizing:border-box;border-radius:999px;background:#0F766E;color:#FFFFFF !important;font-size:15px;font-weight:600;text-decoration:none}
+.ib{flex:none;display:flex;align-items:center;justify-content:center}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+details[open] summary .pl{transform:rotate(45deg)}
+input::placeholder{color:#6B7280}
+.st{display:none}
+.ks{animation:10s step-end infinite}.ks1{animation-name:ks1}.ks2{animation-name:ks2}.ks3{animation-name:ks3}
+@keyframes ks1{0%{opacity:1}40%{opacity:.5}100%{opacity:.5}}
+@keyframes ks2{0%{opacity:.5}40%{opacity:1}70%{opacity:.5}100%{opacity:.5}}
+@keyframes ks3{0%{opacity:.5}70%{opacity:1}100%{opacity:1}}
+
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;height:60px}
+.logo{display:inline-flex;align-items:center;gap:9px;min-height:44px;text-decoration:none}
+.lm{width:26px;height:26px;border-radius:8px;background:#0F766E}
+.lm svg{width:16px;height:16px}
+.lt{font-size:20px;line-height:26px;font-weight:700;letter-spacing:-.02em}
+.nr{display:flex;align-items:center;gap:28px}
+.nl{display:none;align-items:center;gap:28px;font-size:15px;line-height:20px;font-weight:500}
+.nl a{color:#4B5563;text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+
+.hero{background:linear-gradient(180deg,#FFFFFF 0%,#EEF0F3 70%,#F3F4F6 100%)}
+.hm{max-width:480px;margin:0 auto}
+.hd{max-width:1680px;margin:0 auto}
+
+.ws{margin-top:32px}
+.wr{display:flex;gap:12px}
+.rl{position:relative;flex:none;width:36px}
+.wb{flex:1;min-width:0;padding-bottom:12px}
+.pc{padding:18px}
+.ph{display:flex;align-items:center;gap:10px}
+.pi{width:40px;height:40px;border-radius:14px;background:#F3F4F6;color:#1F2937}
+.pn{margin:0;font-size:17px;line-height:24px;font-weight:700}
+.pv{margin-top:14px;padding:10px;border-radius:14px;background:#F3F4F6;display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px}
+.ps{margin:12px 0 0;display:flex;gap:8px;font-size:15px;line-height:23px}
+.ps+.ps{margin-top:8px;color:#4B5563}
+.hc{margin-top:4px;padding:22px 20px}
+.hi{width:48px;height:48px;border-radius:16px;background:#E6F4F1}
+.hi svg{width:24px;height:24px}
+.ht{margin:14px 0 0;font-size:18px;line-height:27px;font-weight:700}
+.hx{margin:6px 0 0;font-size:15px;line-height:24px}
+
+.gf{margin-top:32px;border-radius:24px;background:#F3F4F6;overflow:hidden}
+.gm{max-width:440px;margin:0 auto}
+.kl{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.kc{border-radius:20px;padding:16px 18px;display:flex;align-items:center;gap:14px}
+.ki{width:44px;height:44px;border-radius:999px;background:#FFFFFF}
+.ki svg{width:22px;height:22px}
+.kn{margin:0;font-size:18px;line-height:26px;font-weight:700}
+.kd{margin:2px 0 0;font-size:15px;line-height:22px;color:#1F2937}
+
+.dl{list-style:none;margin:32px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.dc{padding:22px 20px}
+.di{width:44px;height:44px;border-radius:14px;background:#E6F4F1}
+.di svg{width:22px;height:22px}
+.dn{margin:14px 0 0;font-size:19px;line-height:28px;font-weight:700}
+.dd{margin:4px 0 0}
+
+.sl{list-style:none;margin:32px 0 0;padding:0;display:flex;flex-direction:column;gap:22px}
+.sl li{display:flex;gap:16px}
+.sn{width:44px;height:44px;border-radius:999px;background:#0F766E;color:#FFFFFF;font-size:19px;font-weight:700}
+.sh3{margin:8px 0 0;font-size:18px;line-height:28px;font-weight:700}
+.sd{margin:2px 0 0}
+
+.sp{margin:32px 0 0;padding:4px 20px}
+.sp div{padding:16px 0;border-bottom:1px solid #E5E7EB}
+.sp div:last-child{border-bottom:0}
+.sp dt{font-size:15px;line-height:22px;font-weight:700}
+.sp dd{margin:4px 0 0;font-size:15px;line-height:24px}
+.tg{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tg span{font-size:14px;line-height:20px;padding:4px 10px;border-radius:999px;background:#F3F4F6}
+.sx{margin:14px 0 0;font-size:13px;line-height:20px;color:#6B7280}
+
+.tl{list-style:none;margin:32px 0 0;padding:0}
+.tl li{position:relative;display:flex;gap:16px;padding-bottom:28px}
+.tl li:last-child{padding-bottom:0}
+.tsv{position:absolute;left:15px;top:40px;bottom:4px;width:2px}
+.tsh{display:none}
+.tt{min-width:0}
+.tc{margin:5px 0 0}
+.tn{margin:8px 0 0;font-size:19px;line-height:28px;font-weight:700}
+.td{margin:4px 0 0}
+
+.fl{margin-top:32px;display:flex;flex-direction:column;gap:10px}
+.fq{padding:0 18px}
+.fq summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:64px;font-size:17px;line-height:25px;font-weight:700}
+.fp{width:32px;height:32px;border-radius:999px;background:#F3F4F6}
+.fp svg{width:16px;height:16px}
+.fa{margin:0;padding:0 0 20px}
+
+
+.ft{border-top:1px solid #E5E7EB}
+.ft .w{padding-top:20px;padding-bottom:28px;font-size:13px;line-height:20px;color:#6B7280}
+.nw{white-space:nowrap}
+
+.fx{display:none}
+@media (min-width:600px){.w{padding:0 24px}}
+@media (min-width:1120px){
+body{font-size:18px;line-height:30px}
+.dk{display:block}.mb{display:none}
+.w{max-width:1200px;padding:0 32px}
+.sec{padding:40px 0;min-height:min(100svh,1440px);box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}
+.sec>.w{zoom:var(--z,1);line-height:30px;position:relative;z-index:1}
+.fx{display:block;position:sticky;top:0;height:100vh;pointer-events:none}
+.fx+.sec{margin-top:-100vh}
+.fx canvas{display:block;width:100%;height:100%}
+.fitting .sec{min-height:0}
+.eb{padding:6px 14px;font-size:14px;line-height:20px}
+.h2{margin-top:18px;font-size:48px;line-height:58px}
+.sub{margin-top:14px;max-width:640px;font-size:19px;line-height:31px}
+.shc{text-align:center}.shc .sub{margin-left:auto;margin-right:auto}
+.card{border-radius:24px}
+.nav{gap:16px;height:80px}
+.logo{gap:10px}
+.lm{width:28px;height:28px;border-radius:9px}
+.lm svg{width:17px;height:17px}
+.lt{font-size:22px;line-height:28px}
+.nl{display:flex}
+.btn{padding:0 20px}
+.hero{background:linear-gradient(180deg,#FFFFFF 0%,#EEF0F3 62%,#F3F4F6 100%)}
+.strip{margin-top:32px}
+.ws{margin-top:8px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+.wr{display:flex;flex-direction:column}
+.wr0,.rl,.cap{display:none}
+.wb{padding-bottom:0;display:flex;flex-direction:column}
+.wb>.card{flex:1}
+.pc{padding:24px 20px}
+.pv{margin-top:16px;min-height:64px}
+.ps{margin-top:14px}
+.ps+.ps{margin-top:10px}
+.hc{margin-top:16px;padding:28px 32px;display:flex;align-items:center;gap:24px}
+.hi{width:56px;height:56px;border-radius:18px}
+.hi svg{width:28px;height:28px}
+.ht{margin:0;font-size:20px;line-height:30px}
+.hx{margin-top:2px;font-size:16px;line-height:26px}
+.gf{margin-top:32px;border-radius:28px}
+.kl{margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.kc{display:block;border-radius:24px;padding:32px}
+.ki{width:52px;height:52px}
+.ki svg{width:26px;height:26px}
+.kn{margin-top:20px;font-size:24px;line-height:32px}
+.kd{margin-top:6px;font-size:18px;line-height:30px}
+.dl{margin-top:48px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dc{padding:32px}
+.di{width:52px;height:52px;border-radius:16px}
+.di svg{width:26px;height:26px}
+.dn{margin-top:20px;font-size:21px;line-height:30px}
+.dd{margin-top:6px}
+.sl{margin-top:56px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;text-align:center}
+.sl li{display:block}
+.sn{width:72px;height:72px;margin:0 auto;font-size:28px}
+.sh3{margin-top:20px;font-size:20px;line-height:30px}
+.sd{margin-top:4px}
+.sp{margin-top:48px;padding:8px 40px}
+.sp div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;padding:22px 0}
+.sp dt{font-size:18px;line-height:30px}
+.sp dd{margin:0;font-size:18px;line-height:30px}
+.tg{gap:8px;margin-top:0}
+.tg span{font-size:15px;line-height:22px;padding:4px 12px}
+.sx{margin-top:16px;font-size:14px;line-height:22px}
+.tl{margin-top:56px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:24px}
+.tl li{display:block;padding-bottom:0}
+.tsv{display:none}
+.tsh{display:block;position:absolute;top:15px;left:40px;right:-16px;height:2px}
+.tc{margin-top:22px}
+.tn{margin-top:12px;font-size:21px;line-height:30px}
+.td{margin-top:6px;font-size:16px;line-height:26px}
+.fw{max-width:920px}
+.fl{margin-top:48px;gap:12px}
+.fq{padding:0 28px}
+.fq summary{gap:16px;min-height:76px;font-size:19px;line-height:28px}
+.fp{width:36px;height:36px}
+.fp svg{width:18px;height:18px}
+.fa{padding:0 56px 26px 0}
+.ft .w{padding-top:24px;padding-bottom:32px;font-size:14px;line-height:22px}
+}
+@media (prefers-reduced-motion:reduce){.mv{display:none}.mv *{animation:none !important}.st{display:inline}.ks{animation:none}}
+@keyframes gc0{0.000%{transform:translate(-90.0px,200px)}39.800%{transform:translate(347.8px,200px)}40.000%{transform:translate(349.4px,200px)}66.800%{transform:translate(349.4px,200px)}83.400%{transform:translate(598.4px,200px)}83.600%{transform:translate(600.0px,200px)}100.000%{transform:translate(600px,200px)}}@keyframes gb0{0.000%{transform:translate(640px,200px)}32.000%{transform:translate(1120px,200px)}100.000%{transform:translate(1120px,200px)}}@keyframes gc1{0.000%{transform:translate(-90.0px,200px)}0.333%{transform:translate(-87.0px,200px)}0.533%{transform:translate(-84.1px,200px)}28.533%{transform:translate(223.9px,200px)}28.733%{transform:translate(225.4px,200px)}50.133%{transform:translate(225.4px,200px)}74.933%{transform:translate(597.4px,200px)}75.133%{transform:translate(600.0px,200px)}100.000%{transform:translate(600px,200px)}}@keyframes gb1{0.000%{transform:translate(640px,200px)}32.000%{transform:translate(1120px,200px)}100.000%{transform:translate(1120px,200px)}}@keyframes gc2{0.000%{transform:translate(-90.0px,200px)}17.067%{transform:translate(97.7px,200px)}17.267%{transform:translate(97.9px,200px)}33.467%{transform:translate(97.9px,200px)}66.867%{transform:translate(598.9px,200px)}67.067%{transform:translate(600.0px,200px)}100.000%{transform:translate(600px,200px)}}@keyframes gb2{0.000%{transform:translate(640px,200px)}32.000%{transform:translate(1120px,200px)}100.000%{transform:translate(1120px,200px)}}@keyframes gc3{0.000%{transform:translate(-90.0px,200px)}5.400%{transform:translate(-30.6px,200px)}5.600%{transform:translate(-29.6px,200px)}16.800%{transform:translate(-29.6px,200px)}47.800%{transform:translate(435.4px,200px)}48.000%{transform:translate(438.0px,200px)}62.600%{transform:translate(598.6px,200px)}62.800%{transform:translate(600.0px,200px)}100.000%{transform:translate(600px,200px)}}@keyframes gb3{0.000%{transform:translate(640px,200px)}32.000%{transform:translate(1120px,200px)}100.000%{transform:translate(1120px,200px)}}@keyframes gc4{0.000%{transform:translate(-90.0px,200px)}3.533%{transform:translate(-90.0px,200px)}3.733%{transform:translate(-88.6px,200px)}13.533%{transform:translate(58.4px,200px)}13.733%{transform:translate(61.1px,200px)}62.533%{transform:translate(597.9px,200px)}62.733%{transform:translate(600.0px,200px)}100.000%{transform:translate(600px,200px)}}@keyframes gb4{0.000%{transform:translate(640px,200px)}0.000%{opacity:1}14.879%{opacity:1}14.889%{opacity:0}32.000%{transform:translate(1120px,200px)}100.000%{transform:translate(1120px,200px)}100.000%{opacity:0}}@keyframes gc5{0.000%{transform:translate(-90.0px,200px)}62.667%{transform:translate(599.3px,200px)}62.867%{transform:translate(600.0px,200px)}100.000%{transform:translate(600px,200px)}}@keyframes gled{0.000%{opacity:.7}40.000%{opacity:0}70.000%{opacity:.7}100.000%{opacity:.7}}@keyframes gblink{0.000%{opacity:.35}50.000%{opacity:1}100.000%{opacity:.35}}@keyframes gred{0.000%{opacity:0}40.000%{opacity:1}70.000%{opacity:0}100.000%{opacity:0}}@keyframes mgc0{0.000%{transform:translate(179.0px,-24.0px)}50.400%{transform:translate(179.0px,202.8px)}50.600%{transform:translate(179.0px,203.5px)}66.800%{transform:translate(179.0px,203.5px)}84.200%{transform:translate(179.0px,299.2px)}84.400%{transform:translate(179.0px,300.0px)}100.000%{transform:translate(179.0px,300.0px)}}@keyframes mgb0{0.000%{transform:translate(179.0px,327.5px)}23.367%{transform:translate(179.0px,456.0px)}100.000%{transform:translate(179.0px,456.0px)}}@keyframes mgc1{0.000%{transform:translate(179.0px,-24.0px)}0.333%{transform:translate(179.0px,-22.9px)}0.733%{transform:translate(179.0px,-20.7px)}42.533%{transform:translate(179.0px,167.4px)}42.733%{transform:translate(179.0px,167.5px)}50.133%{transform:translate(179.0px,167.5px)}74.133%{transform:translate(179.0px,299.5px)}74.333%{transform:translate(179.0px,300.0px)}100.000%{transform:translate(179.0px,300.0px)}}@keyframes mgb1{0.000%{transform:translate(179.0px,327.5px)}23.367%{transform:translate(179.0px,456.0px)}100.000%{transform:translate(179.0px,456.0px)}}@keyframes mgc2{0.000%{transform:translate(179.0px,-24.0px)}0.267%{transform:translate(179.0px,-22.9px)}0.467%{transform:translate(179.0px,-21.9px)}71.867%{transform:translate(179.0px,299.4px)}72.067%{transform:translate(179.0px,300.0px)}100.000%{transform:translate(179.0px,300.0px)}}@keyframes mgb2{0.000%{transform:translate(179.0px,327.5px)}23.367%{transform:translate(179.0px,456.0px)}100.000%{transform:translate(179.0px,456.0px)}}@keyframes mgc3{0.000%{transform:translate(179.0px,-24.0px)}72.000%{transform:translate(179.0px,300.0px)}100.000%{transform:translate(179.0px,300.0px)}}@keyframes mgb3{0.000%{transform:translate(179.0px,327.5px)}23.367%{transform:translate(179.0px,456.0px)}100.000%{transform:translate(179.0px,456.0px)}}@keyframes mgc4{0.000%{transform:translate(179.0px,-24.0px)}0.333%{transform:translate(179.0px,-22.9px)}0.733%{transform:translate(179.0px,-20.7px)}71.933%{transform:translate(179.0px,299.7px)}72.133%{transform:translate(179.0px,300.0px)}100.000%{transform:translate(179.0px,300.0px)}}@keyframes mgb4{0.000%{transform:translate(179.0px,327.5px)}0.000%{opacity:1}2.778%{opacity:1}2.788%{opacity:0}23.367%{transform:translate(179.0px,456.0px)}100.000%{transform:translate(179.0px,456.0px)}100.000%{opacity:0}}@keyframes mgc5{0.000%{transform:translate(179.0px,-24.0px)}0.267%{transform:translate(179.0px,-22.9px)}0.467%{transform:translate(179.0px,-21.9px)}71.867%{transform:translate(179.0px,299.4px)}72.067%{transform:translate(179.0px,300.0px)}100.000%{transform:translate(179.0px,300.0px)}}@keyframes mgled{0.000%{opacity:.8}40.000%{opacity:0}70.000%{opacity:.8}100.000%{opacity:.8}}@keyframes mgblink{0.000%{opacity:.35}50.000%{opacity:1}100.000%{opacity:.35}}@keyframes mgred{0.000%{opacity:0}40.000%{opacity:1}70.000%{opacity:0}100.000%{opacity:0}}@keyframes tlp{0%{transform:scale(.75);opacity:.55}100%{transform:scale(1.3);opacity:0}}.tlp{animation:tlp 2.4s ease-out infinite}@media (prefers-reduced-motion:reduce){.tlp{display:none}}
+.pg{container-type:inline-size}
+.xb,.xa,body.vb header,body.va header{--t:min(var(--u), .5px + var(--u) / 2, 1.2px)}
+.xb,body.vb header{--u:min(100cqw / 390, max((100svh - 60px) / 550, 0.8px))}
+.xa,body.va header{--u:min(100cqw / 390, max((100svh - 60px) / 720, 0.8px))}
+.xst{position:relative;width:calc(390 * var(--u));height:calc(550 * var(--u));margin:0 auto}
+.xa .xst{height:calc(720 * var(--u))}
+.xst>*{position:absolute;margin:0}
+.xh{left:0;top:0;width:100%;height:100%}
+.xh span{position:absolute;white-space:nowrap;font-family:"Space Grotesk",Inter,sans-serif;font-weight:700}
+.xr{display:block;height:auto}
+.xa-a,.xb-a{display:flex;flex-wrap:wrap;gap:calc(12 * var(--t))}
+.xa-a a,.xb-a a{display:inline-flex;align-items:center;gap:calc(8 * var(--t));min-height:calc(52 * var(--t));padding:0 calc(24 * var(--t));box-sizing:border-box;border-radius:999px;font-size:calc(16 * var(--t));line-height:1.2;font-weight:600;text-decoration:none}
+.xa-a svg,.xb-a svg{width:calc(17 * var(--t));height:calc(17 * var(--t))}
+
+.xb{position:relative;overflow:hidden;background:#0A0F0E;color:#F2F5F4}
+.xb-rain,.xb-f{position:absolute;left:0;top:0;width:100%;height:calc(430 * var(--u));pointer-events:none;
+-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - calc(80 * var(--u))),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - calc(80 * var(--u))),transparent)}
+.xb-f{overflow:hidden;font:calc(13 * var(--t))/calc(22 * var(--t)) "JetBrains Mono",monospace;color:rgba(45,212,191,.16);white-space:pre;user-select:none}
+.xb.rain .xb-f{display:none}
+.xb-band{top:calc(418 * var(--u));height:calc(132 * var(--u));left:calc(195 * var(--u) - 50cqw);width:100cqw;background:#0A0F0E}
+.xb-h1{left:calc(16 * var(--u));top:calc(14 * var(--u));font-size:calc(30 * var(--u));line-height:calc(36 * var(--u));letter-spacing:-.03em}
+.xb-h2{left:0;width:100%;top:calc(40 * var(--u));text-align:center;font-size:calc(80 * var(--u));line-height:calc(80 * var(--u));letter-spacing:-.055em;color:#2DD4BF}
+.xb-h3{right:calc(16 * var(--u));top:calc(124 * var(--u));font-size:calc(30 * var(--u));line-height:calc(36 * var(--u));letter-spacing:-.03em}
+.xb-h span{text-shadow:0 0 calc(18 * var(--u)) #0A0F0E,0 0 calc(6 * var(--u)) #0A0F0E}
+.xb-r{left:calc(45 * var(--u));top:calc(166 * var(--u));width:calc(300 * var(--u))}
+.xb-p{left:calc(16 * var(--u));top:calc(428 * var(--u));width:calc(358 * var(--u))}
+.xb-c{left:calc(16 * var(--u));top:calc(478 * var(--u));right:calc(195 * var(--u) - 50cqw);overflow:hidden}
+.xb-lb{margin:0;font:calc(12 * var(--t))/calc(16 * var(--t)) "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:#FCD34D}
+.xb-c .xb-lb{color:#2DD4BF}
+.xb-row{margin:calc(4 * var(--t)) 0 0;display:flex;align-items:center;gap:calc(10 * var(--t));font:calc(15 * var(--t))/calc(22 * var(--t)) "JetBrains Mono",monospace;white-space:nowrap;overflow:hidden}
+.xb-p .xb-row{color:#FDE68A}
+.xb-c .xb-row{color:#2DD4BF}
+.xb-dev{font-size:calc(12 * var(--t));letter-spacing:.08em;text-transform:uppercase;color:#FCD34D}
+.xb-dash{flex:1;min-width:calc(24 * var(--t));border-top:1px dashed rgba(253,230,138,.5)}
+.xb-n{margin:calc(4 * var(--t)) 0 0;font-size:calc(13 * var(--t));line-height:calc(18 * var(--t));color:#8E9A97}
+.xb-b{position:relative;background:#0A0F0E;padding-top:20px;padding-bottom:56px}
+.xb-lead{margin:0;font-size:17px;line-height:27px;color:#C3CBC8}
+.xb-a{margin-top:20px}
+.xb-b2{box-shadow:inset 0 0 0 1px #3A4744;color:#F2F5F4}
+.xb-b .xb-a a{min-height:48px;padding:0 22px;font-size:15px;gap:8px}
+.xb-b .xb-a svg{width:16px;height:16px}
+.xb-sp{margin:32px 0 0}
+.xb-sp div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px;padding:9px 0;border-top:1px solid #1F2A28}
+.xb-sp dt{font:12px/20px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:#8E9A97}
+.xb-sp dd{margin:0;font-size:15px;line-height:20px;color:#E6EBE9}
+.xb-note{margin:12px 0 0;font-size:12px;line-height:18px;color:#8E9A97}
+.xb :focus-visible,.xa-dk :focus-visible{outline-color:#5EEAD4}
+
+.xa{position:relative;overflow:hidden;color:#0B1110;
+background:linear-gradient(180deg,#E9ECEA calc(352 * var(--u)),#0A100F calc(352 * var(--u)))}
+.xa-h1{left:calc(16 * var(--u));top:calc(14 * var(--u));font-size:calc(44 * var(--u));line-height:calc(48 * var(--u));letter-spacing:-.035em}
+.xh .xa-h2{left:calc(16 * var(--u));top:calc(434 * var(--u));width:calc(358 * var(--u));white-space:normal;font-size:calc(44 * var(--u));line-height:calc(48 * var(--u));letter-spacing:-.035em;color:#F2F5F4}
+.xa-lb{margin:0;display:flex;align-items:center;gap:calc(8 * var(--t));font:calc(12 * var(--t))/calc(16 * var(--t)) "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:#4A5451}
+.xa-lb svg{width:calc(16 * var(--t));height:calc(16 * var(--t))}
+.xa-p{left:calc(16 * var(--u));top:calc(80 * var(--u));width:calc(358 * var(--u))}
+.xa-rows{list-style:none;margin:calc(10 * var(--t)) 0 0;padding:0;display:flex;flex-wrap:wrap;gap:calc(8 * var(--t)) calc(14 * var(--t));font:calc(14 * var(--t))/calc(24 * var(--t)) "JetBrains Mono",monospace}
+.xa-p li{display:flex;align-items:center;gap:calc(8 * var(--t));white-space:nowrap}
+.xa-dev{font-size:calc(12 * var(--t));letter-spacing:.08em;text-transform:uppercase;color:#5B6461}
+.xa-mk{padding:calc(1 * var(--t)) calc(6 * var(--t));border-radius:3px;background:#FDE68A;color:#1F2725}
+.xa-r{left:calc(55 * var(--u));top:calc(198 * var(--u));width:calc(280 * var(--u));filter:drop-shadow(0 0 1px rgba(11,17,16,.5)) drop-shadow(0 calc(18 * var(--u)) calc(24 * var(--u)) rgba(11,17,16,.18))}
+.xa-c{left:calc(16 * var(--u));top:calc(548 * var(--u));right:calc(195 * var(--u) - 50cqw);overflow:hidden;color:#F2F5F4}
+.xa-c .xa-lb{color:#2DD4BF}
+.xa-hx{margin-top:calc(8 * var(--t));font:calc(14 * var(--t))/calc(24 * var(--t)) "JetBrains Mono",monospace;color:#2DD4BF;white-space:nowrap}
+.xa-n{margin:calc(6 * var(--t)) 0 0;font-size:calc(13 * var(--t));line-height:calc(18 * var(--t));color:#8E9A97}
+.xa-dk{position:relative;background:#0A100F;color:#F2F5F4;padding-top:20px;padding-bottom:56px}
+.xa-lead{margin:0;font-size:17px;line-height:27px;color:#C3CBC8}
+.xa-l .xa-a{margin-top:20px}
+.xa-b2{box-shadow:inset 0 0 0 1px #3A4744;color:#F2F5F4}
+.xa-dk .xa-a a{min-height:48px;padding:0 22px;font-size:15px;gap:8px}
+.xa-dk .xa-a svg{width:16px;height:16px}
+.xa-f{list-style:none;margin:32px 0 0;padding:20px 0 0;border-top:1px solid #1F2A28;display:grid;gap:18px}
+.xa-ft{margin:0;font-family:"Space Grotesk",Inter,sans-serif;font-size:20px;line-height:26px;font-weight:700;color:#F2F5F4}
+.xa-fd{margin:4px 0 0;font-size:14px;line-height:21px;color:#9AA4A1}
+.xa-note{margin:24px 0 0;font-size:12px;line-height:18px;color:#8E9A97}
+
+body.vb header{background:#0A0F0E}
+body.vb .lt{color:#F2F5F4}
+body.vb .nl a{color:#C3CBC8}
+body.vb header .btn{background:transparent;box-shadow:inset 0 0 0 1px #3A4744}
+body.vb header :focus-visible{outline-color:#5EEAD4}
+body.va header{background:#E9ECEA}
+
+@media (min-width:1120px){
+.xb,.xa,body.vb header,body.va header{--u:min(100cqw / 1440, max((100svh - 80px) / 760, 0.74px))}
+body.vb header .w,body.va header .w{max-width:calc(1312 * var(--u) + 64px)}
+.xb,.xa{height:max(calc(760 * var(--u)),min(calc(100svh - 80px),calc(1000 * var(--u))))}
+.xst,.xa .xst{position:absolute;left:calc(50% - calc(720 * var(--u)));top:calc(50% - calc(380 * var(--u)));width:calc(1440 * var(--u));height:calc(760 * var(--u));margin:0}
+
+.xb-rain,.xb-f{height:100%;--fade:linear-gradient(180deg,#000 calc(50% + calc(30 * var(--u))),rgba(0,0,0,.12) calc(50% + calc(170 * var(--u))));-webkit-mask-image:var(--fade);mask-image:var(--fade)}
+.xb-band{top:calc(330 * var(--u));height:calc(88 * var(--u));left:calc(720 * var(--u) - 50cqw);width:100cqw}
+.xb-h1{left:calc(64 * var(--u));top:calc(10 * var(--u));font-size:calc(50 * var(--u));line-height:calc(56 * var(--u))}
+.xb-h2{top:calc(30 * var(--u));font-size:calc(262 * var(--u));line-height:calc(262 * var(--u))}
+.xb-h3{right:calc(64 * var(--u));top:calc(262 * var(--u));font-size:calc(50 * var(--u));line-height:calc(56 * var(--u))}
+.xb-r{left:calc(460 * var(--u));top:calc(97 * var(--u));width:calc(520 * var(--u))}
+.xb-p{left:calc(64 * var(--u));top:calc(342 * var(--u));width:calc(440 * var(--u))}
+.xb-c{left:calc(966 * var(--u));top:calc(342 * var(--u));right:calc(720 * var(--u) - 50cqw)}
+.xb-b{position:static;background:none;padding:0}
+.xb-b>.w{display:contents}
+.xb-l,.xb-s{position:absolute;top:calc(50% + calc(176 * var(--u)));padding:calc(14 * var(--u)) calc(18 * var(--u));margin:calc(-14 * var(--u)) calc(-18 * var(--u));
+background:#0A0F0E;box-shadow:0 0 calc(36 * var(--u)) calc(24 * var(--u)) #0A0F0E;border-radius:calc(24 * var(--u))}
+.xb-l{left:calc(50% + calc(-656 * var(--u)));width:calc(540 * var(--u))}
+.xb-s{left:calc(50% + calc(120 * var(--u)));width:calc(536 * var(--u));top:calc(50% + calc(168 * var(--u)))}
+.xb-lead{font-size:calc(20 * var(--t));line-height:calc(31 * var(--t))}
+.xb-a{margin-top:calc(24 * var(--t))}
+.xb-b .xb-a a{min-height:calc(52 * var(--t));padding:0 calc(24 * var(--t));font-size:calc(16 * var(--t));gap:calc(8 * var(--t))}
+.xb-b .xb-a svg{width:calc(17 * var(--t));height:calc(17 * var(--t))}
+.xb-sp{margin:0}
+.xb-sp div{grid-template-columns:calc(160 * var(--t)) minmax(0,1fr);gap:calc(16 * var(--t));padding:calc(10 * var(--t)) 0}
+.xb-sp dt{font-size:calc(13 * var(--t));line-height:calc(20 * var(--t))}
+.xb-sp dd{font-size:calc(16 * var(--t));line-height:calc(20 * var(--t))}
+.xb-note{margin-top:calc(10 * var(--t));font-size:calc(13 * var(--t));line-height:calc(18 * var(--t))}
+
+.xa,body.va header{background:linear-gradient(90deg,#E9ECEA 50%,#0A100F 50%)}
+body.va .nl{mix-blend-mode:difference}
+body.va .nl a{color:#FFFFFF}
+body.va header .btn{background:#2DD4BF;color:#0A100F !important}
+body.va .nr :focus-visible{outline-color:#5EEAD4}
+.xa-h1{left:calc(64 * var(--u));top:calc(40 * var(--u));font-size:calc(80 * var(--u));line-height:calc(84 * var(--u))}
+.xh .xa-h2{left:calc(760 * var(--u));top:calc(40 * var(--u));width:calc(616 * var(--u));font-size:calc(80 * var(--u));line-height:calc(84 * var(--u))}
+.xa-p{left:auto;right:calc(925 * var(--u));top:calc(398 * var(--u));width:calc(420 * var(--u))}
+.xa-p .xa-lb{justify-content:flex-end}
+.xa-rows{flex-direction:column;align-items:flex-end;gap:calc(8 * var(--t));margin-top:calc(14 * var(--t));font-size:calc(15 * var(--t));line-height:calc(26 * var(--t))}
+.xa-p li{gap:calc(12 * var(--t))}
+.xa-dev{font-size:calc(13 * var(--t))}
+.xa-r{left:calc(480 * var(--u));top:calc(252 * var(--u));width:calc(480 * var(--u))}
+.xa-c{left:calc(952 * var(--u));top:calc(398 * var(--u));right:calc(720 * var(--u) - 50cqw)}
+.xa-hx{margin-top:calc(14 * var(--t));font-size:calc(15 * var(--t));line-height:calc(34 * var(--t))}
+.xa-dk{position:static;background:none;padding:0}
+.xa-dk>.w{display:contents}
+.xa-l{position:absolute;left:calc(50% + calc(-656 * var(--u)));top:calc(50% + calc(-234 * var(--u)));width:calc(470 * var(--u))}
+.xa-lead{font-size:calc(20 * var(--t));line-height:calc(31 * var(--t));color:#3F4A47}
+.xa-l .xa-a{margin-top:calc(26 * var(--t))}
+.xa-b2{box-shadow:inset 0 0 0 1px #B9C1BD;color:#0B1110}
+.xa-dk .xa-a a{min-height:calc(52 * var(--t));padding:0 calc(24 * var(--t));font-size:calc(16 * var(--t));gap:calc(8 * var(--t))}
+.xa-dk .xa-a svg{width:calc(17 * var(--t));height:calc(17 * var(--t))}
+.xa-l :focus-visible{outline-color:#0F766E}
+.xa-f{position:absolute;left:calc(50% + calc(40 * var(--u)));width:calc(616 * var(--u));top:calc(50% + calc(270 * var(--u)));margin:0;padding-top:calc(16 * var(--t));
+grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(24 * var(--t))}
+.xa-ft{font-size:calc(21 * var(--t));line-height:calc(26 * var(--t))}
+.xa-fd{font-size:calc(14 * var(--t));line-height:calc(20 * var(--t))}
+.xa-note{position:absolute;left:calc(50% + calc(-656 * var(--u)));top:calc(50% + calc(344 * var(--u)));margin:0;font-size:calc(13 * var(--t));line-height:calc(18 * var(--t));color:#5B6461}
+}
+</style>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="va">
+<div class="pg">
+<a class="skip" href="#top">Skip to content</a><header><nav aria-label="Main" class="w nav"><a class="logo" href="#top"><span class="ib lm"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 2.8l7.5 3v5.4c0 4.7-3.1 8.7-7.5 10-4.4-1.3-7.5-5.3-7.5-10V5.8z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.3 11V9.7a1.7 1.7 0 0 1 3.4 0V11"/></svg></span><span class="lt">Lynhold</span></a><div class="nr"><div class="nl"><a href="#how">How it works</a><a href="#guard">Leak protection</a><a href="#device">Device security</a><a href="#spec">Specs</a><a href="#timeline">Timeline</a><a href="#faq">FAQ</a></div><a class="btn" href="https://github.com/lynhold/lynhold">GitHub</a></div></nav></header>
+<main id="top">
+<section class="xa" aria-labelledby="hero-title"><div class="xst"><h1 id="hero-title" class="xh xa-h"><span class="xa-h1">All traffic.</span> <span class="xa-h2">Encrypted tunnels only.</span></h1><div class="xa-p"><p class="xa-lb"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Readable</p><ul class="xa-rows"><li><span class="xa-dev">Phone</span><span class="xa-mk">home → clinic</span></li><li><span class="xa-dev">Laptop</span><span class="xa-mk">bank.example</span></li><li><span class="xa-dev">TV</span><span class="xa-mk">stream.example</span></li><li><span class="xa-dev">Tablet</span><span class="xa-mk">flu symptoms</span></li><li><span class="xa-dev">Console</span><span class="xa-mk">voice chat</span></li></ul></div><img class="xr xa-r" src="assets/img/mask-render-front.webp" srcset="assets/img/mask-render-front.webp 1065w, assets/img/mask-render-front-2x.webp 2130w" sizes="(min-width:1120px) 36vw, 77vw" width="1065" height="860" alt="Rendering of Lynhold: a flat unit with cooling fins on top and two antennas at the back (illustrative)"><div class="xa-c"><p class="xa-lb"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Encrypted</p><div class="xa-hx" aria-hidden="true"><div style="opacity:0.95">d350 93b0 076f e4ba f8af 9e2b b107 91c1 562b d716 895d e942 98b9 f966 cb26 2730 094a 4e2c 0265 d67e 24c3 322b a82c 62f0 6425 4067 193e 45a8 3454 d3d3 df8f fa88 ff53 6652 4611 cd85 20f5 53f6 d8d8 3872</div><div style="opacity:0.7">6b94 c0a5 d262 3660 6038 6d72 8f42 0c75 35aa 97c1 4315 4ea9 7923 1eda ee01 ad11 dad8 80b4 0e4e d6f6 18f2 9cb6 5102 899e e1a6 02f6 8874 5501 e51d 60ac 51cd 0984 d38c 95ff 5b21 4430 591c 1126 46b9 b45b</div><div style="opacity:0.85">f2d8 fc9a 9d64 8816 e8b1 3bc8 4e7e 7729 0429 578c 1edc b4ff 499d 323f 11fc 33e2 ab66 c15d 1a26 d68e 0c11 f540 1bf8 903c 6e18 b385 f8cb 5559 a7d6 0c75 c40a 1870 b7b6 b49c 6121 caea 9243 de45 b3ab 4134</div><div style="opacity:0.6">891c 298f 6867 d9db 5039 191f 0cb9 e1dd d3a8 1746 e8a4 2946 2a07 57a3 34d6 b8c3 7cf4 02f5 160f d515 f040 5feb c5de a7db ec99 7414 7801 65b2 589f 985e 4648 266b 9bff e33a 7731 41a5 cb69 9c75 219c dd1e</div><div style="opacity:0.8">0150 4564 2369 2b81 d8c2 e866 cbe5 5c82 a227 d6f1 b36b 9f9c fb71 7c08 57b1 4ea4 4d93 549e 12e8 d5ad e470 b876 7ec4 be79 591b 35a3 e857 650b 1957 3527 c986 4557 7f28 12c7 8d41 c85f f480 4995 af7e 59f7</div></div><p class="xa-n">Content hidden. Size and timing still visible.</p></div></div><div class="xa-dk"><div class="w"><div class="xa-l"><p class="xa-lead">Lynhold sits behind your existing router. Phones, laptops and TVs on its WiFi send all their traffic through an encrypted tunnel, with no apps to install.</p><div class="xa-a"><a class="xa-b2" href="#how">How it works<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div></div><ul class="xa-f"><li><p class="xa-ft">1–8 hops</p><p class="xa-fd">Per line. Save several, switch any time.</p></li><li><p class="xa-ft">Leak protection</p><p class="xa-fd">Tunnel down, network off.</p></li><li><p class="xa-ft">No apps</p><p class="xa-fd">Every device on its WiFi is covered.</p></li></ul><p class="xa-note">Rendering. Illustrative only, subject to change.</p></div></div></section>
+<div class="fx" aria-hidden="true"><canvas></canvas></div>
+<section id="how" class="sec soft" aria-labelledby="how-title"><div class="w"><div class="sh"><p class="eb">How it works</p><h2 id="how-title" class="h2">Who sees what.</h2><p class="sub">A two-hop line is shown. Lines can have 1 to 8 hops.</p></div><p class="sr">From Lynhold to the entry server the traffic carries two layers of encryption. The entry server removes the outer layer; the exit server removes the inner layer and connects to the website as usual.</p><div class="strip dk"><svg viewBox="0 0 1136 112" width="100%" style="display:block;height:auto;" aria-hidden="true"><rect x="0" y="24" width="44" height="44" rx="14" fill="#0F766E"/><g transform="translate(10.0 34.0) scale(1.0000)" fill="none" stroke="#FFFFFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8l7.5 3v5.4c0 4.7-3.1 8.7-7.5 10-4.4-1.3-7.5-5.3-7.5-10V5.8z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.3 11V9.7a1.7 1.7 0 0 1 3.4 0V11"/></g><rect x="38" y="31" width="530.0" height="30" rx="15" fill="#CCFBF1" stroke="#5EEAD4" stroke-width="1.5"/><rect x="38" y="40" width="760.4000000000001" height="12" rx="6" fill="#0F766E"/><line x1="798.4000000000001" y1="46" x2="1028.8" y2="46" stroke="#9CA3AF" stroke-width="2"/><circle cx="107.2" cy="46" r="9" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/><circle cx="337.6" cy="46" r="9" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/><circle cx="568.0" cy="46" r="9" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/><circle cx="798.4" cy="46" r="9" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/><circle cx="1028.8" cy="46" r="9" fill="#FFFFFF" stroke="#1F2937" stroke-width="2"/><text x="303" y="90" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" text-anchor="middle" fill="#115E59">Two layers of encryption</text><text x="683" y="90" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" text-anchor="middle" fill="#0F766E">One layer</text><text x="914" y="90" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" text-anchor="middle" fill="#4B5563">Ordinary connection</text></svg></div><div class="ws"><div class="wr wr0" aria-hidden="true"><div class="rl"><span style="position:absolute;left:5.0px;width:26px;top:18.0px;bottom:0;box-sizing:border-box;background:#CCFBF1;border-left:1.5px solid #5EEAD4;border-right:1.5px solid #5EEAD4"></span><span style="position:absolute;left:13.0px;width:10px;top:18.0px;bottom:0;background:#0F766E"></span><span style="position:absolute;left:0;top:0;width:36px;height:36px;border-radius:12px;background:#0F766E;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 2.8l7.5 3v5.4c0 4.7-3.1 8.7-7.5 10-4.4-1.3-7.5-5.3-7.5-10V5.8z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.3 11V9.7a1.7 1.7 0 0 1 3.4 0V11"/></svg></span></div><div class="wb"><p style="margin:0;min-height:36px;display:flex;align-items:center;font-size:13px;line-height:18px;font-weight:600;color:#115E59">Two layers of encryption</p></div></div><div class="wr"><div class="rl" aria-hidden="true"><span style="position:absolute;left:5.0px;width:26px;top:0px;bottom:0;box-sizing:border-box;background:#CCFBF1;border-left:1.5px solid #5EEAD4;border-right:1.5px solid #5EEAD4"></span><span style="position:absolute;left:13.0px;width:10px;top:0px;bottom:0;background:#0F766E"></span><span style="position:absolute;left:9.0px;top:29px;width:18px;height:18px;box-sizing:border-box;border-radius:999px;background:#FFFFFF;border:2px solid #1F2937"></span></div><div class="wb"><div class="card pc"><div class="ph"><span class="ib pi"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="3" y="12.5" width="18" height="7.5" rx="2"/><path d="M7 16.25h.01M10.5 16.25h.01"/><path d="M8.5 9.3a5 5 0 0 1 7 0"/><path d="M5.8 6.6a9 9 0 0 1 12.4 0"/></svg></span><p class="pn">Modem</p></div><div class="pv" aria-hidden="true"><span style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;line-height:18px;padding:4px 9px;border-radius:8px;background:#FFFFFF;color:#1F2937;border:1px solid #D1D5DB;white-space:nowrap"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1F2937" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 2.8l7.5 3v5.4c0 4.7-3.1 8.7-7.5 10-4.4-1.3-7.5-5.3-7.5-10V5.8z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.3 11V9.7a1.7 1.7 0 0 1 3.4 0V11"/></svg>Lynhold</span><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#CCFBF1;color:#115E59;border:1px solid #5EEAD4;white-space:nowrap">7f3a 9c1e</span></div><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sees one device</span></p><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Can’t see the devices behind it</span></p></div></div></div><div class="wr"><div class="rl" aria-hidden="true"><span style="position:absolute;left:5.0px;width:26px;top:0px;bottom:0;box-sizing:border-box;background:#CCFBF1;border-left:1.5px solid #5EEAD4;border-right:1.5px solid #5EEAD4"></span><span style="position:absolute;left:13.0px;width:10px;top:0px;bottom:0;background:#0F766E"></span><span style="position:absolute;left:9.0px;top:29px;width:18px;height:18px;box-sizing:border-box;border-radius:999px;background:#FFFFFF;border:2px solid #1F2937"></span></div><div class="wb"><div class="card pc"><div class="ph"><span class="ib pi"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 10v11"/><path d="M8.5 21h7"/><circle cx="12" cy="7.5" r="1.6"/><path d="M8.4 4.2a5 5 0 0 0 0 6.6M15.6 4.2a5 5 0 0 1 0 6.6"/><path d="M5.6 2a8.6 8.6 0 0 0 0 11M18.4 2a8.6 8.6 0 0 1 0 11"/></svg></span><p class="pn">ISP</p></div><div class="pv" aria-hidden="true"><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#CCFBF1;color:#115E59;border:1px solid #5EEAD4;white-space:nowrap">e04b 77</span><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#CCFBF1;color:#115E59;border:1px solid #5EEAD4;white-space:nowrap">3d91 a2c0 5f</span><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#CCFBF1;color:#115E59;border:1px solid #5EEAD4;white-space:nowrap">b8</span></div><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sees an encrypted connection, its size and timing</span></p><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Can’t see the sites and content you access</span></p></div></div></div><div class="wr"><div class="rl" aria-hidden="true"><span style="position:absolute;left:5.0px;width:26px;top:0px;height:38px;box-sizing:border-box;background:#CCFBF1;border-left:1.5px solid #5EEAD4;border-right:1.5px solid #5EEAD4"></span><span style="position:absolute;left:13.0px;width:10px;top:0px;bottom:0;background:#0F766E"></span><span style="position:absolute;left:9.0px;top:29px;width:18px;height:18px;box-sizing:border-box;border-radius:999px;background:#FFFFFF;border:2px solid #1F2937"></span></div><div class="wb"><div class="card pc"><div class="ph"><span class="ib pi"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="3.5" y="3.5" width="17" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="7" rx="1.8"/><path d="M7.5 7h.01M7.5 17h.01M11 7h6M11 17h6"/></svg></span><p class="pn">Entry server</p></div><div class="pv" aria-hidden="true"><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#FFFFFF;color:#1F2937;border:1px solid #D1D5DB;white-space:nowrap">198.51.100.23</span><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#0F766E;color:#E6FFFA;white-space:nowrap">c6a1 0e94</span></div><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sees your public IP</span></p><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Can’t see the sites you visit</span></p></div></div></div><div class="wr"><div class="rl" aria-hidden="true"><span style="position:absolute;left:13.0px;width:10px;top:0px;height:64px;background:#0F766E"></span><span style="position:absolute;left:17.0px;width:2px;top:64px;bottom:0;background:#9CA3AF"></span><span style="position:absolute;left:9.0px;top:55px;width:18px;height:18px;box-sizing:border-box;border-radius:999px;background:#FFFFFF;border:2px solid #1F2937"></span></div><div class="wb"><div class="cap" aria-hidden="true"><p style="margin:0 0 8px;font-size:13px;line-height:18px;font-weight:600;color:#0F766E">One layer</p></div><div class="card pc"><div class="ph"><span class="ib pi"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="3.5" y="3.5" width="17" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="7" rx="1.8"/><path d="M7.5 7h.01M7.5 17h.01M11 7h6M11 17h6"/></svg></span><p class="pn">Exit server</p></div><div class="pv" aria-hidden="true"><span style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;line-height:18px;padding:4px 9px;border-radius:8px;background:#E0F2FE;color:#075985;white-space:nowrap">bank.example</span><span style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;line-height:18px;padding:4px 9px;border-radius:8px;background:#FCE7F3;color:#9D174D;white-space:nowrap">stream.example</span></div><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sees the sites you visit and any unencrypted content</span></p><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Can’t see your public IP</span></p></div></div></div><div class="wr"><div class="rl" aria-hidden="true"><span style="position:absolute;left:17.0px;width:2px;top:0px;height:64px;background:#9CA3AF"></span><span style="position:absolute;left:9.0px;top:55px;width:18px;height:18px;box-sizing:border-box;border-radius:999px;background:#FFFFFF;border:2px solid #1F2937"></span></div><div class="wb"><div class="cap" aria-hidden="true"><p style="margin:0 0 8px;font-size:13px;line-height:18px;font-weight:600;color:#4B5563">Ordinary connection</p></div><div class="card pc"><div class="ph"><span class="ib pi"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg></span><p class="pn">Website</p></div><div class="pv" aria-hidden="true"><span style="display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;padding:4px 9px;border-radius:8px;background:#FFFFFF;color:#1F2937;border:1px solid #D1D5DB;white-space:nowrap">192.0.2.41</span><span style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;line-height:18px;padding:4px 9px;border-radius:8px;background:#E0F2FE;color:#075985;white-space:nowrap">bank.example</span></div><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sees the exit IP</span></p><p class="ps"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Can’t see your public IP</span></p></div></div></div></div><div class="card hc"><span class="ib hi"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><div><p class="ht">The entry knows who you are. The exit knows where you go.</p><p class="hx dm"> Use different providers for the entry and the exit. Out of scope: accounts, cookies and browser fingerprints; adversaries who watch both the entry and the exit.</p></div></div></div></section>
+<section id="guard" class="sec" aria-labelledby="guard-title"><div class="w"><div class="sh"><p class="eb">Leak protection</p><h2 id="guard-title" class="h2">Tunnel down. Network off.</h2><p class="sub">Enforced by the device firewall. Errors, restarts, updates and start-up all fail closed.</p></div><div class="gf"><div class="dk"><svg viewBox="0 0 1136 330" width="100%" style="display:block;height:auto" role="img" aria-label="Animation: while the tunnel is up, traffic enters Lynhold and leaves encrypted. When the tunnel goes down, the connection is cut, the indicator turns red and traffic waits at Lynhold; nothing leaves. When the line is back, traffic flows again."><defs><filter id="gglow" x="-50%" y="-400%" width="200%" height="900%"><feGaussianBlur stdDeviation="4"/></filter><filter id="gsh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#111827" flood-opacity=".10"/></filter><clipPath id="gout"><rect x="0" y="0" width="1032" height="330"/></clipPath></defs><rect x="701" y="180" width="363" height="40" rx="20" fill="#14B8A6" fill-opacity=".2"/><g class="mv"><g><g style="animation:gc0 10.0s linear -9.70s infinite"><rect x="-60" y="-14" width="120" height="28" rx="14" fill="#FEF3C7"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#92400E">home → clinic</text></g><g style="animation:gc1 10.0s linear -8.03s infinite"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#E0F2FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#075985">bank.example</text></g><g style="animation:gc2 10.0s linear -6.37s infinite"><rect x="-64" y="-14" width="127" height="28" rx="14" fill="#FCE7F3"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#9D174D">stream.example</text></g><g style="animation:gc3 10.0s linear -4.70s infinite"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#EDE9FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#5B21B6">flu symptoms</text></g><g style="animation:gc4 10.0s linear -3.03s infinite"><rect x="-49" y="-14" width="98" height="28" rx="14" fill="#ECFCCB"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#3F6212">voice chat</text></g><g style="animation:gc5 10.0s linear -1.37s infinite"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#E0F2FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#075985">bank.example</text></g></g><g clip-path="url(#gout)"><g style="animation:gb0 10.0s linear -1.88s infinite"><rect x="-60" y="-14" width="120" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">3d94 a3b8 cae</text></g><g style="animation:gb1 10.0s linear -1.06s infinite"><rect x="-56" y="-14" width="112" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">f4a2 6b76 5c</text></g><g style="animation:gb2 10.0s linear -0.21s infinite"><rect x="-64" y="-14" width="127" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">41e5 5029 a9f6</text></g><g style="animation:gb3 10.0s linear -9.15s infinite"><rect x="-56" y="-14" width="112" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">9f37 54dc 06</text></g><g style="animation:gb4 10.0s linear -7.49s infinite"><rect x="-49" y="-14" width="98" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">4535 1d9a </text></g></g></g><g class="st"><g transform="translate(353 200)"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#E0F2FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#075985">bank.example</text></g><g transform="translate(233 200)"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#EDE9FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#5B21B6">flu symptoms</text></g><g transform="translate(109 200)"><rect x="-60" y="-14" width="120" height="28" rx="14" fill="#FEF3C7"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#92400E">home → clinic</text></g></g><image href="assets/img/mask-render-e-flow2.webp" x="193.6" y="-54.8" width="748.8" height="374.4"/><line class="mv" x1="647" y1="212" x2="702" y2="204" stroke-width="6" stroke-linecap="round" filter="url(#gglow)" stroke="#14B8A6" style="opacity:.7;animation:gled 10.0s step-end 0.00s infinite"/><g class="mv" style="opacity:0;animation:gred 10.0s step-end 0.00s infinite"><line x1="647" y1="212" x2="702" y2="204" stroke-width="6" stroke-linecap="round" filter="url(#gglow)" stroke="#EF4444" style="animation:gblink 1s linear 0.00s infinite"/><rect x="411" y="176" width="4" height="48" rx="2" fill="#DC2626"/><rect x="866" y="178" width="28" height="44" fill="#F3F4F6"/><circle cx="880" cy="200" r="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="2"/><g transform="translate(872.0 192.0) scale(0.6667)" fill="none" stroke="#DC2626" stroke-width="3.60" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7L7 17"/></g></g><g class="st"><line x1="647" y1="212" x2="702" y2="204" stroke-width="6" stroke-linecap="round" filter="url(#gglow)" stroke="#EF4444"/><rect x="411" y="176" width="4" height="48" rx="2" fill="#DC2626"/><rect x="866" y="178" width="28" height="44" fill="#F3F4F6"/><circle cx="880" cy="200" r="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="2"/><g transform="translate(872.0 192.0) scale(0.6667)" fill="none" stroke="#DC2626" stroke-width="3.60" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7L7 17"/></g></g><rect x="1032" y="168" width="64" height="64" rx="20" fill="#FFFFFF" filter="url(#gsh)"/><g transform="translate(1050.0 186.0) scale(1.1667)" fill="none" stroke="#1F2937" stroke-width="1.80" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="7" rx="1.8"/><path d="M7.5 7h.01M7.5 17h.01M11 7h6M11 17h6"/></g></svg></div><div class="gm mb"><svg viewBox="0 0 358 520" width="100%" style="display:block;height:auto" role="img" aria-label="Animation: while the tunnel is up, traffic enters Lynhold and leaves encrypted. When the tunnel goes down, the connection is cut, the indicator turns red and traffic waits at Lynhold; nothing leaves. When the line is back, traffic flows again."><defs><filter id="ggl" x="-50%" y="-400%" width="200%" height="900%"><feGaussianBlur stdDeviation="3"/></filter><filter id="gs2" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#111827" flood-opacity=".10"/></filter><clipPath id="gco"><polygon points="99.0,348.2 259.0,341.1 259.0,438.0 99.0,438.0"/></clipPath></defs><rect x="101.0" y="311" width="156" height="155" rx="22" fill="#14B8A6" fill-opacity=".2"/><g class="mv"><g style="animation:mgc0 10.0s linear -9.70s infinite"><rect x="-60" y="-14" width="120" height="28" rx="14" fill="#FEF3C7"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#92400E">home → clinic</text></g><g style="animation:mgc1 10.0s linear -8.03s infinite"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#E0F2FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#075985">bank.example</text></g><g style="animation:mgc2 10.0s linear -6.37s infinite"><rect x="-64" y="-14" width="127" height="28" rx="14" fill="#FCE7F3"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#9D174D">stream.example</text></g><g style="animation:mgc3 10.0s linear -4.70s infinite"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#EDE9FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#5B21B6">flu symptoms</text></g><g style="animation:mgc4 10.0s linear -3.03s infinite"><rect x="-49" y="-14" width="98" height="28" rx="14" fill="#ECFCCB"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#3F6212">voice chat</text></g><g style="animation:mgc5 10.0s linear -1.37s infinite"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#E0F2FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#075985">bank.example</text></g></g><g class="st"><g transform="translate(179.0 203.5)"><rect x="-60" y="-14" width="120" height="28" rx="14" fill="#FEF3C7"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#92400E">home → clinic</text></g><g transform="translate(179.0 135.0)"><rect x="-56" y="-14" width="112" height="28" rx="14" fill="#E0F2FE"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#075985">bank.example</text></g><g transform="translate(179.0 60.0)"><rect x="-64" y="-14" width="127" height="28" rx="14" fill="#FCE7F3"/><text x="0" y="4.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="600" fill="#9D174D">stream.example</text></g></g><image href="assets/img/mask-render-e-phone2.webp" x="-21.2" y="60.0" width="421.2" height="345.6"/><g clip-path="url(#gco)"><g class="mv"><g style="animation:mgb0 10.0s linear -1.63s infinite"><rect x="-60" y="-14" width="120" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">3d94 a3b8 cae</text></g><g style="animation:mgb1 10.0s linear -0.97s infinite"><rect x="-56" y="-14" width="112" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">f4a2 6b76 5c</text></g><g style="animation:mgb2 10.0s linear -9.61s infinite"><rect x="-64" y="-14" width="127" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">41e5 5029 a9f6</text></g><g style="animation:mgb3 10.0s linear -7.94s infinite"><rect x="-56" y="-14" width="112" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">9f37 54dc 06</text></g><g style="animation:mgb4 10.0s linear -6.28s infinite"><rect x="-49" y="-14" width="98" height="28" rx="7" fill="#0F766E"/><text x="0" y="4.5" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" fill="#E6FFFA">4535 1d9a </text></g></g></g><line class="mv" x1="243.9" y1="315.3" x2="308.5" y2="312.5" stroke-width="4" stroke-linecap="round" filter="url(#ggl)" stroke="#14B8A6" style="opacity:.8;animation:mgled 10.0s step-end 0.00s infinite"/><g class="mv" style="opacity:0;animation:mgred 10.0s step-end 0.00s infinite"><line x1="243.9" y1="315.3" x2="308.5" y2="312.5" stroke-width="4" stroke-linecap="round" filter="url(#ggl)" stroke="#EF4444" style="animation:mgblink 1s linear 0.00s infinite"/><rect x="101.0" y="219.5" width="156" height="4" rx="2" fill="#DC2626"/><rect x="99.0" y="384.7" width="160" height="22" fill="#F3F4F6"/><circle cx="179.0" cy="395.7" r="13" fill="#FFFFFF" stroke="#DC2626" stroke-width="2"/><g transform="translate(171.5 388.2) scale(0.6250)" fill="none" stroke="#DC2626" stroke-width="3.84" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7L7 17"/></g></g><g class="st"><line x1="243.9" y1="315.3" x2="308.5" y2="312.5" stroke-width="4" stroke-linecap="round" filter="url(#ggl)" stroke="#EF4444"/><rect x="101.0" y="219.5" width="156" height="4" rx="2" fill="#DC2626"/><rect x="99.0" y="384.7" width="160" height="22" fill="#F3F4F6"/><circle cx="179.0" cy="395.7" r="13" fill="#FFFFFF" stroke="#DC2626" stroke-width="2"/><g transform="translate(171.5 388.2) scale(0.6250)" fill="none" stroke="#DC2626" stroke-width="3.84" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M17 7L7 17"/></g></g><rect x="151.0" y="438" width="56" height="56" rx="18" fill="#FFFFFF" filter="url(#gs2)"/><g transform="translate(166.0 453.0) scale(1.0833)" fill="none" stroke="#1F2937" stroke-width="1.94" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="7" rx="1.8"/><path d="M7.5 7h.01M7.5 17h.01M11 7h6M11 17h6"/></g></svg></div></div><ol class="kl"><li class="ks ks1 kc" style="background:#E6F4F1"><span class="ib ki"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 2.8l7.5 3v5.4c0 4.7-3.1 8.7-7.5 10-4.4-1.3-7.5-5.3-7.5-10V5.8z"/><path d="M8.8 12.2l2.3 2.3 4.3-4.6"/></svg></span><div><p class="kn" style="color:#0F766E">Protected</p><p class="kd">Traffic leaves through the tunnel.</p></div></li><li class="ks ks2 kc" style="background:#FEF2F2"><span class="ib ki"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#B91C1C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M7 7l10 10M17 7L7 17"/></svg></span><div><p class="kn" style="color:#B91C1C">Blocked</p><p class="kd">All outbound traffic stops.</p></div></li><li class="ks ks3 kc" style="background:#E6F4F1"><span class="ib ki"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span><div><p class="kn" style="color:#0F766E">Reconnected</p><p class="kd">Restores itself when the line is back.</p></div></li></ol></div></section>
+<section id="device" class="sec soft" aria-labelledby="device-title"><div class="w"><div class="sh"><p class="eb">Device security</p><h2 id="device-title" class="h2">Encrypted at rest. Logged only in memory.</h2></div><ul class="dl"><li class="card dc"><span class="ib di"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><p class="dn">Encrypted configuration</p><p class="dd dm">Nodes and credentials are stored encrypted. The device key lives in TPM 2.0.</p></li><li class="card dc"><span class="ib di"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span><p class="dn">RAM-only logs</p><p class="dd dm">Visited sites stay out of the logs. Logs clear on every restart.</p></li><li class="card dc"><span class="ib di"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg></span><p class="dn">Emergency wipe</p><p class="dd dm">Hold for 3 seconds in the admin page to erase nodes, credentials and settings.</p></li></ul></div></section>
+<section id="setup" class="sec" aria-labelledby="setup-title"><div class="w"><div class="sh shc"><p class="eb">Setup</p><h2 id="setup-title" class="h2">Four steps to set up.</h2></div><ol class="sl"><li><span class="ib sn">1</span><div><p class="sh3">Plug in</p><p class="sd dm">Behind your modem or current router.</p></div></li><li><span class="ib sn">2</span><div><p class="sh3">Join the setup WiFi</p><p class="sd dm">Scan the QR code on the device label.</p></div></li><li><span class="ib sn">3</span><div><p class="sh3">Set passwords</p><p class="sd dm">Admin password and your new WiFi.</p></div></li><li><span class="ib sn">4</span><div><p class="sh3">Add a line</p><p class="sd dm">Subscription, share link or QR code.</p></div></li></ol></div></section>
+<section id="spec" class="sec soft" aria-labelledby="spec-title"><div class="w"><div class="sh"><p class="eb">Specs</p><h2 id="spec-title" class="h2">Specifications.</h2></div><dl class="card sp"><div><dt>Lines</dt><dd class="dm">1 to 8 hops; save several lines and switch at any time</dd></div><div><dt>Protocols</dt><dd class="dm"><span class="tg"><span>Shadowsocks 2022</span><span>VLESS REALITY</span><span>VLESS TLS</span><span>Trojan</span><span>VMess</span><span>Hysteria2</span><span>WireGuard</span><span>Tailscale</span></span></dd></div><div><dt>Import</dt><dd class="dm">Subscription links, share links, QR codes</dd></div><div><dt>Split routing</dt><dd class="dm">Route by domain or IP (advanced)</dd></div><div><dt>Updates</dt><dd class="dm">Checked daily; signature-verified and downloaded through the tunnel</dd></div><div><dt>Platform</dt><dd class="dm">x86 quad-core processor · WiFi 6 · TPM 2.0 (planned)</dd></div></dl><p class="sx">Hardware specifications are planned and subject to change.</p></div></section>
+<section id="timeline" class="sec" aria-labelledby="tl-title"><div class="w"><div class="sh"><p class="eb">Timeline</p><h2 id="tl-title" class="h2">From test bench to your home.</h2><p class="sub">No dates yet.</p></div><ol class="tl"><li><span aria-hidden="true" class="tsh" style="background:linear-gradient(90deg,#0F766E,#D1D5DB)"></span><span aria-hidden="true" class="tsv" style="background:linear-gradient(180deg,#0F766E,#D1D5DB)"></span><span style="position:relative;flex:none;display:flex;width:32px;height:32px;box-sizing:border-box;border-radius:999px;align-items:center;justify-content:center;background:#0F766E"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="tt"><p class="tc"><span style="display:inline-block;font-size:13px;line-height:18px;font-weight:600;padding:3px 10px;border-radius:999px;background:#E6F4F1;color:#0F766E">Done</span></p><p class="tn">Software</p><p class="td dm">Leak protection, multi-hop lines, one-step import, encrypted configuration and signed updates, tested in a simulated network and on a virtual machine.</p></div></li><li><span aria-hidden="true" class="tsh" style="background:#D1D5DB"></span><span aria-hidden="true" class="tsv" style="background:#D1D5DB"></span><span style="position:relative;flex:none;display:flex;width:32px;height:32px;box-sizing:border-box;border-radius:999px;align-items:center;justify-content:center;background:#FFFFFF;border:3px solid #0F766E"><span class="tlp" style="position:absolute;inset:-8px;border-radius:999px;border:2px solid #0F766E;opacity:0"></span><span style="width:10px;height:10px;border-radius:999px;background:#0F766E"></span></span><div class="tt"><p class="tc"><span style="display:inline-block;font-size:13px;line-height:18px;font-weight:600;padding:3px 10px;border-radius:999px;background:#0F766E;color:#FFFFFF">Next</span></p><p class="tn">Hardware</p><p class="td dm">Choose the production unit, measure WiFi coverage and speed, then run every test again on the device.</p></div></li><li><span aria-hidden="true" class="tsh" style="background:#D1D5DB"></span><span aria-hidden="true" class="tsv" style="background:#D1D5DB"></span><span style="position:relative;flex:none;display:flex;width:32px;height:32px;box-sizing:border-box;border-radius:999px;align-items:center;justify-content:center;background:#FFFFFF;border:2px solid #D1D5DB"></span><div class="tt"><p class="tc"><span style="display:inline-block;font-size:13px;line-height:18px;font-weight:600;padding:3px 10px;border-radius:999px;background:#F3F4F6;color:#4B5563">Planned</span></p><p class="tn">Security audit</p><p class="td dm">An independent review of the device and firmware. Findings are addressed before release.</p></div></li><li><span style="position:relative;flex:none;display:flex;width:32px;height:32px;box-sizing:border-box;border-radius:999px;align-items:center;justify-content:center;background:#FFFFFF;border:2px solid #D1D5DB"></span><div class="tt"><p class="tc"><span style="display:inline-block;font-size:13px;line-height:18px;font-weight:600;padding:3px 10px;border-radius:999px;background:#F3F4F6;color:#4B5563">Planned</span></p><p class="tn">Release 0.1</p><p class="td dm">Device and firmware become available.</p></div></li></ol></div></section>
+<section id="faq" class="sec soft" aria-labelledby="faq-title"><div class="w fw"><div class="sh shc"><p class="eb">FAQ</p><h2 id="faq-title" class="h2">Questions.</h2></div><div class="fl"><details open class="card fq"><summary>Do I need my own server?<span class="ib fp"><svg aria-hidden="true" class="pl" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 5v14M5 12h14"/></svg></span></summary><p class="fa dm">Yes. Import a provider’s subscription or use your own server.</p></details><details class="card fq"><summary>Am I covered away from home?<span class="ib fp"><svg aria-hidden="true" class="pl" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 5v14M5 12h14"/></svg></span></summary><p class="fa dm">Only devices connected to Lynhold are covered. On mobile data, a phone’s traffic goes straight to the carrier.</p></details><details class="card fq"><summary>Does it work on hotel or airport WiFi?<span class="ib fp"><svg aria-hidden="true" class="pl" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 5v14M5 12h14"/></svg></span></summary><p class="fa dm">Yes. When the network asks for a web login, the admin page opens a login window for one device, for at most 10 minutes. During the window that device connects directly through the WiFi, and the operator can see where it connects; every other device stays offline.</p></details><details class="card fq"><summary>Will it slow my connection?<span class="ib fp"><svg aria-hidden="true" class="pl" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 5v14M5 12h14"/></svg></span></summary><p class="fa dm">It depends on the servers and the number of hops. Each extra hop adds latency.</p></details><details class="card fq"><summary>When, and how much?<span class="ib fp"><svg aria-hidden="true" class="pl" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 5v14M5 12h14"/></svg></span></summary><p class="fa dm">To be announced.</p></details></div></div></section>
+</main>
+<footer class="ft"><div class="w">Lynhold · In development · Design and specifications subject to change · <a href="https://github.com/lynhold/lynhold">Source code on GitHub</a> <span class="nw">(GPL-3.0-or-later)</span></div></footer>
+</div>
+</body>
+</html>

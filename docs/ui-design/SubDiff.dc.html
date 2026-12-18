@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>订阅更新</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+.cap{font-size:13px;color:#55636E;font-weight:500}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF}
+.btn:focus-visible,a:focus-visible,input:focus-visible+.tr{outline:2px solid #0B776E;outline-offset:2px}
+.ic{flex:none;width:20px;height:20px}
+.df{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid #E6EBEF}
+.df:first-of-type{border-top:0}
+.tag{font-size:12px;font-weight:600;border-radius:6px;text-align:center;padding:2px 0}
+.add{background:#EAF5F3;color:#0B5E57}
+.del{background:#FBECE9;color:#8A2A1B}
+.mod{background:#EAF0F5;color:#23384A}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.sw{position:relative;display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.tr{width:48px;height:28px;border-radius:14px;background:#AEB9C2;position:relative;display:inline-block}
+.tr::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+.tr{background:#0B776E}
+.sw input:checked+.tr::after{left:23px}
+.bar{position:sticky;bottom:0;background:#FFFFFF;border-top:1px solid #D6DDE3;padding:12px 16px 20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+s{color:#6B7782}
+</style>
+</helmet>
+<div class="scr" style="min-height: 900px">
+<header class="top">
+<a class="back" href="Nodes.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>节点</a>
+<h1 class="ttl">订阅更新</h1>
+</header>
+<main class="main">
+
+<p class="sm mut" style="margin:0 4px">订阅 1 · 经当前线路拉取 · 2 分钟前。确认之前，这些变化都不会生效。</p>
+
+<section class="card" aria-label="变化">
+<div class="cap" style="padding:4px 0">3 项变化</div>
+<div class="df"><span class="tag add">新增</span><div><div style="font-weight:500">入口-5</div><div class="sm mut">REALITY · <span class="mono">203.0.113.55</span> · 加入群组「入口」</div></div></div>
+<div class="df"><span class="tag del">删除</span><div><div style="font-weight:500">入口-3</div><div class="sm mut">AnyTLS · 从群组「入口」移除</div></div></div>
+<div class="df"><span class="tag mod">修改</span><div><div style="font-weight:500">出口-3</div><div class="sm mut">端口 <s class="mono">443</s> → <span class="mono">8443</span></div></div></div>
+</section>
+
+<section class="card" aria-label="自动更新">
+<div class="row">
+<div><div style="font-weight:500">定时拉取</div><div class="sm mut">每 12 小时；拉到变化后仍要你确认</div></div>
+<label class="sw"><input type="checkbox" checked aria-label="定时拉取"><span class="tr"></span></label>
+</div>
+</section>
+
+<p class="sm mut" style="margin:0 4px">应用时走配置事务：健康检查不通过会自动回滚。所有链都不通时，订阅会经救援模式拉取，包括 Tor 网桥链。</p>
+
+</main>
+<div class="bar">
+<a class="btn" href="Nodes.dc.html">放弃</a>
+<a class="btn pri" href="Overview-Applying.dc.html">应用这些变化</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

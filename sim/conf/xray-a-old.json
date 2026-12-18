@@ -1,0 +1,68 @@
+{
+ "log": {
+  "loglevel": "warning",
+  "access": "none"
+ },
+ "inbounds": [
+  {
+   "tag": "vmess-kcp-legacy-in",
+   "listen": "198.51.100.10",
+   "port": 9490,
+   "protocol": "vmess",
+   "settings": {
+    "clients": [
+     {
+      "id": "0b7d5e43-91c2-4f6a-b8e1-2d3c4b5a6978"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "kcp",
+    "kcpSettings": {
+     "header": {
+      "type": "wechat-video"
+     },
+     "seed": "kcp-old-seed"
+    }
+   }
+  },
+  {
+   "tag": "vless-xhttp-old-in",
+   "listen": "198.51.100.10",
+   "port": 9491,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xo",
+     "mode": "auto"
+    },
+    "security": "tls",
+    "tlsSettings": {
+     "alpn": [
+      "h2"
+     ],
+     "certificates": [
+      {
+       "certificateFile": "certs/l1.test.crt",
+       "keyFile": "certs/l1.test.key"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "protocol": "freedom"
+  }
+ ]
+}

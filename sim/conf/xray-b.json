@@ -1,0 +1,53 @@
+{
+ "log": {
+  "logLevel": "warning",
+  "access": "none"
+ },
+ "inbounds": [
+  {
+   "tag": "vless-xhttp-tls-in",
+   "listen": "192.0.2.20",
+   "port": 9480,
+   "protocol": "vless",
+   "settings": {
+    "clients": [
+     {
+      "id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+     }
+    ],
+    "decryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "xhttpSettings": {
+     "path": "/xb",
+     "mode": "auto"
+    },
+    "security": "tls",
+    "tlsSettings": {
+     "alpn": [
+      "h2"
+     ],
+     "certificates": [
+      {
+       "certificateFile": "certs/l1.test.crt",
+       "keyFile": "certs/l1.test.key"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "protocol": "freedom",
+   "settings": {
+    "finalRules": [
+     {
+      "action": "allow"
+     }
+    ]
+   }
+  }
+ ]
+}

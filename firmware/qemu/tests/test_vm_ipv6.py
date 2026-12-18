@@ -1,0 +1,496 @@
+"""只给 IPv6 的上联（D115，DESIGN.md §6.10）在真固件上。
+
+`sim.sh isp6 on` 把路由器的上联口从模拟环境的 ISP 换到一台"只给 IPv6 的运营商"（firmware/qemu/isp6）：路由通告带
+PREF64（2001:db8:64::/96）、DHCPv6、DNS64（unbound，2001:db8:6::1）、NAT64（tayga，翻译出来的包经模拟环境的 ISP
+出去）、一个原生 IPv6 的入口 [2001:db8:7::10]:8388（另一个网段，经默认路由连）。没有 DHCPv4。宿主机的内核关了 IPv6，这些只能在虚拟机里测。
+
+看的是：
+- 上联口连着、20 秒拿不到 IPv4 地址后打开 IPv6，从 PREF64 知道前缀，入口经 NAT64 连，手机照常上网；
+- 原生 IPv6 的入口；
+- PREF64 没了以后马上按 RFC 7050 经 DNS64 查到同一个前缀，引擎不重启；
+- 换回给 IPv4 的 ISP 以后关掉 IPv6，引擎改用 IPv4；
+- 首次配置的引导解析经 NAT64 导入带域名的订阅；
+- 路由器和这台运营商之间全程只有允许的包；日志里没有上联口的 IPv6 地址和 NAT64 前缀。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import os
+import signal
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+from conftest import PASSWORD, REPO, RUN_DIR, ensure_dhcp, sim_ca, simconf, vm_model
+from console import Console
+
+wait_until = simconf.wait_until
+client_http = simconf.client_http
+
+ISP6_NET = ipaddress.ip_network("2001:db8:6::/64")
+ISP6_DNS = "2001:db8:6::1"
+NATIVE = "2001:db8:7::10"
+ISP6_IMAGE = Path(os.environ.get(
+    "ISP6_IMAGE", REPO / "firmware/out-isp6/openwrt-25.12.6-isp6-x86-64-generic-squashfs-combined.img.gz"))
+
+pytestmark = pytest.mark.skipif(not ISP6_IMAGE.exists(),
+                                reason=f"没有只给 IPv6 的运营商的镜像 {ISP6_IMAGE}（firmware/qemu/isp6/build.sh）")
+
+
+def nat64(v4: str) -> str:
+    """模拟环境里的 IPv4 地址经这台运营商的 NAT64 前缀（2001:db8:64::/96，RFC 6052）换算成的地址"""
+    return str(ipaddress.IPv6Address(int(ipaddress.IPv6Address("2001:db8:64::")) | int(ipaddress.IPv4Address(v4))))
+
+
+VPSA6 = nat64(simconf.ENTRY[0])
+ENTRY_NAT64 = {(VPSA6, "tcp", 8388), (VPSA6, "udp", 8388)}
+ENTRY_NATIVE = {(NATIVE, "tcp", 8388), (NATIVE, "udp", 8388)}
+V6_NODE = {"id": "vps6", "name": "VPS-6", "addresses": [NATIVE], "port": 8388, "protocol": "shadowsocks",
+           "method": "2022-blake3-aes-128-gcm", "password": "Z3b6Hk0n3aRQd9f1VYyWkA=="}
+
+
+def model6() -> dict:
+    """模拟环境的标准配置，加一条只有原生 IPv6 地址的单跳线路（c6）"""
+    m = vm_model()
+    m["nodes"].append(V6_NODE)
+    m["groups"].append({"id": "g-v6", "name": "IPv6 入口", "members": ["vps6"], "policy": "failover"})
+    m["chains"].append({"id": "c6", "name": "IPv6 单跳", "hops": ["g-v6"]})
+    return m
+
+
+def isp6(state: str) -> None:
+    """换上联的运营商。它是一台纯软件模拟的虚拟机，开机要一两分钟，比 simconf.sim 的超时长"""
+    simconf.sh("bash", simconf.SIM, "isp6", state, timeout=400)
+
+
+def isp6_console() -> Console:
+    c = Console(str(RUN_DIR / "isp6.serial"))
+    c.login(180)
+    return c
+
+
+def family(vm) -> str | None:
+    st = vm.ctl("status", check=False).get("status") or {}
+    return st.get("uplink_family")
+
+
+def privd_log(vm, n: int = 400) -> str:
+    return vm.sh(f"logread | grep privd | tail -{n}")
+
+
+def nd_v6(vm) -> str:
+    return vm.sh("nft list set netdev guard_nd nd_v6")
+
+
+@contextlib.contextmanager
+def v6_capture():
+    """抓路由器上联口和这台运营商之间的全部帧（ms-router 里的 vtap6l）。模拟环境的 uplink_capture 抓的是 ISP 那一头，
+    isp6 on 以后那里只看得到这台运营商自己"""
+    fd, path = tempfile.mkstemp(suffix=".pcap", dir=str(RUN_DIR))
+    os.close(fd)
+    os.chmod(path, 0o666)
+    proc = subprocess.Popen(
+        ["ip", "netns", "exec", "ms-router", "tcpdump", "-i", "vtap6l", "--immediate-mode", "-U", "-n", "-w", path],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    assert proc.stderr is not None
+    seen = []
+    while True:
+        line = proc.stderr.readline()
+        seen.append(line)
+        if "listening" in line:
+            break
+        assert line and len(seen) < 20, "tcpdump 没有开始监听：" + "".join(seen)
+    try:
+        yield Path(path)
+    finally:
+        time.sleep(1.0)
+        proc.send_signal(signal.SIGINT)
+        proc.wait(timeout=10)
+
+
+def v6_violations(path: Path, mac: str, allowed: set[tuple[str, str, int]]) -> tuple[list[str], set[str]]:
+    """路由器发出的帧里不该有的（§6.10 "线上的样子"）：IPv4 只有 DHCP 的请求（换网络时 udhcpc 发 release 之前可能先
+    问一次 ARP，不算）；IPv6 的源地址只能是 ::、链路本地、
+    这台运营商给的网段；ICMPv6 只有路由请求、邻居请求和通告、组播侦听报告；DHCPv6 只发往 547；别的 TCP、UDP 只能去
+    allowed。返回（违规的帧，见过的 TCP、UDP 目的地址）"""
+    from scapy.all import IP, TCP, UDP, ARP, Ether, IPv6, rdpcap
+    from scapy.layers.inet6 import ICMPv6MLReport2, ICMPv6ND_NA, ICMPv6ND_NS, ICMPv6ND_RS
+
+    bad, dsts = [], set()
+    for p in rdpcap(str(path)):
+        if not p.haslayer(Ether) or p[Ether].src.lower() != mac:
+            continue
+        if p.haslayer(ARP):
+            pass
+        elif p.haslayer(IP):
+            if not (p.haslayer(UDP) and (p[UDP].sport, p[UDP].dport) == (68, 67)):
+                bad.append("IPv4 " + p.summary())
+        elif p.haslayer(IPv6):
+            src = ipaddress.ip_address(p[IPv6].src)
+            if not (src.is_unspecified or src.is_link_local or src in ISP6_NET):
+                bad.append(f"源地址 {src}：" + p.summary())
+            elif any(p.haslayer(c) for c in (ICMPv6ND_RS, ICMPv6ND_NS, ICMPv6ND_NA, ICMPv6MLReport2)):
+                pass
+            elif p.haslayer(UDP) and (p[UDP].sport, p[UDP].dport) == (546, 547):
+                pass
+            elif p.haslayer(TCP) or p.haslayer(UDP):
+                l4 = p[TCP] if p.haslayer(TCP) else p[UDP]
+                key = (p[IPv6].dst, "tcp" if p.haslayer(TCP) else "udp", l4.dport)
+                dsts.add(p[IPv6].dst)
+                if key not in allowed:
+                    bad.append(f"{key}：" + p.summary())
+            else:
+                bad.append(p.summary())
+        else:
+            bad.append(p.summary())
+    return bad, dsts
+
+
+def assert_clean(path: Path, vm, allowed: set) -> set[str]:
+    bad, dsts = v6_violations(path, vm.wan_mac, allowed)
+    assert not bad, "上联口上不该有的帧：\n" + "\n".join(bad[:20])
+    return dsts
+
+
+def assert_log_private(vm) -> None:
+    """日志只记打开了 IPv6、前缀的来源，不记上联口的 IPv6 地址和 NAT64 前缀（§6.10、承诺 6）"""
+    log = privd_log(vm, 2000)
+    own = vm.sh("ip -6 -o addr show dev eth1 | awk '{print $4}' | cut -d/ -f1").split()
+    assert own, "上联口应该有 IPv6 地址"
+    for a in own + ["2001:db8:64::/96", "2001:db8:64::/"]:
+        assert a not in log, f"日志里不该有 {a}"
+
+
+def wait_v6(vm, want: str = "ipv6_nat64", timeout: float = 240) -> None:
+    def ok():
+        st = vm.ctl("status", check=False).get("status") or {}
+        if st.get("uplink_family") != want:
+            return False
+        client_http(timeout=1)  # 有客户端流量，线路检查才做
+        return st.get("state") == "protected"
+
+    assert wait_until(ok, timeout=timeout, interval=2), (vm.ctl("status", check=False), privd_log(vm, 60))
+
+
+def leave_isp6(vm) -> None:
+    """换回给 IPv4 的 ISP，等上联口重新拿到 IPv4 地址（相当于换了一根网线：ifup 让 udhcpc 马上重新请求）"""
+    isp6("off")
+    # 已经是 IPv4（例如前面的测试断电重启过，开机时从给 IPv4 的 ISP 拿到了租约）：不再 ifup。ifup 让 udhcpc
+    # 放掉租约重新请求，马上返回，这时状态还是"已保护"；后面的测试（例如 test_static_uplink 先停掉 ISP 的 DHCP）
+    # 赶在新租约之前开始的话，上联口一直没有地址
+    if family(vm) != "ipv4":
+        vm.rc("ifup wan")
+    # 等拿到 IPv4 地址、回到已保护再交给后面的测试
+    assert wait_until(lambda: family(vm) == "ipv4" and vm.status()["state"] == "protected", timeout=180, interval=2), \
+        (vm.ctl("status", check=False), privd_log(vm, 40))
+
+
+@pytest.fixture(scope="module")
+def v6vm(vm):
+    """已保护的虚拟机（口令模式、标准配置加一条原生 IPv6 的线路），上联口接在只给 IPv6 的运营商上，已经经 NAT64 恢复。
+    收尾时换回给 IPv4 的 ISP"""
+    vm.boot()
+    vm.wait_privd()
+    if vm.rc("pgrep -f /tmp/privd-test.sh") == 0:
+        # 前面的模块留下的手工启动的 privd（test_vm.py 的引导解析）：断电重启，回到镜像里的
+        vm.reboot()
+        vm.wait_privd()
+    vm.wan_mac = vm.mac()
+    if vm.status()["unlock_method"] is None:
+        vm.ctl("init", "passphrase", input=PASSWORD)
+    ensure_dhcp(vm)
+    r = vm.apply(model6())
+    assert r.get("ok"), r
+    vm.wait_state("protected", timeout=180)
+    assert family(vm) == "ipv4"
+    assert "elements" not in nd_v6(vm), "只用 IPv4 的上联不该打开 IPv6"
+    try:
+        isp6("on")
+        yield vm
+    finally:
+        leave_isp6(vm)
+
+
+def test_ipv6_only_uplink_over_nat64(v6vm):
+    """拿不到 IPv4 地址 20 秒后打开 IPv6；前缀来自路由通告的 PREF64；入口（只有 IPv4 地址）经 NAT64 连"""
+    vm = v6vm
+    t0 = time.monotonic()
+    with v6_capture() as cap:
+        vm.sh("ifup wan")  # 换了网络：udhcpc 重新请求，拿不到 IPv4 地址
+        assert wait_until(lambda: "eth1" in nd_v6(vm), timeout=120, interval=2), privd_log(vm, 40)
+        opened = time.monotonic() - t0
+        assert opened >= 18, f"{opened:.0f} 秒就打开了 IPv6，应该先等 20 秒 IPv4"
+        wait_v6(vm)
+        assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=60, interval=2)
+    dsts = assert_clean(cap, vm, ENTRY_NAT64)
+    assert VPSA6 in dsts, f"入口应该经 NAT64 连：{dsts}"
+    sets = vm.sh("nft list set inet guard uplink6_ifaces; nft list set inet guard sb_entry6")
+    assert "eth1" in sets and VPSA6 in sets, sets
+    assert "elements" not in vm.sh("nft list set inet guard boot_entry6; nft list set inet guard portal_probe6")
+    log = privd_log(vm)
+    assert "打开 IPv6" in log and "前缀来自路由通告里的 PREF64" in log, log
+    assert vm.status()["state"] == "protected"
+    assert_log_private(vm)
+    # 测试环境自己：这台运营商的路由通告一直稳定（同一网段里有两个地址时 odhcpd 在它们之间来回认，每次都改一下
+    # 网段的生存期，路由器的地址和默认路由跟着掉一下）
+    con = isp6_console()
+    assert "rfc9096: eth0: changed" not in con.run("logread | grep odhcpd", timeout=30)[0]
+
+
+def test_native_ipv6_entry(v6vm):
+    """只有原生 IPv6 地址的节点：经上联口的 IPv6 直接连；网站看到的是这台运营商经模拟 ISP 出去的地址"""
+    vm = v6vm
+    with v6_capture() as cap:
+        assert vm.ctl("switch-line", "c6", timeout=180)["ok"]
+        assert wait_until(lambda: client_http() == simconf.HOME_PUBLIC, timeout=90, interval=2), \
+            (vm.ctl("status", check=False), privd_log(vm, 40))
+    dsts = assert_clean(cap, vm, ENTRY_NAT64 | ENTRY_NATIVE)
+    assert NATIVE in dsts, dsts
+    assert NATIVE in vm.sh("nft list set inet guard sb_entry6")
+    assert vm.ctl("switch-line", "c2", timeout=180)["ok"]
+    assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=90, interval=2)
+
+
+def test_dns64_when_pref64_goes_away(v6vm):
+    """运营商不再通告 PREF64：前缀过期时 privd 马上按 RFC 7050 经 DNS64 查（只查 ipv4only.arpa），查到同一个前缀，
+    这期间照用原来的，引擎不重启"""
+    vm = v6vm
+    con = isp6_console()
+    pid = vm.sh("cat /var/run/privd/engine.pid")
+    try:
+        with v6_capture() as cap:
+            # reload（SIGHUP）：restart 的话 odhcpd 退出时会通告路由器生存期 0，默认路由掉一下
+            con.run("uci -q delete dhcp.lan6.ra_pref64; uci commit dhcp; /etc/init.d/odhcpd reload", timeout=60)
+            assert wait_until(lambda: "按 RFC 7050 查到了 NAT64 前缀" in privd_log(vm), timeout=360, interval=5), \
+                privd_log(vm, 40)
+            assert family(vm) == "ipv6_nat64"
+            assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=30, interval=2)
+        assert vm.sh("cat /var/run/privd/engine.pid") == pid, "前缀没变，引擎不该重启"
+        assert_clean(cap, vm, ENTRY_NAT64 | {(ISP6_DNS, "udp", 53)})
+        assert "elements" not in vm.sh("nft list set inet guard portal_probe6")
+        assert_log_private(vm)
+    finally:
+        con.run("uci set dhcp.lan6.ra_pref64=2001:db8:64::/96; uci commit dhcp; /etc/init.d/odhcpd reload", timeout=60)
+
+
+def probes_seen(path: Path, mac: str) -> tuple[set[str], set[tuple[str, int]], set[tuple[str, int]]]:
+    """这台运营商（不是路由器）发出去的探测：ping 的目的地址，TCP、UDP 的（目的地址，端口）。确认探测真的到了线上"""
+    from scapy.all import TCP, UDP, Ether, IPv6, rdpcap
+    from scapy.layers.inet6 import ICMPv6EchoRequest
+
+    pings, tcp, udp = set(), set(), set()
+    for p in rdpcap(str(path)):
+        if not p.haslayer(Ether) or p[Ether].src.lower() == mac or not p.haslayer(IPv6):
+            continue
+        dst = p[IPv6].dst
+        if p.haslayer(ICMPv6EchoRequest):
+            pings.add(dst)
+        elif p.haslayer(TCP):
+            tcp.add((dst, p[TCP].dport))
+        elif p.haslayer(UDP):
+            udp.add((dst, p[UDP].dport))
+    return pings, tcp, udp
+
+
+def test_isp_side_gets_no_answer(v6vm):
+    """这台运营商把网段的 ULA、tun-out 的网段路由到路由器上联口的链路本地地址，再去问：网段和 tun-out 上路由器自己的
+    地址、网段里别的地址（要经路由器转发）、上联口自己的地址。ping、DNS、网页都得不到回答，上联口不发出任何回应，
+    要转发的包在路由器上没有走到邻居发现（§6.10"线上的样子"）"""
+    vm = v6vm
+    wait_v6(vm)
+    con = isp6_console()
+    ll = vm.sh("ip -6 -o addr show dev eth1 scope link | awk '{print $4}' | cut -d/ -f1").split()[0]
+    own = vm.sh("ip -6 -o addr show dev eth1 scope global | awk '{print $4}' | cut -d/ -f1").split()
+    inner = [ipaddress.ip_interface(a) for a in
+             vm.sh("ip -6 -o addr show scope global | awk '$2 != \"eth1\" {print $4}'").split()]
+    assert own, "上联口应该有全局地址"
+    ula = [i for i in inner if i.network.prefixlen <= 64]
+    assert ula and any(i.network == ipaddress.ip_network("fdfe:dcba:9876::/126") for i in inner), inner
+    nets = sorted({str(i.network) for i in inner})
+    forwarded = [str(i.network.network_address + 0x99) for i in ula]
+    targets = [str(i.ip) for i in inner] + forwarded + own
+    try:
+        with v6_capture() as cap:
+            for n in nets:
+                out, rc = con.run(f"ip -6 route replace {n} via {ll} dev eth0")
+                assert rc == 0, out
+            for a in targets + [f"{ll}%eth0"]:
+                out, rc = con.run(f"ping -c 2 -W 2 {a}", timeout=30)
+                assert rc != 0, f"{a} 回应了 ping：{out}"
+            for a in [str(i.ip) for i in ula] + own[:1]:
+                for port in (80, 443):
+                    out, rc = con.run(f"uclient-fetch -q -T 3 -O /dev/null 'http://[{a}]:{port}/'", timeout=30)
+                    assert rc != 0, f"[{a}]:{port} 回应了：{out}"
+                # busybox 的 nslookup 只在收到答案时打印 "Name:"；有没有回应以抓包为准（下面的 assert_clean）
+                out, _ = con.run(f"nslookup site.test {a}", timeout=60)
+                assert "Name:" not in out, f"{a} 回答了 DNS：{out}"
+        pings, tcp, udp = probes_seen(cap, vm.wan_mac)
+        missing = [a for a in targets + [ll] if a not in pings]
+        assert not missing, f"这些 ping 没到线上（探测本身没发出去）：{missing}"
+        for a in [str(i.ip) for i in ula] + own[:1]:
+            assert {(a, 80), (a, 443)} <= tcp and (a, 53) in udp, (a, tcp, udp)
+        # PREF64 在时不按 RFC 7050 查；放进白名单只是免得碰上前缀刚过期的那一刻
+        assert_clean(cap, vm, ENTRY_NAT64 | {(ISP6_DNS, "udp", 53)})
+        for a in forwarded:
+            assert a not in vm.sh(f"ip -6 neigh show to {a}"), f"路由器为了转发去问了 {a} 的邻居"
+        assert vm.status()["state"] == "protected"
+    finally:
+        for n in nets:
+            con.run(f"ip -6 route del {n} via {ll} dev eth0")
+
+
+def test_locked_router_keeps_ipv6_closed(v6vm):
+    """锁定以后上联口只做 DHCPv4（D75）：接在只给 IPv6 的运营商上、拿不到 IPv4 地址，过了 20 秒照样不打开 IPv6，
+    线上没有路由器发出的任何 IPv6 帧；解锁以后 20 秒打开，经 NAT64 回到已保护（§6.10"什么时候打开"）"""
+    from scapy.all import Ether, IPv6, rdpcap
+
+    vm = v6vm
+    wait_v6(vm)
+    vm.ctl("lock")
+    # 关的时候 odhcp6c 先发 DHCPv6 的 release（链路本地地址）：关完了再开始抓
+    assert wait_until(lambda: "elements" not in nd_v6(vm), timeout=30, interval=1), nd_v6(vm)
+    assert wait_until(lambda: vm.sh("cat /proc/sys/net/ipv6/conf/eth1/disable_ipv6") == "1", timeout=10, interval=1)
+    time.sleep(3)
+    with v6_capture() as cap:
+        vm.sh("ifup wan")  # 换了网络：udhcpc 重新请求，拿不到 IPv4 地址
+        time.sleep(35)
+        assert "elements" not in nd_v6(vm), "锁定时不该打开 IPv6"
+    v6 = [p.summary() for p in rdpcap(str(cap))
+          if p.haslayer(Ether) and p[Ether].src.lower() == vm.wan_mac and p.haslayer(IPv6)]
+    assert not v6, "锁定时上联口发出了 IPv6：\n" + "\n".join(v6[:20])
+    t0 = time.monotonic()
+    vm.ctl("unlock", input=PASSWORD)
+    assert wait_until(lambda: "eth1" in nd_v6(vm), timeout=120, interval=2), privd_log(vm, 40)
+    assert time.monotonic() - t0 >= 15, "解锁以后应该先等 IPv4"
+    wait_v6(vm)
+    assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=60, interval=2)
+
+
+def test_router_lifetime_zero_fails_closed_and_comes_back(v6vm):
+    """这台运营商停掉路由通告和 DHCPv6（odhcpd 退出时通告路由器生存期 0）：默认路由没了，地址随后过期。这期间是
+    断网保护中，IPv6 照样开着，上联口只有允许的包，审计不报警；运营商恢复以后自己回到已保护（§6.10"测试"）"""
+    vm = v6vm
+    wait_v6(vm)
+    con = isp6_console()
+    mark = int(vm.sh("logread | grep -c privd"))
+
+    def globals_() -> list[str]:
+        return vm.sh("ip -6 -o addr show dev eth1 scope global").splitlines()
+
+    try:
+        with v6_capture() as cap:
+            con.run("/etc/init.d/odhcpd stop", timeout=60)
+            assert wait_until(lambda: "default" not in vm.sh("ip -6 route show table 100"), timeout=90, interval=2), \
+                vm.sh("ip -6 route show table 100")
+            # 断着时线路检查只在有客户端流量时按时查（§11.4）：等的时候手机一直在试着上网
+            assert wait_until(lambda: (client_http(timeout=2), vm.status()["state"] == "fail_closed")[1],
+                              timeout=480, interval=3), (vm.ctl("status", check=False), privd_log(vm, 40))
+            assert wait_until(lambda: not globals_(), timeout=420, interval=5), globals_()
+            assert vm.status()["state"] == "fail_closed"
+            assert "eth1" in nd_v6(vm), "连着、没有 IPv4 地址：IPv6 照样开着"
+            assert client_http(timeout=3) is None
+            con.run("/etc/init.d/odhcpd start", timeout=60)
+            wait_v6(vm, timeout=420)
+            assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=60, interval=2)
+        assert_clean(cap, vm, ENTRY_NAT64 | {(ISP6_DNS, "udp", 53)})
+        since = vm.sh(f"logread | grep privd | tail -n +{mark + 1}")
+        assert "紧急断网" not in since, since
+        assert_log_private(vm)
+    finally:
+        con.run("/etc/init.d/odhcpd start", timeout=60)
+
+
+def test_back_to_ipv4_closes_ipv6(v6vm):
+    """换回给 IPv4 的 ISP：拿到 IPv4 地址马上关掉 IPv6（DHCPv6 的 release 之后），引擎改回 IPv4"""
+    vm = v6vm
+    leave_isp6(vm)
+    assert wait_until(lambda: family(vm) == "ipv4", timeout=120, interval=2), privd_log(vm, 40)
+    assert wait_until(lambda: "elements" not in nd_v6(vm), timeout=30, interval=1), nd_v6(vm)
+    assert vm.sh("cat /proc/sys/net/ipv6/conf/eth1/disable_ipv6") == "1"
+    assert vm.rc("uci -q get network.wan6") != 0, "临时的 dhcpv6 接口应该撤掉了"
+    wait_v6(vm, "ipv4")
+    assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=60, interval=2)
+    assert "拿到了 IPv4 地址" in privd_log(vm)
+    assert "elements" not in vm.sh("nft list set inet guard sb_entry6; nft list set inet guard uplink6_ifaces")
+
+
+# ---------------- 首次配置的引导解析经 NAT64（D76、§6.10） ----------------
+
+def test_bootstrap_over_nat64(vm):
+    """紧急清除以后接在只给 IPv6 的运营商上走首次配置：没有同意时什么都不发；DoH（模拟环境的 9.9.9.9）经 NAT64 连，
+    证书照样按 9.9.9.9 校验；订阅服务器经 NAT64；导入的节点是原来的 IPv4 地址。privd 手工启动（信任模拟环境的 CA），
+    和 test_vm.py 的 test_bootstrap_first_config 一样。收尾时断电重启、换回 IPv4 的 ISP、恢复标准配置"""
+    from test_vm import PRIVD_TEST
+
+    sub = "https://www.site.test/sub/domain"
+    doh6, web6 = nat64("9.9.9.9"), nat64(simconf.WEB)
+    isp6("off")  # 上一项没走完时可能还接着
+    vm.boot()
+    vm.wait_privd()
+    vm.wan_mac = vm.mac()
+    if vm.status()["unlock_method"] is None:
+        vm.ctl("init", "passphrase", input=PASSWORD)
+    ensure_dhcp(vm)
+    vm.put("/tmp/sim-ca.crt", sim_ca())
+    vm.put("/tmp/privd-test.sh", PRIVD_TEST)
+    vm.sh("/etc/init.d/privd stop")
+    vm.rc("killall privd")
+    assert wait_until(lambda: vm.rc("pidof privd") != 0, timeout=30, interval=1)
+    vm.sh("rm -f /var/run/privd.sock; chmod 644 /tmp/sim-ca.crt")
+    vm.sh("start-stop-daemon -S -b -x /bin/sh -- /tmp/privd-test.sh")
+    vm.wait_privd()
+    vm.wait_state("locked", timeout=60)
+    try:
+        isp6("on")
+        vm.ctl("wipe", input=PASSWORD)
+        assert vm.status()["state"] == "unconfigured"
+        vm.ctl("init", "passphrase", input=PASSWORD)
+        # 换了网络（相当于换了一根网线）：udhcpc 重新请求，拿不到 IPv4 地址。清除以后上联口本来就是 DHCP，
+        # netcfg reset 没有改它的配置，netifd 不会重启它，原来的租约还在；向导里同样在 20 秒后打开 IPv6
+        vm.rc("ifup wan")
+        # 手工启动的 privd 的日志在 /tmp/privd-test.log（不进 logread）
+        assert wait_until(lambda: family(vm) == "ipv6_nat64", timeout=180, interval=2), \
+            (vm.ctl("status", check=False), vm.sh("tail -60 /tmp/privd-test.log; ip -6 addr; ip -6 route show table all"))
+
+        with v6_capture() as cap:
+            r = vm.ctl("import", "--apply", sub, check=False)
+            assert r["error"] == "bootstrap_required", r
+            plan = r["bootstrap"]
+            assert (plan["doh"], plan["plain_dns"], plan["ipv6_only"]) == (["9.9.9.9"], [ISP6_DNS], True), plan
+            time.sleep(2)
+        assert_clean(cap, vm, set())
+
+        allowed = {(doh6, "tcp", 443), (web6, "tcp", 443)} | ENTRY_NAT64
+        with v6_capture() as cap:
+            r = vm.ctl("import", "--apply", "--bootstrap", sub, check=False, timeout=300)
+            assert r["ok"], (r, vm.sh("tail -20 /tmp/privd-test.log"))
+            vm.wait_state("protected", timeout=180)
+            assert wait_until(lambda: client_http() == simconf.EXIT_SINGLE, timeout=60, interval=2)
+        bad, dsts = v6_violations(cap, vm.wan_mac, allowed)
+        # 手工启动的 privd 的日志收尾重启以后就没了：失败时连同引导解析的报告一起留下
+        assert not bad, ("上联口上不该有的帧：\n" + "\n".join(bad[:20]), r["import"].get("bootstrap"),
+                         vm.sh("tail -40 /tmp/privd-test.log"))
+        assert {doh6, web6, VPSA6} <= dsts, dsts
+        rep = r["import"]["bootstrap"]
+        assert rep["method"] == "doh" and {x["name"] for x in rep["resolved"]} == {"www.site.test", "vps-a.test"}, rep
+        # 写进配置的是原来的 IPv4 地址，不是只在这个网络里有效的换算地址
+        nodes = vm.ctl("model")["model"]["nodes"]
+        addrs = {a for n in nodes for a in n["addresses"]}
+        assert simconf.ENTRY[0] in addrs and not any(a.startswith("2001:db8:64") for a in addrs), addrs
+        assert "elements" not in vm.sh("nft list set inet guard boot_entry6; nft list set inet guard boot_entry")
+    finally:
+        isp6("off")
+        # 回到镜像里的 privd 和标准配置，后面的模块照常
+        vm.reboot()
+        vm.wait_privd()
+        vm.wan_mac = vm.mac()
+        vm.wait_state("locked", timeout=120)
+        vm.ctl("unlock", input=PASSWORD)
+        r = vm.apply(vm_model(), check=False)
+        assert r.get("ok"), r
+        vm.wait_state("protected", timeout=180)

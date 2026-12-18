@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>向导 3 · WiFi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:24px 20px 8px;display:flex;flex-direction:column;gap:12px}
+.prog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.prog span{height:4px;border-radius:2px;background:#D6DDE3}
+.prog span.on{background:#0B776E}
+.stp{font-size:13px;color:#55636E}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:14px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:0 16px;display:flex;flex-direction:column}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;color:#55636E;font-weight:500}
+.inp{min-height:48px;border:1px solid #C9D2D9;border-radius:12px;padding:10px 14px;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;width:100%}
+.inp:focus-visible,.btn:focus-visible,input:focus-visible+.tr{outline:2px solid #0B776E;outline-offset:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px}
+.row+.row{border-top:1px solid #E6EBEF}
+.sw{position:relative;display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.tr{width:48px;height:28px;border-radius:14px;background:#AEB9C2;position:relative;display:inline-block}
+.tr::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+.tr{background:#0B776E}
+.sw input:checked+.tr::after{left:23px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF;font-weight:600}
+.bar{background:#FFFFFF;border-top:1px solid #D6DDE3;padding:12px 16px 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hint{border-radius:12px;padding:12px 14px;display:flex;gap:10px;font-size:14px;line-height:1.55;background:#EAF0F5;color:#23384A;border:1px solid #CBD8E3}
+.ic{flex:none;width:20px;height:20px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1000px">
+<header class="top">
+<div class="prog" aria-hidden="true"><span class="on"></span><span class="on"></span><span></span><span></span></div>
+<span class="stp">第 2 步，共 4 步</span>
+<h1 class="ttl">设置 WiFi</h1>
+</header>
+<main class="main">
+
+<div class="fld">
+<label for="ssid">WiFi 名称</label>
+<input id="ssid" class="inp" value="Home">
+<span class="sm mut">实际广播的名称：Home_nomap</span>
+</div>
+
+<div class="fld">
+<label for="wpw">WiFi 密码</label>
+<input id="wpw" class="inp" type="password" value="••••••••••••" autocomplete="new-password">
+<span class="sm mut">至少 12 位；加密方式 WPA3</span>
+</div>
+
+<div class="fld">
+<label for="cc">国家或地区</label>
+<select id="cc" class="inp"><option>美国（US）</option><option>德国（DE）</option><option>日本（JP）</option></select>
+<span class="sm mut">决定能用哪些信道和发射功率，按设备所在地选。</span>
+</div>
+
+<section class="card" aria-label="WiFi 选项">
+<div class="row"><div><div>名称加 _nomap</div><div class="sm mut">让 Google、Apple 的定位数据库忽略这个 WiFi</div></div><label class="sw"><input type="checkbox" checked aria-label="名称加 _nomap"><span class="tr"></span></label></div>
+<div class="row"><div><div>兼容 WPA2 老设备</div><div class="sm mut">老设备连不上时再打开</div></div><label class="sw"><input type="checkbox" aria-label="兼容 WPA2 老设备"><span class="tr"></span></label></div>
+</section>
+
+<div class="hint" role="note">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>
+<span>WiFi 名称周围的人都看得到，名称里不要出现 VPN、Tor 之类的字样。保存后，手机要重新连到新的 WiFi。</span>
+</div>
+
+</main>
+<div class="bar">
+<a class="btn" href="Wizard1.dc.html">上一步</a>
+<a class="btn pri" href="Wizard4.dc.html">下一步</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+--- sing-tun.orig/tun_linux.go
++++ sing-tun/tun_linux.go
+@@ -141,7 +141,8 @@
+ 		// handling, or every packet read from the device is misparsed.
+ 		// Fail instead of running with a device that cannot work.
+ 		if t.options.GSO {
+-			err = t.enableGSO()
++			// FAULT INJECTION (sim/faults/gso-enable-fail.patch): never in a release build
++			err = E.New("injected fault: enableGSO")
+ 			if err != nil {
+ 				return E.Cause(err, "enable offload on preconfigured device")
+ 			}

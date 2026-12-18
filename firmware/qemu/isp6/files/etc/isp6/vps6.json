@@ -1,0 +1,8 @@
+{
+  "log": {"level": "warn", "timestamp": true},
+  "inbounds": [
+    {"type": "shadowsocks", "tag": "ss-in", "listen": "2001:db8:7::10", "listen_port": 8388,
+     "method": "2022-blake3-aes-128-gcm", "password": "Z3b6Hk0n3aRQd9f1VYyWkA=="}
+  ],
+  "outbounds": [{"type": "direct", "tag": "direct"}]
+}

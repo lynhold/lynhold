@@ -1,0 +1,17 @@
+# 测试用的"只给 IPv6 的运营商"：转发、NAT64 之后的源地址转换、DNS64、原生 IPv6 的入口
+sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
+# 原生 IPv6 的入口：另一个网段，路由器经默认路由（这台运营商）连
+ip -6 addr add 2001:db8:7::10/128 dev lo
+nft -f - <<'NFT'
+table ip isp6nat {
+  chain post {
+    type nat hook postrouting priority srcnat; policy accept;
+    oifname "eth1" masquerade
+  }
+}
+NFT
+( while ! ip -6 addr show dev eth0 | grep -q 2001:db8:6::1; do sleep 1; done
+  start-stop-daemon -S -b -x /usr/sbin/unbound -- -c /etc/isp6/unbound.conf
+  start-stop-daemon -S -b -m -p /var/run/vps6.pid -x /usr/bin/mask-tunnel -- run -c /etc/isp6/vps6.json ) &
+echo "isp6 ready" > /dev/console
+exit 0

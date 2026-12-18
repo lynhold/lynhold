@@ -1,0 +1,44 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-30T19:54:36Z"},
+  "title": "管理界面改版方案",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 390, "h": 940, "title": "总览（已保护）"},
+    "OverviewBlocked.dc.html": {"x": 470, "y": 0, "w": 390, "h": 844, "title": "总览（断网保护中）"},
+    "Lines.dc.html": {"x": 940, "y": 0, "w": 390, "h": 844, "title": "线路"},
+    "Nodes.dc.html": {"x": 1410, "y": 0, "w": 390, "h": 980, "title": "节点"},
+    "Group.dc.html": {"x": 1880, "y": 0, "w": 390, "h": 1160, "title": "群组「订阅 A」"},
+    "System.dc.html": {"x": 2350, "y": 0, "w": 390, "h": 1080, "title": "系统"},
+    "Tokens.dc.html": {"x": 0, "y": 1560, "w": 1200, "h": 3040, "title": "设计规范"},
+    "Before.dc.html": {"x": 1280, "y": 1560, "w": 1400, "h": 960, "title": "现状"}
+  },
+  "order": [
+    "Main.dc.html",
+    "OverviewBlocked.dc.html",
+    "Lines.dc.html",
+    "Nodes.dc.html",
+    "Group.dc.html",
+    "System.dc.html",
+    "Tokens.dc.html",
+    "Before.dc.html"
+  ],
+  "notes": {
+    "t-screens": {
+      "x": 0,
+      "y": -300,
+      "text": "改版方案 · 主要页面",
+      "kind": "title1",
+      "maxW": 2740
+    },
+    "t-system": {
+      "x": 0,
+      "y": 1260,
+      "text": "设计规范 · 现状对比",
+      "kind": "title1",
+      "maxW": 2680
+    }
+  },
+  "designSystems": []
+}

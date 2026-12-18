@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>路由器</title>
+<link rel="stylesheet" href="/dev.css">
+<script src="/dev.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>路由器</h1>
+  <p class="note">开发控制台：可手动调用每个接口。管理界面位于 <a href="/">/</a>。</p>
+
+  <section>
+    <h2>状态</h2>
+    <button id="refresh" type="button">刷新</button>
+    <pre id="status">…</pre>
+  </section>
+
+  <section>
+    <h2>初始化（首次启动）</h2>
+    <form id="init-form">
+      <label>管理员密码 <input id="init-password" type="password" autocomplete="new-password" required></label>
+      <label>解锁方式
+        <select id="init-method">
+          <option value="device">自动解锁（默认）</option>
+          <option value="passphrase">密码解锁</option>
+        </select>
+      </label>
+      <button type="submit">初始化</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>登录 / 解锁</h2>
+    <form id="login-form">
+      <label>管理员密码 <input id="login-password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" id="login">登录</button>
+      <button type="button" id="unlock">解锁</button>
+      <button type="button" id="logout">退出登录</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>视图</h2>
+    <button id="view" type="button">读取</button>
+    <pre id="view-out"></pre>
+  </section>
+
+  <section>
+    <h2>调用接口</h2>
+    <form id="call-form">
+      <label>接口 <select id="call-route"></select></label>
+      <label>请求体（JSON）<textarea id="call-body" rows="6" spellcheck="false">{}</textarea></label>
+      <button type="submit">发送</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>响应</h2>
+    <pre id="out"></pre>
+  </section>
+
+  <section>
+    <h2>证书指纹（SHA-256）</h2>
+    <pre id="fingerprint"></pre>
+  </section>
+</main>
+</body>
+</html>

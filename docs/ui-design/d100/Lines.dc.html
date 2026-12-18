@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>线路</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0F766E}a:hover{color:#115E59}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: {{bg}}; font-family: Inter, 'Noto Sans SC', system-ui, sans-serif; color: {{text}}; color-scheme: {{scheme}}; font-size: 15px; line-height: 22px; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="flex: none; display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 0">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px">
+      <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">线路</h1>
+      <button type="button" aria-label="新建线路" style="flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: {{primary}}; color: {{onPrimary}}; cursor: pointer">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      </button>
+    </div>
+    <p style="margin: 0; font-size: 13px; line-height: 18px; color: {{text2}}">全局模式：所有设备使用同一条线路</p>
+  </header>
+
+  <main style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 24px">
+
+    <section aria-labelledby="cur-title" style="background: {{surface}}; border: 1px solid {{primary}}; border-radius: 14px; padding: 8px 8px 16px 16px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 8px; min-height: 44px">
+        <h2 id="cur-title" style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">多跳</h2>
+        <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: {{primarySoft}}; color: {{primary}}; font-size: 12px; line-height: 16px; font-weight: 500">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg>
+          使用中
+        </span>
+        <span style="flex: 1"></span>
+        <button type="button" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" style="flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: {{text2}}; cursor: pointer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.75"></circle><circle cx="12" cy="12" r="1.75"></circle><circle cx="19" cy="12" r="1.75"></circle></svg>
+        </button>
+        <div role="menu" aria-label="更多操作" hidden="hidden" style="min-width: 168px; padding: 4px; background: {{surface}}; border: 1px solid {{border}}; border-radius: 10px">
+          <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{text}}; font: inherit; text-align: left; cursor: pointer">编辑</button>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-right: 8px">
+        <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: {{neutralSoft}}; font-size: 13px; line-height: 18px"><span style="font-weight: 500; color: {{text}}">入口</span><span style="color: {{text2}}">VPS-A</span></span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: {{text3}}"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+        <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: {{neutralSoft}}; font-size: 13px; line-height: 18px"><span style="font-weight: 500; color: {{text}}">出口</span><span style="color: {{text2}}">VPS-B</span></span>
+      </div>
+      <p style="margin: 0; padding-right: 8px; font-size: 13px; line-height: 18px; color: {{text2}}">入口仅掌握你的身份，出口仅掌握你的访问目标。</p>
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-right: 8px">
+        <span style="font-size: 13px; line-height: 18px; color: {{text3}}">出口 IP（网站可见）</span>
+        <span style="font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 15px; line-height: 22px; font-weight: 600">192.0.2.20</span>
+      </div>
+      <p style="margin: 0; padding: 12px 8px 0 0; border-top: 1px solid {{border}}; display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 18px; color: {{text2}}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px; color: {{danger}}"><path d="M10.3 4.2L2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"></path><path d="M12 9.5v4"></path><path d="M12 17h.01"></path></svg>
+        <span><span style="color: {{danger}}; font-weight: 500">风险</span> · 入口协议易被运营商识别。</span>
+      </p>
+    </section>
+
+    <section aria-labelledby="other-title" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px">
+      <h2 id="other-title" style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: {{text3}}">其他线路</h2>
+      <ul style="list-style: none; margin: 0; padding: 0; background: {{surface}}; border: 1px solid {{border}}; border-radius: 14px">
+        <li style="display: flex; align-items: center; gap: 4px; min-height: 64px; box-sizing: border-box; padding: 8px 4px 8px 16px">
+          <div style="flex: 1; min-width: 0">
+            <div style="display: flex; align-items: center; gap: 8px">
+              <span style="font-weight: 500">单跳</span>
+              <span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: {{dangerSoft}}; color: {{danger}}; font-size: 12px; line-height: 16px; font-weight: 500">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 4.2L2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"></path><path d="M12 9.5v4"></path><path d="M12 17h.01"></path></svg>
+                风险 1
+              </span>
+            </div>
+            <div style="font-size: 13px; line-height: 18px; color: {{text3}}">出口</div>
+          </div>
+          <button type="button" aria-label="切换到此线路" style="flex: none; min-height: 44px; padding: 4px 0; display: inline-flex; align-items: center; border: 0; background: transparent; font: inherit; cursor: pointer">
+            <span style="display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px; background: {{primarySoft}}; color: {{primary}}; font-weight: 600">切换</span>
+          </button>
+          <button type="button" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" style="flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: {{text2}}; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.75"></circle><circle cx="12" cy="12" r="1.75"></circle><circle cx="19" cy="12" r="1.75"></circle></svg>
+          </button>
+          <div role="menu" aria-label="更多操作" hidden="hidden" style="min-width: 168px; padding: 4px; background: {{surface}}; border: 1px solid {{border}}; border-radius: 10px">
+            <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{text}}; font: inherit; text-align: left; cursor: pointer">编辑</button>
+            <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{danger}}; font: inherit; text-align: left; cursor: pointer">删除</button>
+          </div>
+        </li>
+        <li style="display: flex; align-items: center; gap: 4px; min-height: 64px; box-sizing: border-box; padding: 8px 4px 8px 16px; border-top: 1px solid {{border}}">
+          <div style="flex: 1; min-width: 0">
+            <div style="font-weight: 500">REALITY 多跳</div>
+            <div style="font-size: 13px; line-height: 18px; color: {{text3}}">REALITY → 出口</div>
+          </div>
+          <button type="button" aria-label="切换到此线路" style="flex: none; min-height: 44px; padding: 4px 0; display: inline-flex; align-items: center; border: 0; background: transparent; font: inherit; cursor: pointer">
+            <span style="display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px; background: {{primarySoft}}; color: {{primary}}; font-weight: 600">切换</span>
+          </button>
+          <button type="button" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" style="flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: {{text2}}; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.75"></circle><circle cx="12" cy="12" r="1.75"></circle><circle cx="19" cy="12" r="1.75"></circle></svg>
+          </button>
+          <div role="menu" aria-label="更多操作" hidden="hidden" style="min-width: 168px; padding: 4px; background: {{surface}}; border: 1px solid {{border}}; border-radius: 10px">
+            <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{text}}; font: inherit; text-align: left; cursor: pointer">编辑</button>
+            <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{danger}}; font: inherit; text-align: left; cursor: pointer">删除</button>
+          </div>
+        </li>
+        <li style="display: flex; align-items: center; gap: 4px; min-height: 64px; box-sizing: border-box; padding: 8px 4px 8px 16px; border-top: 1px solid {{border}}">
+          <div style="flex: 1; min-width: 0">
+            <div style="font-weight: 500">Hysteria2 多跳</div>
+            <div style="font-size: 13px; line-height: 18px; color: {{text3}}">Hysteria2 → 出口</div>
+          </div>
+          <button type="button" aria-label="切换到此线路" style="flex: none; min-height: 44px; padding: 4px 0; display: inline-flex; align-items: center; border: 0; background: transparent; font: inherit; cursor: pointer">
+            <span style="display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 10px; background: {{primarySoft}}; color: {{primary}}; font-weight: 600">切换</span>
+          </button>
+          <button type="button" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" style="flex: none; width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: transparent; color: {{text2}}; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.75"></circle><circle cx="12" cy="12" r="1.75"></circle><circle cx="19" cy="12" r="1.75"></circle></svg>
+          </button>
+          <div role="menu" aria-label="更多操作" hidden="hidden" style="min-width: 168px; padding: 4px; background: {{surface}}; border: 1px solid {{border}}; border-radius: 10px">
+            <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{text}}; font: inherit; text-align: left; cursor: pointer">编辑</button>
+            <button type="button" role="menuitem" style="display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: {{danger}}; font: inherit; text-align: left; cursor: pointer">删除</button>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="adv-title" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px">
+      <h2 id="adv-title" style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: {{text3}}">高级</h2>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 64px; box-sizing: border-box; padding: 12px 12px 12px 16px; background: {{surface}}; border: 1px solid {{border}}; border-radius: 14px; color: {{text}}; text-decoration: none">
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+          <span style="font-weight: 500">分流规则</span>
+          <span style="font-size: 13px; line-height: 18px; color: {{text3}}">按网站将流量分配到指定线路 · 0 条规则</span>
+        </span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: {{text3}}"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+    </section>
+
+  </main>
+
+  <nav aria-label="主导航" style="flex: none; display: flex; padding: 6px 8px 22px; background: {{surface}}; border-top: 1px solid {{border}}">
+    <a href="Main.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; color: {{text3}}; text-decoration: none; font-size: 12px; line-height: 16px; font-weight: 500">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>
+      <span>总览</span>
+    </a>
+    <a href="Lines.dc.html" aria-current="page" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; color: {{primary}}; text-decoration: none; font-size: 12px; line-height: 16px; font-weight: 600">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="5" r="2"></circle><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"></path></svg>
+      <span>线路</span>
+    </a>
+    <a href="Nodes.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; color: {{text3}}; text-decoration: none; font-size: 12px; line-height: 16px; font-weight: 500">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"></rect><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg>
+      <span>节点</span>
+    </a>
+    <a href="System.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; color: {{text3}}; text-decoration: none; font-size: 12px; line-height: 16px; font-weight: 500">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"></path><circle cx="15" cy="6" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="17" cy="18" r="2"></circle></svg>
+      <span>系统</span>
+    </a>
+  </nav>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark ? {
+      bg: '#0C111D', surface: '#161B26', border: '#2B313B',
+      text: '#F5F5F6', text2: '#CECFD2', text3: '#94969C',
+      primary: '#2DD4BF', primarySoft: '#0E2F2B', onPrimary: '#0C111D',
+      danger: '#F97066', dangerSoft: '#3A1513', dangerBorder: '#5C2420',
+      warning: '#FDB022', warningSoft: '#3A2A0B',
+      neutralSoft: '#1F242F', control: '#94969C', scheme: 'dark'
+    } : {
+      bg: '#F6F7F9', surface: '#FFFFFF', border: '#E6E8EC',
+      text: '#101828', text2: '#475467', text3: '#667085',
+      primary: '#0F766E', primarySoft: '#E6F4F1', onPrimary: '#FFFFFF',
+      danger: '#B42318', dangerSoft: '#FEF3F2', dangerBorder: '#FECDCA',
+      warning: '#B54708', warningSoft: '#FFFAEB',
+      neutralSoft: '#F2F4F7', control: '#667085', scheme: 'light'
+    };
+    return { ...c };
+  }
+}
+</script>
+</body>
+</html>

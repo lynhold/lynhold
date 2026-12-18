@@ -1,0 +1,15 @@
+# 模拟环境的出口国家库（D127）：privd-gen ipdb 生成 $RUN_DIR/ipcountry.bin（sim.sh 的 start_privd）。
+# 每行"区间起点 国家代码"，管到同一种地址的下一行；ZZ 是没有国家。设备上的库来自 IP2Location LITE（firmware/build.sh）
+0.0.0.0 ZZ
+# 出口 VPS-B（多跳的出口，192.0.2.20）
+192.0.2.0 DE
+192.0.3.0 ZZ
+# VPS-A（单跳的出口，198.51.100.10）
+198.51.100.0 JP
+198.51.101.0 ZZ
+# VPS-C（三跳的第三跳，203.0.113.18），Tailscale 出口节点（203.0.113.14）
+203.0.113.0 SG
+203.0.114.0 ZZ
+:: ZZ
+2001:db8:: NL
+2001:db9:: ZZ

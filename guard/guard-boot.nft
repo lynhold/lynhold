@@ -1,0 +1,10 @@
+#!/usr/sbin/nft -f
+# 开机最早加载的最小规则集（DESIGN.md §7.1 第 2 步）：全部丢弃。
+# 不引用任何用户和集合，几乎不可能加载失败。
+# 之后由 guard.nft 在一个事务里原子替换。
+flush ruleset
+table inet guard_boot {
+  chain input   { type filter hook input   priority -300; policy drop; }
+  chain forward { type filter hook forward priority -300; policy drop; }
+  chain output  { type filter hook output  priority -300; policy drop; }
+}

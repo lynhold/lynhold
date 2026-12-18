@@ -1,0 +1,42 @@
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+    {
+      "type": "shadowsocks", "tag": "ss-in",
+      "listen": "192.0.2.20", "listen_port": 8388,
+      "method": "2022-blake3-aes-128-gcm", "password": "V94bJiCg9fZfqQWuwHbPwg=="
+    },
+    {
+      "type": "trojan", "tag": "trojan-ws-in",
+      "listen": "192.0.2.20", "listen_port": 9443,
+      "users": [ { "password": "trojan-sim-password-b" } ],
+      "tls": { "enabled": true, "server_name": "l1.test", "certificate_path": "certs/l1.test.crt", "key_path": "certs/l1.test.key" },
+      "transport": { "type": "ws", "path": "/tb" }
+    },
+    {
+      "type": "socks", "tag": "socks-in",
+      "listen": "192.0.2.20", "listen_port": 1080,
+      "users": [ { "username": "l9", "password": "socks-sim-password" } ]
+    },
+    {
+      "type": "http", "tag": "http-in",
+      "listen": "192.0.2.20", "listen_port": 8080,
+      "users": [ { "username": "l9", "password": "http-sim-password" } ]
+    }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard", "tag": "wg-in", "system": false, "mtu": 1408,
+      "address": ["10.8.0.1/24"], "listen_port": 51820,
+      "private_key": "8EONljH30mIIiZJtvRo9wuaQQ6AF6+jcEsGoZjSuYEA=",
+      "peers": [
+        {
+          "public_key": "8Q336Tejpz+MLFM1OUZgZdr+ULUfu9T7g7Yb/uZuTWk=",
+          "pre_shared_key": "LbwtFb0Du+BF1qNiy7WuxriWbJEoAh+f15b6QMIsD3M=",
+          "allowed_ips": ["10.8.0.2/32"]
+        }
+      ]
+    }
+  ],
+  "outbounds": [ { "type": "direct", "tag": "direct" } ]
+}

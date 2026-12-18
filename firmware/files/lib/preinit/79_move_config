@@ -1,0 +1,79 @@
+# 覆盖 OpenWrt 的同名文件（DESIGN.md §14.5、D135）：两个根分区（第 2、3 分区）轮流用。
+#
+# OpenWrt 的做法：从内核参数的 root= 找到引导盘，挂上第 1 分区（引导分区），把升级前的备份 sysupgrade.tgz 挪出来
+# （随后 80_mount_root 把它解到可写分区），再把分区里的 boot/ 目录 bind 挂到 /boot。它找盘的函数
+# （/lib/upgrade/common.sh 的 export_bootdevice）只认 GPT 的第 2 分区（…02），从第 3 分区启动时找不到。
+# 这里自己找：msdos 比对磁盘签名（root=PARTUUID=<签名>-<分区号>），GPT 比对磁盘 GUID（root=PARTUUID=<GUID>，
+# 最后一个字节是分区号，磁盘的是 00），分区号不限。
+#
+# 备份：先找这个系统（内核参数 mask.slot=a|b）的 boot/sysupgrade-<槽>.tgz（privd 升级时写的）；没有就是 OpenWrt
+# 原来的 sysupgrade.tgz（root 在控制台上手工执行 sysupgrade 时写在分区的根目录）。别的系统的备份不动：privd 启动时
+# 处理（擦掉）。
+
+mask_bootdisk() {
+	local root uuid dev sig
+	root=$(sed -n 's/.*root=PARTUUID=\([0-9a-f-]*\).*/\1/p' /proc/cmdline)
+	case "$root" in
+	[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f])
+		uuid=${root%-*}
+		for dev in /sys/class/block/*; do
+			[ -e "$dev/partition" ] && continue
+			set -- $(dd if="/dev/${dev##*/}" bs=1 skip=440 count=4 2>/dev/null | hexdump -v -e '4/1 "%02x "')
+			[ "$4$3$2$1" = "$uuid" ] && { echo "${dev##*/}"; return 0; }
+		done
+		;;
+	????????-????-????-????-????????????)
+		uuid="${root%??}00"
+		for dev in /sys/class/block/*; do
+			[ -e "$dev/partition" ] && continue
+			set -- $(dd if="/dev/${dev##*/}" bs=1 skip=568 count=16 2>/dev/null | \
+				hexdump -v -e '8/1 "%02x "" "2/1 "%02x""-"6/1 "%02x"')
+			[ "$4$3$2$1-$6$5-$8$7-$9" = "$uuid" ] && { echo "${dev##*/}"; return 0; }
+		done
+		;;
+	esac
+	return 1
+}
+
+# 盘的第 n 个分区的设备名（sda1、vda1、nvme0n1p1、mmcblk0p1）
+mask_partdev() {
+	local p
+	for p in /sys/class/block/"$1"/*/partition; do
+		[ -e "$p" ] && [ "$(cat "$p")" = "$2" ] && { p=${p%/partition}; echo "${p##*/}"; return 0; }
+	done
+	return 1
+}
+
+move_config() {
+	local disk part parttype=ext4 slot rc
+
+	. /lib/upgrade/common.sh
+
+	disk=$(mask_bootdisk) && part=$(mask_partdev "$disk" 1) || return 0
+	mkdir -p /boot
+	part_magic_fat "/dev/$part" && parttype=vfat
+	# 引导分区（BIOS 下是 ext4）没有日志：写到一半断电，盘上的分配表可能和文件对不上，挂上以后一删文件内核就按出错
+	# 处理（只读，文件系统停用，环境块读不了；发现 73）。挂上之前自动检查、修好（上次正常关机的跳过检查）
+	if [ $parttype = ext4 ] && [ -x /usr/sbin/e2fsck ]; then
+		/usr/sbin/e2fsck -p "/dev/$part" > /dev/null 2>&1
+		rc=$?
+		# -p 不肯自动修的（4 以上，例如 inode 本身坏了）：设备上没有人能手动检查，再查一遍、全部按修复处理，
+		# 修不好的文件被清掉（这时还剩的情况见 DESIGN.md §17"引导分区坏到开机时的检查修不好"）
+		if [ $rc -ge 4 ]; then
+			/usr/sbin/e2fsck -fy "/dev/$part" > /dev/null 2>&1
+			rc="$rc, -y $?"
+		fi
+		[ "$rc" != 0 ] && echo "mask: boot partition checked (e2fsck $rc)" > /dev/kmsg
+	fi
+	mount -t $parttype -o rw,noatime "/dev/$part" /boot || return 0
+	slot=$(sed -n 's/.*mask\.slot=\([ab]\).*/\1/p' /proc/cmdline)
+	if [ -n "$slot" ] && [ -f "/boot/boot/sysupgrade-$slot.tgz" ]; then
+		mv -f "/boot/boot/sysupgrade-$slot.tgz" "/$BACKUP_FILE"
+	elif [ -f "/boot/$BACKUP_FILE" ]; then
+		mv -f "/boot/$BACKUP_FILE" /
+	fi
+	sync
+	mount --bind /boot/boot /boot
+}
+
+boot_hook_add preinit_mount_root move_config

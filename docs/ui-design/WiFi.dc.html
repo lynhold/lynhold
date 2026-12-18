@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>WiFi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:12px 20px 4px;display:flex;flex-direction:column;gap:2px}
+.back{display:inline-flex;align-items:center;gap:2px;color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;align-self:flex-start}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card{background:#FFFFFF;border:1px solid #D6DDE3;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.sec{font-size:13px;color:#55636E;font-weight:500;margin:6px 4px 0}
+.mut{color:#55636E}
+.sm{font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.ghost{border-style:dashed;color:#0B6A62;border-color:#9FCFC8}
+.btn:focus-visible,a:focus-visible,input:focus-visible+.tr{outline:2px solid #0B776E;outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #D6DDE3;color:#55636E;white-space:nowrap;background:#FFFFFF}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.ic{flex:none;width:20px;height:20px}
+.sn{font-weight:600;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px}
+.row+.row{border-top:1px solid #E6EBEF}
+.sel{min-height:44px;border:1px solid #C9D2D9;border-radius:10px;padding:8px 10px;background:#FFFFFF;color:#111B23;font:inherit;font-size:14px;max-width:180px}
+.sw{position:relative;display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.tr{width:48px;height:28px;border-radius:14px;background:#AEB9C2;position:relative;display:inline-block}
+.tr::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+.tr{background:#0B776E}
+.sw input:checked+.tr::after{left:23px}
+.hint{border-radius:12px;padding:12px 14px;display:flex;gap:10px;font-size:14px;line-height:1.55;background:#EAF0F5;color:#23384A;border:1px solid #CBD8E3}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1050px">
+<header class="top">
+<a class="back" href="More.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>更多</a>
+<h1 class="ttl">WiFi</h1>
+</header>
+<main class="main">
+
+<section class="card" aria-label="Home_nomap">
+<div class="sn mono" style="font-size:16px">Home_nomap</div>
+<div class="chips"><span class="chip">网段：家里</span><span class="chip">WPA3</span><span class="chip">5 GHz</span><span class="chip">4 台设备</span></div>
+<div class="two"><button class="btn" type="button">编辑</button><button class="btn" type="button">加入二维码</button></div>
+</section>
+
+<section class="card" aria-label="Home2_nomap">
+<div class="sn mono" style="font-size:16px">Home2_nomap</div>
+<div class="chips"><span class="chip">网段：访客</span><span class="chip">WPA3</span><span class="chip">5 GHz</span><span class="chip">同网段客户端隔离</span><span class="chip">1 台设备</span></div>
+<div class="two"><button class="btn" type="button">编辑</button><button class="btn" type="button">加入二维码</button></div>
+</section>
+
+<button class="btn ghost" type="button">＋ 添加 SSID</button>
+
+<h2 class="sec">无线设置</h2>
+<section class="card" style="padding-top:4px;padding-bottom:4px" aria-label="无线设置">
+<div class="row"><label for="cc">国家或地区</label><select id="cc" class="sel"><option>美国（US）</option><option>德国（DE）</option><option>日本（JP）</option></select></div>
+<div class="row"><label for="band">频段和信道</label><select id="band" class="sel"><option>5 GHz · 36 · 80 MHz</option><option>5 GHz · 自动</option></select></div>
+<div class="row"><div><div>名称加 _nomap</div><div class="sm mut">让 Google、Apple 的定位数据库忽略这个 WiFi</div></div><label class="sw"><input type="checkbox" checked aria-label="名称加 _nomap"><span class="tr"></span></label></div>
+<div class="row"><div><div>兼容 WPA2 老设备</div><div class="sm mut">WPA2/WPA3 过渡模式，安全性略低</div></div><label class="sw"><input type="checkbox" aria-label="兼容 WPA2 老设备"><span class="tr"></span></label></div>
+</section>
+
+<div class="hint" role="note">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>
+<span>WiFi 名称周围的人都看得到。名称里不要出现 VPN、Tor 之类的字样。</span>
+</div>
+
+</main>
+<dc-import name="TabBar" active="more" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1050}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

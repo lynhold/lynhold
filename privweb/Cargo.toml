@@ -1,0 +1,28 @@
+[package]
+name = "privweb"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "管理界面的网关：HTTPS、内置页面和 API，只把请求转给 privd（DESIGN.md §11.1、§12.3）"
+
+[dependencies]
+# 不要 privd 的默认特性（测试用的设备密钥后端，D81）：固件里单独编译 privweb 时它就不在里面
+privd = { path = "../privd", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+# 只开 TLS 1.3（见 cert.rs）；ring 和 privd 用的是同一份
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+ring = { version = "0.17", default-features = false }
+# 首次启动生成自签名证书（ECDSA P-256）
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+httparse = "1"
+# 读回已有的证书时检查它的 SAN 还对不对（rustls 本来就用它）
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["ring", "std"] }
+
+[features]
+default = ["dev-console"]
+# 开发用的调试页（/dev.html、/dev.js、/dev.css，R3a）：只给模拟环境和手工测试；
+# 固件（firmware/build.sh）用 --no-default-features 编译，设备上不带（§12.1 D36）
+dev-console = []

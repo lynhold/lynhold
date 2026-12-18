@@ -1,0 +1,49 @@
+#!/bin/sh /etc/rc.common
+# privd：控制面守护进程（DESIGN.md §11.1）。由 procd 看管，退出后重启。
+# 加密配置在 /etc/privd/state（§11.7），解密出来的东西只放在内存盘 /var/run/privd。
+# Xray（D124）是 /usr/bin/xray，以 xray 用户（1002）运行，只随固件升级。
+# 升级装的引擎在 /etc/mask/engines（§14.1，D84）：引擎以自己的用户运行，这个目录要让它进得去（0755）；
+# 固件自带引擎的发布序号和发布地址是构建时写进 /usr/share/mask 的（firmware/build.sh），设置用 WiFi 是公开的（D93，
+# SETUP_WIFI_PUBLIC=1）时还有 /usr/share/mask/setup-wifi-public。
+# /etc/mask/time 是上次经隧道对时（或按浏览器校准）以后保存的时间，开机时是时钟的下限之一（§6.6，D85）
+# 固件升级（§14.2，D96）：本固件的版本、发布序号、平台是构建时写进 /usr/share/mask 的（firmware-version、firmware-counter、
+# firmware-platform）；装过的最高固件序号在 /etc/mask/firmware-highest（固件升级、紧急清除都保留）；privd 用 OpenWrt 的
+# sysupgrade 写入新固件，备份放在引导分区（/boot）上，装之前查它放不放得下
+
+START=90
+USE_PROCD=1
+
+start_service() {
+	if [ -f /var/run/guard/failed ]; then
+		logger -p daemon.crit -t privd "guard 没有加载，不启动"
+		return 1
+	fi
+	. /etc/guard/platform.sh
+	mkdir -p /etc/privd/state /var/run/privd
+	chmod 700 /etc/privd /etc/privd/state
+	procd_open_instance
+	procd_set_param command /usr/sbin/privd daemon \
+		--state-dir /etc/privd/state --run-dir /var/run/privd/run \
+		--engine /usr/bin/mask-tunnel --socket /var/run/privd.sock \
+		--xray /usr/bin/xray \
+		--engine-pidfile /var/run/privd/engine.pid \
+		--engine-dir /etc/mask/engines --engine-counter "$(cat /usr/share/mask/engine-counter)" \
+		--release-url "$(cat /usr/share/mask/release-url 2>/dev/null)" \
+		--firmware-info /usr/share/mask --firmware-highest /etc/mask/firmware-highest \
+		--sysupgrade /sbin/sysupgrade --firmware-boot-dir /boot --firmware-slots auto \
+		--tpm-device /dev/tpmrm0 \
+		--privparse /usr/sbin/privparse \
+		--net-hook /usr/libexec/mask/netcfg \
+		--uplink-devs "$UPLINK_DEVS" \
+		--port-devs "$PORT_DEVS" \
+		--wifi-uplink-dev "${WIFI_UPLINK_DEV:-}" --wlup-hook /usr/libexec/mask/wlup \
+		--upstream-dns-dir /var/run/mask/upstream-dns \
+		--web-uid 1007 \
+		--wifi-hook /usr/libexec/mask/wifi --setup-wifi-public /usr/share/mask/setup-wifi-public \
+		--web-cert-dir /etc/privweb \
+		--time-file /etc/mask/time \
+		--ip-country /usr/share/mask/ipcountry.bin
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	procd_close_instance
+}

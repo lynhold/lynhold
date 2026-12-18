@@ -1,0 +1,149 @@
+#!/bin/sh
+# privd 调用（--wlup-hook，接口见 privd/src/daemon/wlup.rs）：WiFi 上联（DESIGN.md §6.8，D111）里和射频打交道的几件事。
+# 客户端接口的配置（上游网络的名称、密码）不经这里，经 /usr/libexec/mask/netcfg。
+#
+#   radios        能做上联的射频，一行一个：radio <UCI 的射频名> <频段 2g|5g|6g> <phy>。少于两个射频时什么都不输出：
+#                 客户端接口没连上时同一射频上自己的 WiFi 会停（OpenWrt 的做法），另一个射频的 WiFi 和有线口保证用户
+#                 始终打得开管理界面，只有一个射频的机型不提供 WiFi 上联（§6.8）
+#   scan [射频…]  被动扫描（只听信标，不发探测请求），每个射频先输出一行 radio <射频名> <频段>，后面是 iw 的扫描结果
+#                 （iw dev … scan dump 的原样输出）。客户端接口在这个射频上时用它本身扫，否则临时建一个接口扫完删掉
+#   status        客户端接口的现状，key=value：state（wpa_supplicant 的 wpa_state；接口不在时是 absent）、freq、signal、
+#                 disabled（wpa_supplicant 暂时停用了这个网络，LIST_NETWORKS 的 TEMP-DISABLED：认证失败了几次，多半是
+#                 密码不对）、ap_down（同一射频上有 AP 接口没在发信标：1）。顺手收紧 wpa_supplicant 的配置文件（见 tidy）
+#   reassoc       让客户端接口重新关联一次。客户端接口连着的时候改了同一射频上自己的 WiFi，OpenWrt 重新配好射频以后
+#                 AP 要等客户端接口的状态变化才启动（2026-12-11 虚拟机里试过），privd 看到 ap_down 持续时调用它
+#   attach        把网卡层的链挂到客户端接口上（平时热插拔已经挂好；privd 审计发现没挂时调用）。挂不上就关掉接口，退出码 1
+. /lib/functions.sh
+. /usr/libexec/mask/wlup-lib.sh
+
+[ -n "$WLUP_IF" ] || { echo "这个平台没有 WiFi 上联" >&2; exit 69; }
+
+radios() {
+	local n=0 out=""
+	_r() {
+		local disabled band phy
+		config_get disabled "$1" disabled
+		[ "$disabled" = 1 ] && return
+		config_get band "$1" band
+		phy=$(iwinfo nl80211 phyname "$1" 2>/dev/null)
+		[ -n "$band" ] && [ -n "$phy" ] && [ -e "/sys/class/ieee80211/$phy" ] || return
+		out="${out}radio $1 $band $phy
+"
+		n=$((n + 1))
+	}
+	config_load wireless
+	config_foreach _r wifi-device
+	[ "$n" -ge 2 ] && printf '%s' "$out"
+	return 0
+}
+
+# 客户端接口所在的 phy（接口不在时空）
+sta_phy() { cat "/sys/class/net/$WLUP_IF/phy80211/name" 2>/dev/null; }
+
+# 在网卡 $1 上做一次被动扫描（频段 $2），把结果写到标准输出。先订阅扫描结束的通知再发请求（iw 自己的 scan 命令
+# 是先发请求、后订阅，扫描很快结束时它会一直等下去，见 firmware/qemu/tests/test_wifi_hwsim.py）。最多等 30 秒，
+# 等不到也照样取内核里已有的结果
+scan_on() {
+	local dev=$1 band=$2 fifo e l freqs=""
+	[ "$band" = 2g ] && freqs="freq 2412 2417 2422 2427 2432 2437 2442 2447 2452 2457 2462 2467 2472"
+	fifo=$WLUP_RUN/scan.$$.fifo
+	rm -f "$fifo"
+	mkfifo "$fifo" || return 1
+	iw event > "$fifo" 2>/dev/null < /dev/null &
+	e=$!
+	exec 3< "$fifo"
+	sleep 1
+	# 客户端接口正在自己扫描、关联时请求会被拒绝（忙）：直接取结果
+	if iw dev "$dev" scan trigger $freqs passive > /dev/null 2>&1; then
+		while read -t 30 -r l <&3; do
+			case "$l" in
+			"$dev"*"scan finished"*|"$dev"*"scan aborted"*|"$dev"*"event 34"*|"$dev"*"event 35"*) break ;;
+			esac
+		done
+	fi
+	kill "$e" 2>/dev/null
+	exec 3<&-
+	rm -f "$fifo"
+	iw dev "$dev" scan dump 2>/dev/null
+}
+
+scan() {
+	local list want r name band phy tmp sp
+	list=$(radios)
+	sp=$(sta_phy)
+	echo "$list" | while read -r r name band phy; do
+		[ "$r" = radio ] || continue
+		if [ $# -gt 0 ]; then
+			want=""
+			for r in "$@"; do [ "$r" = "$name" ] && want=1; done
+			[ -n "$want" ] || continue
+		fi
+		echo "radio $name $band"
+		if [ "$phy" = "$sp" ]; then
+			scan_on "$WLUP_IF" "$band"
+		else
+			# 临时接口：随机 MAC（被动扫描不发帧，也不让它带着射频的出厂 MAC），用完就删
+			tmp=wlscan$$
+			iw phy "$phy" interface add "$tmp" type managed 2>/dev/null || continue
+			ip link set "$tmp" address "$(rand_mac)" 2>/dev/null
+			if ip link set "$tmp" up 2>/dev/null; then
+				scan_on "$tmp" "$band"
+			fi
+			iw dev "$tmp" del 2>/dev/null
+		fi
+	done
+}
+
+# 本地管理、单播的随机 MAC（和 /etc/init.d/guard 的一样）
+rand_mac() {
+	set -- $(hexdump -n 6 -e '6/1 "%u "' /dev/urandom)
+	printf '%02x:%02x:%02x:%02x:%02x:%02x' $(( ($1 & 0xfc) | 0x02 )) $2 $3 $4 $5 $6
+}
+
+# wifi-scripts 每次重新生成客户端接口的 wpa_supplicant 配置（改了同一射频上自己的 WiFi 也会）都是所有人可读，
+# 还把上一份留成 .prev（里面都有上游网络的密码）。客户端接口新建时热插拔收紧一次；没有新建、只重新生成配置时靠这里：
+# privd 用 WiFi 上联时每几秒问一次 status（wlup-lib.sh 的 wlup_tighten）
+tidy() {
+	wlup_tighten
+}
+
+ctl() { ubus call "wpa_supplicant.$WLUP_IF" control "{\"command\":\"$1\"}" 2>/dev/null | jsonfilter -e '@.result' 2>/dev/null; }
+
+status() {
+	local phy st sig n t down=0
+	tidy
+	phy=$(sta_phy)
+	if [ -z "$phy" ]; then
+		echo state=absent
+		return 0
+	fi
+	st=$(ctl STATUS)
+	printf 'state=%s\n' "$(echo "$st" | sed -n 's/^wpa_state=//p')"
+	printf 'freq=%s\n' "$(echo "$st" | sed -n 's/^freq=//p')"
+	sig=$(ctl SIGNAL_POLL | sed -n 's/^RSSI=//p')
+	printf 'signal=%s\n' "$sig"
+	# 第 4 列是标志（名称在第 2 列，可能带着同样的字）
+	if ctl LIST_NETWORKS | awk -F "$(printf '\t')" 'NR > 1 && $4 ~ /TEMP-DISABLED/ { f = 1 } END { exit !f }'; then
+		echo disabled=1
+	else
+		echo disabled=0
+	fi
+	# 同一射频上的 AP 接口：有一个没在发信标（iw 的 info 里没有信道）就是 ap_down
+	for n in /sys/class/ieee80211/"$phy"/device/net/*; do
+		n=${n##*/}
+		[ "$n" = "$WLUP_IF" ] && continue
+		t=$(iw dev "$n" info 2>/dev/null)
+		case "$t" in *"type AP"*) ;; *) continue ;; esac
+		case "$t" in *channel*) ;; *) down=1 ;; esac
+	done
+	echo "ap_down=$down"
+}
+
+case "$1" in
+radios) radios ;;
+scan) shift; scan "$@" ;;
+status) status ;;
+reassoc) ctl REASSOCIATE > /dev/null ;;
+attach) wl_attach "$WLUP_IF" || { ip link set "$WLUP_IF" down 2>/dev/null; exit 1; } ;;
+*) echo "用法：$0 radios|scan [射频…]|status|reassoc|attach" >&2; exit 64 ;;
+esac

@@ -1,0 +1,28 @@
+# 只给 IPv6 的上联（D115，§6.10）：上游给的 IPv6 DNS 服务器记在内存盘里，每个上联口一个文件，和 DHCPv4 的钩子
+# （/etc/udhcpc.user.d/50-mask-upstream-dns）同一个办法（D76）。给首次配置的引导解析退回明文时用（要用户当次同意过），
+# 和按 RFC 7050 查 NAT64 前缀时用。netifd 的 peerdns 关着（netcfg 建 dhcpv6 接口时设），不会拿它做别的；本机的 DNS 照样走隧道。
+#
+# /lib/netifd/dhcpv6.script 在每次事件之后在子 shell 里 source 本文件：$1 是网卡名，$2 是事件，
+# $RDNSS 是 DHCPv6 给的服务器，$RA_DNS 是路由通告给的（空格分隔）
+dir=/var/run/mask/upstream-dns6
+case "$1" in
+""|*[!A-Za-z0-9._-]*) exit 0 ;;
+esac
+case "$2" in
+bound|informed|updated|rebound|ra-updated)
+	umask 077
+	mkdir -p "$dir"
+	: > "$dir/.$1"
+	for s in $RDNSS $RA_DNS; do
+		# 只记全局的 IPv6 地址（十六进制和冒号），链路本地的不要（要带网卡才能用），去掉重复的
+		case "$s" in
+		*[!0-9A-Fa-f:]*|[Ff][Ee][89AaBb]?:*) ;;
+		*:*) grep -qxF "$s" "$dir/.$1" || echo "$s" >> "$dir/.$1" ;;
+		esac
+	done
+	mv "$dir/.$1" "$dir/$1"
+	;;
+started|stopped|unbound)
+	rm -f "$dir/$1"
+	;;
+esac

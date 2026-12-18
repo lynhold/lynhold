@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>向导 2 · 配置加密方式</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.scr{width:390px;background:#F1F4F6;color:#111B23;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.5;display:flex;flex-direction:column}
+.top{padding:24px 20px 8px;display:flex;flex-direction:column;gap:12px}
+.prog{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.prog span{height:4px;border-radius:2px;background:#D6DDE3}
+.prog span.on{background:#0B776E}
+.stp{font-size:13px;color:#55636E}
+.ttl{font-size:24px;font-weight:650;margin:0}
+.main{padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px;flex:1}
+.mut{color:#55636E}
+.sm{font-size:13px}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.opt{display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 12px;align-items:start;padding:16px;border:1px solid #D6DDE3;border-radius:14px;background:#FFFFFF;cursor:pointer}
+.opt.on{border-color:#0B776E;box-shadow:0 0 0 3px #DDEFEC}
+.opt input{width:20px;height:20px;margin:3px 0 0;accent-color:#0B776E}
+.opt .h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;font-size:17px}
+.opt .d{grid-column:2;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.opt ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
+.chip{display:inline-flex;align-items:center;font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid #9FCFC8;color:#0B6A62;background:#EAF5F3;font-weight:500}
+.pro{color:#0B5E57}
+.con{color:#7A2417}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid #C9D2D9;background:#FFFFFF;color:#111B23;font:inherit;font-size:16px;font-weight:500;text-decoration:none;cursor:pointer}
+.btn.pri{background:#0B776E;border-color:#0B776E;color:#FFFFFF;font-weight:600}
+.btn:focus-visible{outline:2px solid #0B776E;outline-offset:2px}
+.bar{background:#FFFFFF;border-top:1px solid #D6DDE3;padding:12px 16px 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+</style>
+</helmet>
+<div class="scr" style="min-height: 1000px">
+<header class="top">
+<a href="System.dc.html" style="color:#0B6A62;text-decoration:none;font-size:15px;min-height:44px;display:inline-flex;align-items:center">‹ 系统</a>
+<h1 class="ttl">断电后怎么解锁</h1>
+</header>
+<main class="main">
+
+<p class="mut" style="margin:0 4px">节点、密码、订阅都加密后存在设备里。这里选断电重启后怎么解开；改动时会换一把新的密钥重新加密。</p>
+
+<fieldset>
+<legend class="sm mut" style="margin:0 4px 0">解锁方式</legend>
+<label class="opt on">
+<input type="radio" name="enc" checked>
+<span class="h">自动解锁 <span class="chip">默认</span></span>
+<span class="d">
+<span>密钥存在这台设备的安全芯片里，开机自动解锁。</span>
+<ul>
+<li class="pro">断电重启后自动恢复上网，不用任何人操作</li>
+<li class="pro">单独拆走存储，读不出配置</li>
+<li class="con">整台设备被拿走时，配置能被读出</li>
+</ul>
+</span>
+</label>
+<label class="opt">
+<input type="radio" name="enc">
+<span class="h">每次输密码解锁</span>
+<span class="d">
+<span>断电重启后，要输入管理员密码才能联网。</span>
+<ul>
+<li class="pro">整台设备被拿走，也读不出配置</li>
+<li class="con">每次断电后都要有人来输密码，输之前全家都上不了网</li>
+<li class="con">路由器每次开机在上游网络里显示为一台新设备</li>
+</ul>
+</span>
+</label>
+</fieldset>
+
+</main>
+<div class="bar">
+<a class="btn" href="System.dc.html">取消</a>
+<a class="btn pri" href="System.dc.html">保存</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

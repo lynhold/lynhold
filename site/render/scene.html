@@ -1,0 +1,139 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<style>html,body{margin:0;background:transparent}</style></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const q = new URLSearchParams(location.search);
+const V = {
+  graphite: { body: 0x3a3b40, metal: 0.7, rough: 0.34, ant: 0x26272a, accent: null, rim: 0xffffff, rimI: 1.6, key: 3.0, env: 1.0, shadow: 0.5, exp: 1.0 },
+  'graphite-orange': { body: 0x37383c, metal: 0.7, rough: 0.36, ant: 0x232426, accent: 0xff4d00, rim: 0xffe6da, rimI: 1.4, key: 2.8, env: 0.95, shadow: 0.55, exp: 1.0 },
+  'black-green': { body: 0x1d1e21, metal: 0.7, rough: 0.38, ant: 0x161719, accent: 0x00e599, rim: 0x00e599, rimI: 3.2, key: 1.8, env: 0.6, shadow: 0.7, exp: 1.0 },
+  silver: { body: 0xc7c9cd, metal: 1.0, rough: 0.34, ant: 0x2a2b2e, accent: null, rim: 0xffffff, rimI: 1.0, key: 2.6, env: 1.0, shadow: 0.28, exp: 1.0 },
+  white: { body: 0xefeeea, metal: 0.0, rough: 0.5, ant: 0xe9e8e4, accent: null, rim: 0xffffff, rimI: 0.8, key: 2.4, env: 0.9, shadow: 0.22, exp: 1.0, clear: 0.35 },
+};
+const v = V[q.get('v') || 'graphite'];
+const W = +(q.get('w') || 2400), H = +(q.get('h') || 1600);
+const az = +(q.get('az') || 34), el = +(q.get('el') || 22), dist = +(q.get('d') || 800), fov = +(q.get('fov') || 22);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = v.exp;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = v.env;
+
+// 尺寸（毫米）
+const BW = 190, BD = 130, BH = 36, PL = 5, TOP = PL + BH;
+const bodyMat = new THREE.MeshPhysicalMaterial({ color: v.body, metalness: v.metal, roughness: v.rough, clearcoat: v.clear || 0, clearcoatRoughness: 0.4 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, metalness: 0.2, roughness: 0.8 });
+const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0.0, roughness: 0.08, clearcoat: 1 });
+const antMat = new THREE.MeshStandardMaterial({ color: v.ant, metalness: 0.0, roughness: 0.62 });
+const accMat = v.accent ? new THREE.MeshStandardMaterial({ color: v.accent, metalness: 0.3, roughness: 0.45, emissive: v.accent, emissiveIntensity: 0.15 }) : antMat;
+
+function add(geo, mat, x, y, z, cast = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m;
+}
+// 底座（内缩，营造悬浮感）与主体
+add(new RoundedBoxGeometry(BW - 14, PL + 2, BD - 14, 4, 2.5), darkMat, 0, (PL + 2) / 2, 0);
+add(new RoundedBoxGeometry(BW, BH, BD, 8, 7), bodyMat, 0, PL + BH / 2, 0);
+// 一道细分模线：沿外轮廓的圆角矩形细环
+function rr(w, d, r) { const sh = new THREE.Shape(); const x = -w / 2, y = -d / 2;
+  sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + d - r);
+  sh.quadraticCurveTo(x + w, y + d, x + w - r, y + d); sh.lineTo(x + r, y + d); sh.quadraticCurveTo(x, y + d, x, y + d - r);
+  sh.lineTo(x, y + r); sh.quadraticCurveTo(x, y, x + r, y); return sh; }
+const outer = rr(BW + 0.24, BD + 0.24, 7.1); outer.holes.push(rr(BW - 1.2, BD - 1.2, 6.4));
+const lightish = new THREE.Color(v.body).getHSL({}).l > 0.5;
+const seam = new THREE.Mesh(new THREE.ExtrudeGeometry(outer, { depth: 0.9, bevelEnabled: false, curveSegments: 12 }),
+  new THREE.MeshStandardMaterial({ color: lightish ? 0x8e8f94 : 0x070708, metalness: 0.2, roughness: 0.7 }));
+seam.rotation.x = -Math.PI / 2; seam.position.y = PL + 12; scene.add(seam);
+// 顶面：后部散热鳍片，前部留一条平面带放标识
+const finZ0 = -BD / 2 + 14, finZ1 = BD / 2 - 46, finLen = finZ1 - finZ0;
+const finGeo = new RoundedBoxGeometry(2.4, 3.2, finLen, 2, 0.9);
+const nF = 31, span = BW - 32;
+for (let i = 0; i < nF; i++) add(finGeo, bodyMat, -span / 2 + (span * i) / (nF - 1), TOP + 1.0, (finZ0 + finZ1) / 2);
+// 标识：前部平面带上的浅刻字
+const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
+const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 256);
+g.fillStyle = '#fff'; g.font = '700 170px Arial, Helvetica, sans-serif'; g.textBaseline = 'middle'; g.fillText('Lynhold', 20, 132);
+const tex = new THREE.CanvasTexture(c);
+const lightBody = new THREE.Color(v.body).getHSL({}).l > 0.5;
+const logoMat = new THREE.MeshStandardMaterial({ color: lightBody ? 0x6b6c70 : 0x9a9ba0, metalness: 0.2, roughness: 0.55, transparent: true, alphaMap: tex, opacity: 0.8, depthWrite: false });
+const logo = add(new THREE.PlaneGeometry(52, 13), logoMat, -BW / 2 + 16 + 22, TOP + 0.06, BD / 2 - 22, false);
+logo.rotation.x = -Math.PI / 2;
+// 正面：一条细长的烟色玻璃窗
+// 正面右侧的青色指示灯条（只在 led=1 时加，E 首屏的动态图用）
+const LED = { x0: BW / 2 - 64, x1: BW / 2 - 20, y: PL + 22 };
+if (q.get('led')) add(new RoundedBoxGeometry(LED.x1 - LED.x0, 2.2, 1.2, 2, 0.5), new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 2.2, roughness: 0.4 }), (LED.x0 + LED.x1) / 2, LED.y, BD / 2 + 0.1, false);
+// 背面两根天线：转轴 + 杆
+const ants = [];
+for (const sx of [-1, 1]) {
+  const x = sx * (BW / 2 - 20), z = -BD / 2 - 5;
+  const hinge = add(new THREE.CylinderGeometry(5.5, 5.5, 18, 32), antMat, x, PL + BH * 0.72, z);
+  hinge.rotation.z = Math.PI / 2;
+  const grp = new THREE.Group(); grp.position.set(x, PL + BH * 0.72, z);
+  grp.rotation.x = -0.36; scene.add(grp);
+  const ring = new THREE.Mesh(new RoundedBoxGeometry(17, 4, 6, 2, 1.2), accMat); ring.position.y = 8; ring.castShadow = true; grp.add(ring);
+  const rod = new THREE.Mesh(new RoundedBoxGeometry(16, 108, 5.5, 4, 2.6), antMat); rod.position.y = 10 + 54; rod.castShadow = true; grp.add(rod);
+  ants.push(grp);
+}
+// 地面：只接影子；再加一块接触阴影
+const ground = new THREE.Mesh(new THREE.CircleGeometry(720, 96), new THREE.ShadowMaterial({ opacity: v.shadow }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const cs = document.createElement('canvas'); cs.width = cs.height = 256;
+const cg = cs.getContext('2d'); const grd = cg.createRadialGradient(128, 128, 20, 128, 128, 128);
+cg.fillStyle = '#000'; cg.fillRect(0, 0, 256, 256); grd.addColorStop(0, '#fff'); grd.addColorStop(0.45, '#bbb'); grd.addColorStop(1, '#000'); cg.fillStyle = grd; cg.fillRect(0, 0, 256, 256);
+const blob = new THREE.Mesh(new THREE.PlaneGeometry(BW * 1.5, BD * 1.7), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, alphaMap: new THREE.CanvasTexture(cs), opacity: v.shadow * 0.9, depthWrite: false }));
+blob.rotation.x = -Math.PI / 2; blob.position.y = 0.05; scene.add(blob);
+
+// 灯光：左前上方的主光（柔和阴影）、右后方的轮廓光、一点补光
+const key = new THREE.DirectionalLight(0xffffff, v.key);
+key.position.set(-220, 760, 260); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 22; key.shadow.blurSamples = 32; key.shadow.bias = -0.0004;
+Object.assign(key.shadow.camera, { left: -800, right: 800, top: 800, bottom: -800, near: 10, far: 2400 });
+scene.add(key);
+const rim = new THREE.DirectionalLight(v.rim, v.rimI); rim.position.set(380, 110, -420); scene.add(rim);
+const rim2 = new THREE.DirectionalLight(v.rim, v.rimI * 0.6); rim2.position.set(-420, 90, -380); scene.add(rim2);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.25));
+
+const cam = new THREE.PerspectiveCamera(fov, W / H, 10, 5000);
+const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
+const target = new THREE.Vector3(0, +(q.get('ty') || 58), 0);
+cam.position.set(target.x + dist * Math.cos(e) * Math.sin(a), target.y + dist * Math.sin(e), target.z + dist * Math.cos(e) * Math.cos(a));
+cam.lookAt(target);
+// 镜头平移（不改透视）：cx 是产品中心在画面里的横向位置（0–1），默认居中
+if (q.get('cx')) { const cx = +q.get('cx'); const F = 2 * Math.max(cx, 1 - cx) * W; cam.aspect = F / H; cam.setViewOffset(F, H, F / 2 - cx * W, 0, W, H); cam.updateProjectionMatrix(); }
+renderer.render(scene, cam);
+
+function proj(x, y, z) { const p = new THREE.Vector3(x, y, z).project(cam); return [+((p.x + 1) / 2).toFixed(4), +((1 - p.y) / 2).toFixed(4)]; }
+const tip = new THREE.Vector3(0, 10 + 108, 0); ants[1].localToWorld(tip);
+window.__anchors = {
+  fins: proj(span / 4, TOP + 2.6, (finZ0 + finZ1) / 2),
+  logo: proj(-BW / 2 + 38, TOP, BD / 2 - 22),
+  frontWindow: proj(0, PL + BH * 0.55, BD / 2),
+  antennaTip: proj(tip.x, tip.y, tip.z),
+  antennaMid: (() => { const m = new THREE.Vector3(0, 64, 0); ants[1].localToWorld(m); return proj(m.x, m.y, m.z); })(),
+  rearEdge: proj(-BW / 4, PL + BH * 0.5, -BD / 2),
+  sideFace: proj(BW / 2, PL + BH * 0.5, 0),
+  frontLeftBottom: proj(-BW / 2, 0, BD / 2), frontRightBottom: proj(BW / 2, 0, BD / 2),
+  backRightBottom: proj(BW / 2, 0, -BD / 2), topFrontLeft: proj(-BW / 2, TOP, BD / 2),
+  bodyL: proj(-BW / 2, PL + BH / 2, 0), bodyC: proj(0, PL + BH / 2, 0), bodyR: proj(BW / 2, PL + BH / 2, 0),
+  ledL: proj(LED.x0, LED.y, BD / 2), ledR: proj(LED.x1, LED.y, BD / 2),
+};
+window.__png = renderer.domElement.toDataURL('image/png');
+window.__done = true;
+</script>
+</body></html>
