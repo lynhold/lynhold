@@ -104,6 +104,14 @@ build() {
   printf '%s\n' '# CONFIG_ALL is not set' '# CONFIG_ALL_KMODS is not set' '# CONFIG_ALL_NONSHARED is not set' \
     $(for k in $KMODS; do echo "CONFIG_PACKAGE_kmod-$k=m"; done) $(for p in $PKGS; do echo "CONFIG_PACKAGE_$p=m"; done) > .config
   make defconfig > /dev/null
+  # 先单独下载源码。SDK 从 git 克隆打源码包时先用 tar 解开 git archive 的输出（664），普通用户（CI、OpenWrt 的构建机）
+  # 按 umask 解成 644，root 会保留 664，打出来的包和 PKG_MIRROR_HASH 就对不上。从 GitHub 取归档的那条路本来就用
+  # --no-same-permissions；这里让克隆的那条路也这样（SDK 的顶层 make 不传环境里的 TAR_OPTIONS，只能换 TAR）
+  local x
+  for x in $KMODS $PKGS; do
+    make "package/$x/download" TAR="tar --no-same-permissions" BUILD_LOG=1 > "$sdk/build-$x-download.log" 2>&1 \
+      || { show_failure "$sdk" "$x-download"; exit 1; }
+  done
   for k in $KMODS; do
     grep -qx "CONFIG_PACKAGE_kmod-$k=m" .config || { log "配置里没有 kmod-$k"; exit 1; }
     log "编译 kmod-$k（OpenWrt SDK $VER，内核 $KVER）"

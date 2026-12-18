@@ -14,6 +14,7 @@ on:
       - "sim/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/firmware.yml"
   pull_request:
     paths:
@@ -25,6 +26,7 @@ on:
       - "sim/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/firmware.yml"
   workflow_dispatch:
 

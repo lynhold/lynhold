@@ -19,7 +19,7 @@ PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git
 # 标签 v3.1.20261113-02
 PKG_SOURCE_VERSION:=63ed35de3d3f135b17e8eae0b84949e7700303be
-PKG_MIRROR_HASH:=34fa8a1d39750de7d4d5ab6efa3e878abbd9c31c78ed45eb092d7ae176c5c02e
+PKG_MIRROR_HASH:=2bdc20dc17837e9961558b9c2189c6abefdefc82fe3410151572efb96b7f1558
 
 include $(INCLUDE_DIR)/package.mk
 

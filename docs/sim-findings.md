@@ -2443,8 +2443,8 @@ D118 的 15 项和 L4 都做完以后，按同一份代码重跑整套：检查�
 
 CI 在这以前停了一段时间。公开仓库的第一个提交触发了三个任务，都失败了：
 
-- 模拟环境（`sim.yml`）：CI 用运行机自带的 Rust（比 1.97.0 新），`fetch_update` 在那个版本里标为过时，`cargo clippy -- -D warnings` 编不过。开发机正好是 1.97.0，没有发现。修正：加 `rust-toolchain.toml`，本地、CI、固件构建都用 1.97.0（`firmware/build.sh` 的 `RUST_VERSION`、`BUILDING.md` 本来就是这个版本）。
-- 固件（`firmware.yml` 的两个任务）：编 kmod-amneziawg 时运行机的磁盘只剩 99 MB，编译失败。这个内核模块是 L8（2026-12-16）加的，那时 CI 停着。修正：两个任务开头删掉运行机上用不到的预装软件（.NET、Android SDK、GHC、Swift、Boost、PowerShell、CodeQL、Docker 镜像）。
+- 模拟环境（`sim.yml`）：CI 用运行机自带的 Rust（比 1.97.0 新），`fetch_update` 在那个版本里标为过时，`cargo clippy -- -D warnings` 编不过。开发机正好是 1.97.0，没有发现。修正：加 `rust-toolchain.toml`，本地、CI、固件构建都用 1.97.0（`firmware/build.sh` 的 `RUST_VERSION`、`BUILDING.md` 本来就是这个版本）。两个工作流的触发路径也加上 `rust-toolchain.toml`：只改 Rust 的版本也会跑 CI。
+- 固件（`firmware.yml` 的两个任务）：编 kmod-amneziawg 失败。这个内核模块是 L8（2026-12-16）加的，那时 CI 停着。第一次以为是磁盘（日志里有"Free space left: 99 MB"），两个任务开头删掉运行机上用不到的预装软件（.NET、Android SDK、GHC、Swift、Boost、PowerShell、CodeQL、Docker 镜像），空出 118 GB 以后照样失败。`firmware/build-kmods.sh` 改成失败时打印 OpenWrt 的分步日志（`BUILD_LOG=1`）以后才看清：源码包的哈希对不上。SDK 把上游的提交打成源码包时，先用 tar 解开 `git archive` 的输出再重新打包；`git archive` 里的文件是 664，root 解开时 tar 保留 664，普通用户按 umask 得到 644。两个软件包配方里的 `PKG_MIRROR_HASH` 是在开发机上用 root 打的包算的，CI 和 OpenWrt 的构建机都不用 root，打出来的包不一样。修正：`PKG_MIRROR_HASH` 改成普通用户打出来的那个（CI 上从 GitHub 取那个提交的归档、按 SDK 的办法打出来的也是这个）；`build-kmods.sh` 先单独下载源码，下载时 tar 加 `--no-same-permissions`（SDK 从 GitHub 取归档的那条路本来就这样解），root 和普通用户打出来的包一样。SDK 的顶层 make 不传环境里的 `TAR_OPTIONS`，所以换的是 make 的 `TAR`。删预装软件的步骤留着：这两个任务要出镜像、编内核，本来就要很多磁盘。
 - 时限：整套模拟测试在开发机上要 1 小时 20 多分钟，CI 的时限原来是 60 分钟；虚拟机那个任务要出三个镜像、跑整套虚拟机测试，原来是 90 分钟。改成 180、300 分钟，WiFi 的任务 150 分钟。
 
 ## 已验证的设计点

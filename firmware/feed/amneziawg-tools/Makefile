@@ -14,7 +14,7 @@ PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/amnezia-vpn/amneziawg-tools.git
 # 标签 v3.1.20260812
 PKG_SOURCE_VERSION:=ee0f0a9aa34ff0a0da4b3433b9512781cfe02843
-PKG_MIRROR_HASH:=7ecfb61cfb9a18034c59bd5382497513bf6ace3bc63451d4fea064c0e62f608f
+PKG_MIRROR_HASH:=0c27841a3b4860c7fd085cd627c5b0f9c25653afdaef1e73fd3e350fb3445dab
 
 include $(INCLUDE_DIR)/package.mk
 
