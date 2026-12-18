@@ -42,8 +42,9 @@ concurrency:
 jobs:
   vm:
     runs-on: ubuntu-24.04
-    # 固件升级的测试（D96）多出一次出镜像和一次真的 sysupgrade、重启
-    timeout-minutes: 90
+    # 固件升级的测试（D96）多出一次出镜像和一次真的 sysupgrade、重启；三个镜像加上整套虚拟机测试要好几个小时，
+    # GitHub 的托管运行机一个任务最长 6 小时
+    timeout-minutes: 300
     env:
       OWRT: /home/runner/owrt
       # 虚拟机测试的镜像带测试用的发布公钥（引擎、固件升级的测试，firmware/qemu/tests/test_vm_upgrade.py、
@@ -51,6 +52,16 @@ jobs:
       TEST_RELEASE_KEY: "1"
     steps:
       - uses: actions/checkout@v4
+
+      # 运行机的根分区剩得不多：出镜像、编内核模块（OpenWrt SDK）、Go 和 Rust 的编译缓存放不下（2026-12-18 的
+      # 第一次运行在编 kmod-amneziawg 时只剩 99 MB）。删掉用不到的预装软件；Playwright 用的 Chrome 留着
+      - name: 腾出磁盘空间
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /usr/local/share/boost /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          df -h /
 
       - name: 系统软件包
         run: |
@@ -260,7 +271,7 @@ jobs:
   # 任务存下的，不重复保存。
   wifi:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       OWRT: /home/runner/owrt
       WIFI_TEST: "1"
@@ -269,6 +280,16 @@ jobs:
       SETUP_WIFI_PASSWORD: setup-test-pw
     steps:
       - uses: actions/checkout@v4
+
+      # 运行机的根分区剩得不多：出镜像、编内核模块（OpenWrt SDK）、Go 和 Rust 的编译缓存放不下（2026-12-18 的
+      # 第一次运行在编 kmod-amneziawg 时只剩 99 MB）。删掉用不到的预装软件；Playwright 用的 Chrome 留着
+      - name: 腾出磁盘空间
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /usr/local/share/boost /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          df -h /
 
       - name: 系统软件包
         run: |

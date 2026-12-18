@@ -23,7 +23,7 @@ This page explains how to build the Lynhold firmware image from source and how t
 - Linux on x86-64. The builds are tested on Ubuntu 24.04. GRUB comes from Ubuntu 24.04 and its `grub-mkimage` needs glibc 2.39 or later.
 - About 10 GB of free disk space: OpenWrt Image Builder, SDK and toolchain (about 5 GB in `$OWRT`, default `/root/owrt`), the Go module and build caches, and the Rust build directory.
 - Packages: `git curl zstd gawk file rsync unzip python3 dpkg`, and the build dependencies of the OpenWrt SDK (`build-essential` and the packages listed on the OpenWrt page "Build system setup").
-- Rust 1.97.0 with the `x86_64-unknown-linux-musl` target:
+- Rust 1.97.0 with the `x86_64-unknown-linux-musl` target. `rust-toolchain.toml` selects this version, and rustup installs it on first use. To install it in advance:
 
   ```bash
   rustup toolchain install 1.97.0 --target x86_64-unknown-linux-musl

@@ -132,7 +132,7 @@ VLESS（REALITY、TLS、VLESS 加密或无安全层）、Trojan、VMess（AEAD�
 cd web && npm ci && npm run build && npm run check && npm test
 ```
 
-Rust（stable 工具链）：
+Rust（版本见 `rust-toolchain.toml`，rustup 第一次用到时自己安装）：
 
 ```bash
 cargo build --workspace

@@ -132,7 +132,7 @@ Admin page (Node.js 22). Build it first, so that `privweb` embeds it:
 cd web && npm ci && npm run build && npm run check && npm test
 ```
 
-Rust (stable toolchain):
+Rust (the version in `rust-toolchain.toml`; rustup installs it on first use):
 
 ```bash
 cargo build --workspace

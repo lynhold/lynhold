@@ -43,7 +43,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # 整套在开发机上要 1 小时 20 多分钟（2026-12-16）；GitHub 的托管运行机一个任务最长 6 小时
+    timeout-minutes: 180
     env:
       # OpenWrt 的工具链（静态链接的 privparse 用，见下面）放在这里，和固件的任务一样
       OWRT: /home/runner/owrt

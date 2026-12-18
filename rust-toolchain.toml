@@ -1,0 +1,7 @@
+# Rust 的版本固定在这里：本地、CI、固件构建都用它（firmware/build.sh 的 RUST_VERSION、BUILDING.md 和它一致）。
+# rustup 第一次用到时自己下载
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-unknown-linux-musl"]
+profile = "minimal"
