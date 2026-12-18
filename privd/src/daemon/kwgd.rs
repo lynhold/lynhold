@@ -133,7 +133,7 @@ fn present_tables(ipv6: bool) -> Vec<(bool, u32)> {
             continue;
         }
         let args: &[&str] =
-            if v6 { &["-6", "route", "show", "table", "all"] } else { &["route", "show", "table", "all"] };
+            if v6 { &["-6", "route", "show", "table", "all"] } else { &["-4", "route", "show", "table", "all"] };
         if let Ok(all) = sys::run("ip", args) {
             out.extend(tables_in_use(&all).into_iter().map(|t| (v6, t)));
         }

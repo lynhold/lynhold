@@ -1016,8 +1016,9 @@ def collect_and_generate(a: argparse.Namespace) -> tuple[str, str]:
     }
     metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET,
                               cwd=repo))
-    sysroot = Path(run("rustc", "--print", "sysroot").strip())
-    vv = run("rustc", "-vV")
+    # 在仓库里运行：rust-toolchain.toml 定的版本（在别的目录里 rustup 用默认的工具链）
+    sysroot = Path(run("rustc", "--print", "sysroot", cwd=repo).strip())
+    vv = run("rustc", "-vV", cwd=repo)
     rustc = re.search(r"^release: (\S+)", vv, re.MULTILINE).group(1)
     llvm = re.search(r"^LLVM version: (\S+)", vv, re.MULTILINE).group(1)
     revision = a.revision or run("git", "-C", str(repo), "rev-parse", "HEAD").strip()

@@ -20,9 +20,10 @@ log() { printf '[build-privparse] %s\n' "$*" >&2; }
 tc=$(ls -d "$OWRT"/openwrt-toolchain-"$VER"-x86-64_gcc-*_musl.Linux-x86_64/toolchain-x86_64_gcc-*_musl 2>/dev/null | head -1 || true)
 [[ -n $tc && -x $tc/bin/x86_64-openwrt-linux-musl-gcc ]] || {
   log "找不到 OpenWrt $VER 的工具链（$OWRT）：先运行 firmware/build.sh fetch-toolchain"; exit 1; }
+# 在仓库里查：rust-toolchain.toml 定的那个工具链
+cd "$REPO"
 grep -qx x86_64-unknown-linux-musl <<<"$(rustup target list --installed 2>/dev/null || true)" || {
   log "没有 Rust 的 x86_64-unknown-linux-musl 目标：先运行 rustup target add x86_64-unknown-linux-musl"; exit 1; }
-cd "$REPO"
 log "musl 静态链接（OpenWrt 工具链 $tc）"
 STAGING_DIR="$tc/.." CC_x86_64_unknown_linux_musl="$tc/bin/x86_64-openwrt-linux-musl-gcc" \
   AR_x86_64_unknown_linux_musl="$tc/bin/x86_64-openwrt-linux-musl-ar" \

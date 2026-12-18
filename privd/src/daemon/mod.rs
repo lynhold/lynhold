@@ -3289,8 +3289,9 @@ impl Daemon {
                 Some((a.parse().ok()?, l.parse().ok()?))
             })
         };
+        // 两族都写明：不写族时 `ip route show table all` 两族的路由都列出来（IPv6 的路由会按 IPv4 的报出来）
         let show = |v6: bool, what: &[&str]| {
-            let mut args = if v6 { vec!["-6"] } else { vec![] };
+            let mut args = if v6 { vec!["-6"] } else { vec!["-4"] };
             args.extend_from_slice(what);
             sys::run("ip", &args)
         };

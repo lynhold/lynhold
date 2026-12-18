@@ -2447,6 +2447,14 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 - 固件（`firmware.yml` 的两个任务）：编 kmod-amneziawg 失败。这个内核模块是 L8（2026-12-16）加的，那时 CI 停着。第一次以为是磁盘（日志里有"Free space left: 99 MB"），两个任务开头删掉运行机上用不到的预装软件（.NET、Android SDK、GHC、Swift、Boost、PowerShell、CodeQL、Docker 镜像），空出 118 GB 以后照样失败。`firmware/build-kmods.sh` 改成失败时打印 OpenWrt 的分步日志（`BUILD_LOG=1`）以后才看清：源码包的哈希对不上。SDK 把上游的提交打成源码包时，先用 tar 解开 `git archive` 的输出再重新打包；`git archive` 里的文件是 664，root 解开时 tar 保留 664，普通用户按 umask 得到 644。两个软件包配方里的 `PKG_MIRROR_HASH` 是在开发机上用 root 打的包算的，CI 和 OpenWrt 的构建机都不用 root，打出来的包不一样。修正：`PKG_MIRROR_HASH` 改成普通用户打出来的那个（CI 上从 GitHub 取那个提交的归档、按 SDK 的办法打出来的也是这个）；`build-kmods.sh` 先单独下载源码，下载时 tar 加 `--no-same-permissions`（SDK 从 GitHub 取归档的那条路本来就这样解），root 和普通用户打出来的包一样。SDK 的顶层 make 不传环境里的 `TAR_OPTIONS`，所以换的是 make 的 `TAR`。删预装软件的步骤留着：这两个任务要出镜像、编内核，本来就要很多磁盘。
 - 时限：整套模拟测试在开发机上要 1 小时 20 多分钟，CI 的时限原来是 60 分钟；虚拟机那个任务要出三个镜像、跑整套虚拟机测试，原来是 90 分钟。改成 180、300 分钟，WiFi 的任务 150 分钟。
 
+
+修好上面三处以后的第二轮：
+
+- 固件：三个软件包都编出来了（`amneziawg-tools` 的哈希也对）。下一步生成许可声明时失败：`firmware/licenses/generate.py` 在仓库外面运行 `rustc --print sysroot`，rustup 不看 `rust-toolchain.toml`，用了运行机默认的 stable，那里没有 musl 目标。修正：这两次 `rustc` 在仓库里运行（`firmware/build.sh` 本来就这样）；`sim/build-privparse.sh` 也改成进了仓库再查 musl 目标。
+- 模拟环境：564 个通过，40 个失败。开发机的内核关着 IPv6，IPv6 的测试在开发机上跳过，CI 上才真正跑：
+  - privd 读 IPv4 的路由时 `ip route show table all` 没写族，这个命令不写族时两族的路由都列出来，表 140–147 里 IPv6 的路由按 IPv4 报了出来（`test_routing_reread.py` 的 v6-fast-table）。结果一样是不通过，只是族写错了；`kwgd` 清这几张表时也一样。修正：IPv4 写明 `-4`。
+  - 30 个是 Xray 的配置检查不通过（`xray_check_failed`），原因只在 privd 的 `xray.log` 里，CI 的日志里看不到，上传的日志包从这里取不下来。现在 `sim/tests/conftest.py` 遇到这个错误时打印 `xray.log` 的最后 40 行，下一轮看原因。
+  - 另外 9 个（门户登录、OpenConnect 的向导、只发路由通告的网线口、Hysteria2 的 Clash 导入、线路检查的退避、引擎重启后的 WireGuard 新连接）在开发机上都通过，要等下一轮的结果再查，有的和 IPv6 有关。
 ## 已验证的设计点
 
 | 设计 | 结果 |

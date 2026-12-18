@@ -158,6 +158,11 @@ def ctl(*args: str, check: bool = True, input: str | None = None) -> dict:
         out = json.loads(r.stdout) if r.stdout.strip() else {}
     except json.JSONDecodeError:
         out = {"raw": r.stdout}
+    if out.get("error") == "xray_check_failed":
+        # Xray 说的原因只在 privd 的 xray.log 里：打印出来，测试失败时 pytest 把它和失败的信息放在一起（CI 的日志里能看到）
+        log = RUN_DIR / "privd" / "xray.log"
+        print(f"{log}（最后 40 行）：")
+        print("\n".join(log.read_text(errors="replace").splitlines()[-40:]) if log.exists() else "（没有这个文件）")
     if check:
         assert r.returncode == 0, f"privd ctl {' '.join(args)} 失败：{r.stdout}{r.stderr}"
     return out
