@@ -247,6 +247,44 @@ fn write_rtc(dev: &str, secs: i64) -> Result<bool, String> {
 }
 
 /// 读保存的时间（格式见 crate::time::Saved）；没有文件就是空的
+/// 一次最多看这么多个目录项（/etc 平时几百个）
+const MTIME_MAX_ENTRIES: usize = 20_000;
+/// 修改时间晚于现在这么多才改（刚写的文件、两次读时钟之间的误差不算）
+const MTIME_SLACK_S: i64 = 60;
+
+/// 把 `dir` 下（不跟符号链接）修改时间晚于 `now_s` 一分钟以上的普通文件的修改时间改成 `now_s`，返回改了几个。
+/// OpenWrt 开机早期的 sysfixtime 把时钟调到 RTC 和 /etc 里最新文件的修改时间里大的那个（DESIGN.md §6.6）：时钟错到
+/// 未来时写下的文件（例如出口实测的记录）会让以后每次开机都回到那个错的时间，在那个时间上又重写一遍，一直循环；
+/// 对时间敏感的第一跳每次重启都连不上（发现 80）。只看普通文件：sysfixtime 只看它们（`find /etc -type f`）
+pub(crate) fn pull_back_mtimes(dir: &Path, now_s: i64) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    let Some(to) = u64::try_from(now_s).ok().map(|s| std::time::UNIX_EPOCH + Duration::from_secs(s)) else {
+        return 0;
+    };
+    let (mut fixed, mut seen) = (0, 0);
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&d) else { continue };
+        for e in entries.flatten() {
+            seen += 1;
+            if seen > MTIME_MAX_ENTRIES {
+                return fixed;
+            }
+            // DirEntry 的 file_type、metadata 都不跟符号链接
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                dirs.push(e.path());
+            } else if ft.is_file()
+                && e.metadata().is_ok_and(|m| m.mtime() > now_s + MTIME_SLACK_S)
+                && fs::File::open(e.path()).and_then(|f| f.set_modified(to)).is_ok()
+            {
+                fixed += 1;
+            }
+        }
+    }
+    fixed
+}
+
 fn read_saved(path: &Path) -> t::Saved {
     fs::read_to_string(path).map(|s| t::Saved::parse(&s)).unwrap_or_default()
 }
@@ -436,6 +474,12 @@ impl Daemon {
         self.clock_persist(&c);
         drop(c);
         self.clock_save(if kind == Kind::Synced { "经隧道对时以后" } else { "按浏览器校准以后" });
+        if let Some(dir) = &self.cfg.mtime_dir {
+            let n = pull_back_mtimes(dir, now.div_euclid(1000));
+            if n > 0 {
+                log(format!("{n} 个文件的修改时间晚于现在（时钟错的时候写的），改成现在：不然开机时时钟又会被调回那个时间"));
+            }
+        }
     }
 
     /// 能不能经隧道对时：解锁了、有系统线路，线路通（`Some(true)`）。开机以来还没经隧道对上时，线路查不通
@@ -734,6 +778,38 @@ mod tests {
             seen.extend(p);
         }
         assert_eq!(seen.len(), 4, "每个主机都会被挑到");
+    }
+
+    #[test]
+    fn future_mtimes_pulled_back() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = std::env::temp_dir().join(format!("privd-mtimes-{}", std::process::id()));
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        let now = 1_800_000_000i64;
+        let set = |p: &Path, s: i64| {
+            fs::File::open(p).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(s as u64)).unwrap()
+        };
+        let mtime = |p: &Path| fs::metadata(p).unwrap().mtime();
+        let (ahead, deep, slack, past) =
+            (dir.join("ahead"), dir.join("sub/deep"), dir.join("slack"), dir.join("past"));
+        for (p, t) in [(&ahead, now + 3 * 365 * 86400), (&deep, now + 3600), (&slack, now + 30), (&past, now - 100)] {
+            fs::write(p, "x").unwrap();
+            set(p, t);
+        }
+        // 指向未来文件的符号链接不跟：链接本身不是普通文件，目标在别处时不动它
+        let outside = std::env::temp_dir().join(format!("privd-mtimes-out-{}", std::process::id()));
+        fs::write(&outside, "x").unwrap();
+        set(&outside, now + 3 * 365 * 86400);
+        std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+        assert_eq!(pull_back_mtimes(&dir, now), 2);
+        assert_eq!(mtime(&ahead), now);
+        assert_eq!(mtime(&deep), now);
+        assert_eq!(mtime(&slack), now + 30, "一分钟以内的不改");
+        assert_eq!(mtime(&past), now - 100);
+        assert_eq!(mtime(&outside), now + 3 * 365 * 86400);
+        assert_eq!(pull_back_mtimes(&dir.join("missing"), now), 0);
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_file(&outside).unwrap();
     }
 
     #[test]

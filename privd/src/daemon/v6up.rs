@@ -114,6 +114,10 @@ pub struct State {
     /// 正在查；查的那一轮的编号（关掉、锁定以后编号变了，晚到的结果不算）
     dns64_busy: bool,
     dns64_gen: u64,
+    /// 该查前缀的时候上游没有给 IPv6 的 DNS 服务器，已经记过日志了（有了服务器以后清掉）
+    dns64_nosrv: bool,
+    /// 用着的前缀没了、却不查的原因，已经记过日志的那一个（[`State::dns64_idle`]）
+    dns64_idle_logged: Option<&'static str>,
 }
 
 /// 配置事务在等上联口拿到默认路由（`Inner::uplink_wait`）。平时事务进行中 IPv6 的开关停着，等事务结束再按那时的
@@ -258,22 +262,56 @@ impl State {
         self.dns64_next = None;
         self.dns64_tries = 0;
         self.dns64_busy = false;
+        self.dns64_nosrv = false;
         self.dns64_gen += 1;
     }
 
     /// 该不该按 RFC 7050 查一次前缀：打开着 IPv6、上联口都没有 IPv4 地址、路由通告里没有 PREF64、没在查、到点了。
     /// 该查时记下正在查，返回这一轮的编号
     pub fn dns64_due(&mut self, seen: &[Seen], now: Instant) -> Option<u64> {
-        if self.on.is_empty()
-            || seen.iter().any(|s| s.has_v4)
-            || self.dns64_busy
-            || !self.dns64_next.is_some_and(|t| now >= t)
-            || self.has_pref64(now)
-        {
+        if !self.dns64_wanted(seen, now) {
             return None;
         }
         self.dns64_busy = true;
         Some(self.dns64_gen)
+    }
+
+    /// [`Self::dns64_due`] 的条件，不记下正在查
+    fn dns64_wanted(&mut self, seen: &[Seen], now: Instant) -> bool {
+        !(self.on.is_empty()
+            || seen.iter().any(|s| s.has_v4)
+            || self.dns64_busy
+            || !self.dns64_next.is_some_and(|t| now >= t)
+            || self.has_pref64(now))
+    }
+
+    /// 用着的前缀没了（[`State::hold`]）、这一轮却不查的原因；每个原因只返回一次（给日志用）
+    fn dns64_idle(&mut self, seen: &[Seen], now: Instant) -> Option<&'static str> {
+        if self.lost.is_none() || self.dns64_busy {
+            self.dns64_idle_logged = None;
+            return None;
+        }
+        let why = if seen.iter().any(|s| s.has_v4) {
+            "上联口有 IPv4 地址"
+        } else if self.has_pref64(now) {
+            "路由通告里还有没过期的 PREF64，只是不是默认路由那台路由器的"
+        } else if self.dns64_next.is_none() {
+            "按 RFC 7050 已经试完了"
+        } else {
+            return None;
+        };
+        (self.dns64_idle_logged != Some(why)).then(|| {
+            self.dns64_idle_logged = Some(why);
+            why
+        })
+    }
+
+    /// 查不到时下一次什么时候查（给日志用）
+    fn dns64_next_text(&self, now: Instant) -> String {
+        match self.dns64_next {
+            Some(t) => format!("{} 秒后再查", t.saturating_duration_since(now).as_secs()),
+            None => "不再查，等 IPv6 重新打开或者用着的前缀没了再查".into(),
+        }
     }
 
     /// 查完了。`found`：查到的前缀，10 分钟后再查；没查到时原来查到的留着，按 [`DNS64_RETRY`] 再试，试完停下
@@ -733,21 +771,47 @@ impl Daemon {
             return;
         }
         let servers = self.upstream_dns6(&on, ula);
-        if servers.is_empty() {
-            return;
-        }
-        let Some(gen) = self.lock().v6.dns64_due(seen, Instant::now()) else { return };
+        let gen = {
+            let mut g = self.lock();
+            if servers.is_empty() {
+                if !g.v6.dns64_nosrv && g.v6.dns64_wanted(seen, Instant::now()) {
+                    g.v6.dns64_nosrv = true;
+                    log("该按 RFC 7050 查 NAT64 前缀了，上游还没有给 IPv6 的 DNS 服务器：有了再查");
+                }
+                return;
+            }
+            g.v6.dns64_nosrv = false;
+            let Some(gen) = g.v6.dns64_due(seen, Instant::now()) else {
+                if let Some(why) = g.v6.dns64_idle(seen, Instant::now()) {
+                    log(format!("用着的 NAT64 前缀没了，这一轮不按 RFC 7050 查：{why}"));
+                }
+                return;
+            };
+            gen
+        };
         let me = self.clone();
         let spawned = std::thread::Builder::new().name("dns64".into()).spawn(move || {
-            let found = me
-                .dns64_query(&servers)
-                .and_then(|a| a.into_iter().filter_map(nat64_from_wka).find(|p| nat64_ok(p, ula)));
+            let n = servers.len();
+            let (found, why) = match me.dns64_query(&servers) {
+                Ok(a) => {
+                    let records = a.len();
+                    match a.into_iter().filter_map(nat64_from_wka).find(|p| nat64_ok(p, ula)) {
+                        Some(p) => (Some(p), None),
+                        None => (None, Some(format!("回答里有 {records} 个 AAAA 记录，没有能用的前缀"))),
+                    }
+                }
+                Err(e) => (None, Some(e)),
+            };
             let mut g = me.lock();
             let before = g.v6.dns64;
-            g.v6.dns64_done(gen, found, Instant::now());
+            let current = gen == g.v6.dns64_gen;
+            let now = Instant::now();
+            g.v6.dns64_done(gen, found, now);
+            // 只记查到了、换了、没查到的原因，不记前缀和服务器的地址
             if g.v6.dns64 != before {
-                // 只记查到了、换了，不记前缀本身
                 log("按 RFC 7050 查到了 NAT64 前缀（DNS64 的查询）");
+            } else if let (Some(why), true) = (why, current) {
+                log(format!("按 RFC 7050 没有查到 NAT64 前缀（问了 {n} 个 DNS 服务器：{why}）；{}", g.v6.dns64_next_text(now)));
             }
         });
         if spawned.is_err() {

@@ -154,6 +154,30 @@ jobs:
           path: sim/bin/headscale
           key: ${{ steps.headscale.outputs.cache-primary-key }}
 
+      # 内核 WireGuard 和 AmneziaWG 的测试（D137，firmware/qemu/tests/test_vm_kwg.py）：VPS-A 上的服务端
+      # amneziawg-go 和配置工具 awg（sim/build-awg.sh，版本固定）
+      - name: 恢复 AmneziaWG 缓存
+        id: awg
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            sim/bin/amneziawg-go
+            sim/bin/awg
+          key: awg-${{ runner.os }}-${{ hashFiles('sim/build-awg.sh') }}
+
+      - name: 编译 AmneziaWG
+        if: steps.awg.outputs.cache-hit != 'true'
+        run: sim/build-awg.sh
+
+      - name: 保存 AmneziaWG 缓存
+        if: steps.awg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            sim/bin/amneziawg-go
+            sim/bin/awg
+          key: ${{ steps.awg.outputs.cache-primary-key }}
+
       # Image Builder、工具链和固件里的静态 mask-tunnel；下载的东西 build.sh 会按官方 sha256sums 校验
       - name: 恢复 OpenWrt 下载缓存
         id: owrt
@@ -205,6 +229,10 @@ jobs:
       # 编译结果、内核模块、隧道程序都沿用上一步的，只重新出镜像
       - name: 出第二个镜像（固件升级的测试）
         run: FIRMWARE_COUNTER=2 OUT_DIR=firmware/out-next firmware/build.sh
+
+      # 新系统起不来、升级中途断电和胁迫密码的测试（§14.5、D135）还要序号再加一的第三个镜像
+      - name: 出第三个镜像（升级回退的测试）
+        run: FIRMWARE_COUNTER=3 OUT_DIR=firmware/out-next2 firmware/build.sh
 
       # 只给 IPv6 的运营商（firmware/qemu/tests/test_vm_ipv6.py，§6.10）：测试用的另一台虚拟机，用同一个 Image Builder
       # 和上一步编出的隧道程序

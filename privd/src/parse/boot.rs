@@ -507,13 +507,26 @@ pub(crate) fn plain_resolve<A: Copy + Into<std::net::IpAddr>>(
     names: &[String],
     aaaa: bool,
 ) -> Result<(String, Vec<Resolved>), String> {
+    plain_resolve_why(servers, names, aaaa).map_err(|_| "dns_unreachable".into())
+}
+
+/// 和 [`plain_resolve`] 一样；都失败时交回最后一个服务器的错误代码（`dns_timeout`、`invalid_hostname`，套接字的错误
+/// 记成 `dns_socket_error`，不带地址），给 NAT64 前缀的查询记日志
+pub(crate) fn plain_resolve_why<A: Copy + Into<std::net::IpAddr>>(
+    servers: &[A],
+    names: &[String],
+    aaaa: bool,
+) -> Result<(String, Vec<Resolved>), String> {
+    let mut last = "dns_unreachable".to_string();
     for s in servers {
         let ip: std::net::IpAddr = (*s).into();
-        if let Ok(r) = plain_one(SocketAddr::from((ip, 53)), names, aaaa) {
-            return Ok((ip.to_string(), r));
+        match plain_one(SocketAddr::from((ip, 53)), names, aaaa) {
+            Ok(r) => return Ok((ip.to_string(), r)),
+            Err(e) if e == "dns_timeout" || e == "invalid_hostname" => last = e,
+            Err(_) => last = "dns_socket_error".into(),
         }
     }
-    Err("dns_unreachable".into())
+    Err(last)
 }
 
 /// 问一个服务器（平时是上游给的 DNS 的 UDP 53；单元测试用本机的假服务器）

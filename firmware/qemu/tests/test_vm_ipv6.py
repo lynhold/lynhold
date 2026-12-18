@@ -63,14 +63,32 @@ def model6() -> dict:
     return m
 
 
+_isp6_con: Console | None = None
+
+
 def isp6(state: str) -> None:
     """换上联的运营商。它是一台纯软件模拟的虚拟机，开机要一两分钟，比 simconf.sim 的超时长"""
+    global _isp6_con
+    if _isp6_con is not None:
+        _isp6_con.s.close()
+        _isp6_con = None
     simconf.sh("bash", simconf.SIM, "isp6", state, timeout=400)
 
 
 def isp6_console() -> Console:
+    """这台运营商的控制台。QEMU 的串口同时只服务一个连接，所以一直用同一个：测试失败时 pytest 留着报错里的局部变量，
+    连接不关，另开的连接收不到任何输出，后面的测试都等不到提示符。虚拟机重新开过、连接断了时重新连"""
+    global _isp6_con
+    if _isp6_con is not None:
+        try:
+            _isp6_con.login(30)
+            return _isp6_con
+        except (OSError, TimeoutError):
+            _isp6_con.s.close()
+            _isp6_con = None
     c = Console(str(RUN_DIR / "isp6.serial"))
     c.login(180)
+    _isp6_con = c
     return c
 
 

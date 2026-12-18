@@ -314,23 +314,23 @@ impl Daemon {
         }
     }
 
-    /// 检测的一步：放行这几项，跑子进程，再清掉
+    /// 检测的一步：放行这几项，跑子进程，再清掉。没有结果时交回原因（给日志用，不含地址）
     fn portal_step(
         &self,
         entries: BTreeSet<Entry>,
         req: &PortalRequest,
         time: Duration,
         why: ProbeFor,
-    ) -> Option<PortalResult> {
+    ) -> Result<PortalResult, &'static str> {
         let deadline = Instant::now() + time;
         if !self.portal_set_probe(Some(Probe { entries, deadline }), why) {
-            return None;
+            return Err("此刻不能放行这次查询");
         }
         let input = serde_json::to_vec(req).unwrap();
         let out = self.run_sandboxed(self.cfg.privportal_uid, &["--portal"], input, deadline, None);
         self.portal_set_probe(None, why);
         match out {
-            Ok(b) => serde_json::from_slice(&b).ok(),
+            Ok(b) => serde_json::from_slice(&b).map_err(|_| "子进程的结果读不出"),
             Err(e) => {
                 let why = match e {
                     super::import::RunError::Timeout => "超时",
@@ -339,26 +339,30 @@ impl Daemon {
                     _ => "出错",
                 };
                 log(format!("网页登录检测：子进程没有结果（{why}）"));
-                None
+                Err("子进程没有结果")
             }
         }
     }
 
     /// 按 RFC 7050 查 NAT64 前缀：经上游 DHCPv6 给的 DNS（最多三个）查 ipv4only.arpa 的 AAAA 记录，交回查到的地址。
-    /// 这几秒 guard 只放行 privportal 连这几个服务器的 UDP 53
-    pub(super) fn dns64_query(&self, servers: &[std::net::Ipv6Addr]) -> Option<Vec<std::net::Ipv6Addr>> {
+    /// 这几秒 guard 只放行 privportal 连这几个服务器的 UDP 53。查不到时交回原因（不含地址）
+    pub(super) fn dns64_query(&self, servers: &[std::net::Ipv6Addr]) -> Result<Vec<std::net::Ipv6Addr>, String> {
         let servers: Vec<std::net::Ipv6Addr> = servers.iter().copied().take(MAX_DNS).collect();
         let entries = servers.iter().map(|&a| Entry { addr: a.into(), l4: L4::Udp, ports: (53, 53) }).collect();
         let req = PortalRequest::Nat64 { servers };
         let r = self.portal_step(entries, &req, RESOLVE_TIME, ProbeFor::Nat64)?;
-        r.error.is_none().then_some(r.addresses6)
+        match r.error {
+            // 子进程只交回固定的代码（dns_unreachable、dns_timeout 这些）
+            Some(e) => Err(e.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(32).collect()),
+            None => Ok(r.addresses6),
+        }
     }
 
     /// 查一个检测地址：解析，再发请求
     fn portal_check(&self, host: Host, dns: &[Ipv4Addr], own: Ipv4Addr, wizard: bool) -> Verdict {
         let entries = dns.iter().map(|&a| Entry { addr: a.into(), l4: L4::Udp, ports: (53, 53) }).collect();
         let req = PortalRequest::Resolve { servers: dns.to_vec(), host };
-        let Some(r) = self.portal_step(entries, &req, RESOLVE_TIME, ProbeFor::Portal { wizard }) else {
+        let Ok(r) = self.portal_step(entries, &req, RESOLVE_TIME, ProbeFor::Portal { wizard }) else {
             return Verdict::NoAnswer;
         };
         let Some(addr) = r.addresses.iter().copied().find(|a| addr_ok(*a, own)) else {
@@ -369,6 +373,7 @@ impl Daemon {
         };
         let entries = BTreeSet::from([Entry { addr: addr.into(), l4: L4::Tcp, ports: (80, 80) }]);
         self.portal_step(entries, &PortalRequest::Probe { addr, host }, PROBE_TIME, ProbeFor::Portal { wizard })
+            .ok()
             .and_then(|r| r.verdict)
             .unwrap_or(Verdict::NoAnswer)
     }

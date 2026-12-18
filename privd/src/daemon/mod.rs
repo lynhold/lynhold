@@ -244,6 +244,9 @@ pub struct Config {
     pub slot_hold: PathBuf,
     /// 保存的时间（clock.rs，D85）：时钟的下限之一。固件里是 /etc/mask/time；不设就不保存
     pub time_file: Option<PathBuf>,
+    /// 时钟对上（经隧道对时、按浏览器校准）以后，这个目录下修改时间晚于现在的文件改成现在（clock.rs 的
+    /// [`clock::pull_back_mtimes`]）。固件里是 /etc：OpenWrt 开机早期的 sysfixtime 按 /etc 里最新的修改时间调时钟；不设就不改
+    pub mtime_dir: Option<PathBuf>,
     /// 出口 IP 所属国家的离线库（D127，crate::ipdb；固件里是 /usr/share/mask/ipcountry.bin）。不设、读不了就不显示国家
     pub ip_country: Option<PathBuf>,
     /// 经隧道对时的间隔（12 小时）、失败后第一次重试的间隔（之后翻倍）

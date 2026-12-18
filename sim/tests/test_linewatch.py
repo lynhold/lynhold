@@ -150,18 +150,24 @@ def test_dead_line_backs_off_when_nobody_tries():
         return privd_status()["state"] == "fail_closed"
 
     assert wait_until(down, timeout=30, interval=0.5)
-    # 从现在起没有任何客户端流量：记下每一次检查的时刻
+    # 从现在起没有任何客户端流量：记下每一次检查的时刻。privd 按 tun-out 发出的包数判断有没有人在用，同时抓下
+    # tun-out 上的包：退避被打断时看得到是什么流量
+    tun = subprocess.Popen(["ip", "netns", "exec", "ms-router", "tcpdump", "-i", "tun-out", "-n", "-l", "-c", "30"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     seen, times = LOG.read_text(errors="replace").count("线路查不通"), []
     t0 = time.monotonic()
     while time.monotonic() - t0 < 45:
         n = LOG.read_text(errors="replace").count("线路查不通")
         if n > seen:
-            times += [time.monotonic()] * (n - seen)
+            times += [time.monotonic() - t0] * (n - seen)
             seen = n
         time.sleep(0.2)
-    gaps = [b - a for a, b in zip(times, times[1:])]
-    assert len(times) <= 6, f"45 秒里查了 {len(times)} 次，没有退避：{gaps}"
-    assert gaps and max(gaps) >= 12, f"间隔应该翻倍到十几秒：{gaps}"
+    tun.terminate()
+    pkts = tun.communicate(timeout=10)[0]
+    gaps = [round(b - a, 1) for a, b in zip(times, times[1:])]
+    why = f"\n查的时刻（秒）：{[round(t, 1) for t in times]}\ntun-out 上的包：\n{pkts or '无'}"
+    assert len(times) <= 6, f"45 秒里查了 {len(times)} 次，没有退避：{gaps}{why}"
+    assert gaps and max(gaps) >= 12, f"间隔应该翻倍到十几秒：{gaps}{why}"
     # 有人又开始用了：2 秒左右就再查一次
     before = LOG.read_text(errors="replace").count("线路查不通")
     t1 = time.monotonic()

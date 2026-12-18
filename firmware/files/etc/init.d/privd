@@ -42,6 +42,7 @@ start_service() {
 		--wifi-hook /usr/libexec/mask/wifi --setup-wifi-public /usr/share/mask/setup-wifi-public \
 		--web-cert-dir /etc/privweb \
 		--time-file /etc/mask/time \
+		--mtime-dir /etc \
 		--ip-country /usr/share/mask/ipcountry.bin
 	procd_set_param respawn 3600 5 0
 	procd_set_param stderr 1

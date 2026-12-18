@@ -85,7 +85,15 @@ class Host:
         self.cleanup = []
 
     def client_http(self):
-        return client_http(timeout=3)
+        got = client_http(timeout=3)
+        if got is None:
+            # 手机的第一个请求没通：打印手机这一侧的地址和路由，2 秒后再试一次只打印结果。
+            # 测试照样按第一次的结果判断（第一次就要通）
+            print("[client_http] 手机的地址：", ns("client", "ip", "-4", "-o", "addr").stdout.strip())
+            print("[client_http] 手机的路由：", ns("client", "ip", "-4", "route").stdout.strip())
+            time.sleep(2)
+            print(f"[client_http] 2 秒后再试一次：{client_http(timeout=3)}")
+        return got
 
     def status(self):
         return privd_status()

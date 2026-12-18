@@ -296,12 +296,42 @@ async function withHttpsUpgrades(launch) {
 
 /** 网页登录（§6.9）的登录页：点"打开登录页"，在新标签页里打开（Chromium 默认先试 https），勾选条款、登录 */
 async function portalLogin(page) {
-  const [popup] = await Promise.all([page.waitForEvent('popup'), click(page, 'portal-page')]);
-  await popup.waitForSelector('#login', { timeout: 30000 }).catch(async (e) => {
-    // 停在了哪里（例如浏览器自己的提示页）：地址和页面上的字
-    const body = await popup.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
-    throw new Error(`${e.message}\n登录页没有出来，标签页：${popup.url()}\n${body.slice(0, 400)}`);
-  });
+  // 登录页没有出来时要知道原因：新标签页发出的请求（浏览器有没有先换成 https://）、失败的请求和浏览器的错误代码
+  const ctx = page.context();
+  const sent = [];
+  const failed = [];
+  // 只记新标签页的（管理页自己一直在查状态）
+  const other = (r) => {
+    try {
+      return r.frame().page() !== page;
+    } catch {
+      return true;
+    }
+  };
+  const onReq = (r) => other(r) && sent.length < 12 && sent.push(r.url());
+  const onFail = (r) => other(r) && failed.length < 12 && failed.push(`${r.url()}：${r.failure()?.errorText ?? ''}`);
+  ctx.on('request', onReq);
+  ctx.on('requestfailed', onFail);
+  let popup;
+  try {
+    [popup] = await Promise.all([page.waitForEvent('popup'), click(page, 'portal-page')]);
+    await popup.waitForSelector('#login', { timeout: 30000 }).catch(async (e) => {
+      // 停在了哪里（例如浏览器自己的提示页）：地址、标题、错误代码和页面上的字
+      const body = await popup.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
+      const html = await popup.content().catch(() => '');
+      const codes = [...new Set(html.match(/(?:net::)?ERR_[A-Z0-9_]+/g) ?? [])].slice(0, 6);
+      const title = await popup.title().catch(() => '');
+      const version = ctx.browser()?.version() ?? '';
+      throw new Error(
+        `${e.message}\n登录页没有出来。浏览器：${version}；标签页：${popup.url()}（标题：${title}）\n` +
+          `错误代码：${codes.join(' ') || '无'}\n发出的请求：${sent.join(' ') || '无'}\n` +
+          `失败的请求：${failed.join('；') || '无'}\n页面上的字：${body.slice(0, 400)}`,
+      );
+    });
+  } finally {
+    ctx.off('request', onReq);
+    ctx.off('requestfailed', onFail);
+  }
   out.popup_title = await popup.title();
   out.popup_url = popup.url();
   await shot(popup, 'portal-login-page');

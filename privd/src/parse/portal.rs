@@ -131,7 +131,7 @@ pub fn run_portal(req: &PortalRequest) -> PortalResult {
             if servers.is_empty() || servers.len() > 3 {
                 return PortalResult { error: Some("bad_request".into()), ..Default::default() };
             }
-            match super::boot::plain_resolve(servers, &[NAT64_NAME.to_string()], true) {
+            match super::boot::plain_resolve_why(servers, &[NAT64_NAME.to_string()], true) {
                 Ok((_, r)) => PortalResult {
                     addresses6: r
                         .into_iter()

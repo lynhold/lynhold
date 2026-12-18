@@ -43,7 +43,7 @@ exec /usr/sbin/privd daemon --state-dir /etc/privd/state --run-dir /var/run/priv
   --tpm-device /dev/tpmrm0 --privparse /usr/sbin/privparse --net-hook /usr/libexec/mask/netcfg \\
   --uplink-devs "$UPLINK_DEVS" --port-devs "$PORT_DEVS" --upstream-dns-dir /var/run/mask/upstream-dns --web-uid 1007 \\
   --parse-extra-ca /tmp/sim-ca.crt --default-echo-url http://93.184.216.34/ \\
-  --wifi-hook /usr/libexec/mask/wifi --web-cert-dir /etc/privweb --time-file /etc/mask/time \\
+  --wifi-hook /usr/libexec/mask/wifi --web-cert-dir /etc/privweb --time-file /etc/mask/time --mtime-dir /etc \\
   --time-retry-secs 5 --line-check-secs 10 --line-recheck-secs 5 \\
   2>> /tmp/privd-time.log
 """
@@ -331,3 +331,43 @@ def test_own_server_is_the_only_time_source(timed):
     vm.wait_privd()
     unlock(vm)
     vm.wait_state("protected", timeout=180)
+
+
+def etc_mtimes(vm) -> dict[str, int]:
+    """/etc 下每个普通文件的修改时间（sysfixtime 只看这些）"""
+    out = vm.sh("find /etc -type f -exec date -r {} '+%s {}' \\;", timeout=120)
+    return {f: int(t) for t, f in (line.split(" ", 1) for line in out.splitlines() if " " in line)}
+
+
+def test_files_written_while_the_clock_was_ahead_do_not_bring_it_back_at_boot(timed):
+    """时钟快了 3 年时写下的文件（真设备上例如出口实测的记录），经隧道对时以后修改时间改回现在。不然 OpenWrt 开机早期的
+    sysfixtime 按 /etc 里最新的修改时间把时钟调回 3 年后，privd 又在那个时间上重写这些文件，以后每次重启都这样，
+    对时间敏感的第一跳每次都连不上（发现 80）。断电重启以后时钟和宿主机差不多"""
+    vm = timed
+    vm.sh(": > /tmp/privd-time.log")
+    test_file = "/etc/mask/clock-ahead-test"
+    ahead = int(time.time()) + 3 * YEAR
+    try:
+        # 先写好文件、把修改时间设到 3 年后（时钟还是对的，privd 不会去改它），再把时钟改到 3 年后：privd 看出来、
+        # 经隧道对回来，对上以后才改修改时间
+        stamp = datetime.datetime.fromtimestamp(ahead, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        vm.sh(f"echo x > {test_file}; TZ=UTC touch -d '{stamp}' {test_file}")
+        assert abs(int(vm.sh(f"date -r {test_file} +%s")) - ahead) < 5
+        set_clock(vm, ahead)
+        wait_synced(vm)
+        assert simconf.wait_until(lambda: "修改时间晚于现在" in vm.sh("cat /tmp/privd-time.log"), timeout=30, interval=1), \
+            vm.sh("tail -20 /tmp/privd-time.log")
+        late = {f: t for f, t in etc_mtimes(vm).items() if t > time.time() + 60}
+        assert not late, f"对时以后 /etc 里还有修改时间在未来的文件：{late}"
+        vm.restart()
+        vm.boot()
+        assert abs(vm_now(vm) - time.time()) < 300, \
+            f"开机以后时钟应该和宿主机差不多：虚拟机 {vm_now(vm)}，宿主机 {int(time.time())}"
+        vm.wait_privd()
+    finally:
+        vm.rc(f"rm -f {test_file}")
+    # 回到这个模块的样子：手工启动的 privd、已保护（收尾要停的是它）
+    start_time_privd(vm)
+    unlock(vm)
+    vm.wait_state("protected", timeout=180)
+    wait_synced(vm)

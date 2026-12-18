@@ -16,7 +16,7 @@
 //!                [--engine-dir D] [--engine-counter N] [--release-url URL]
 //!                [--firmware-info D] [--firmware-highest F] [--sysupgrade BIN] [--firmware-boot-dir D]（固件升级，D96）
 //!                [--firmware-slots auto|A,B] [--cmdline F] [--reboot BIN] [--slot-hold F]（两个根分区，§14.5）
-//!                [--time-file F] [--time-sync-secs N] [--time-retry-secs N]
+//!                [--time-file F] [--time-sync-secs N] [--time-retry-secs N] [--mtime-dir D]
 //!                [--ip-country F]
 //!                [--measure-every-ms N] [--measure-traffic-ms N] [--measure-stale-ms N] [--measure-retry-ms N]
 //!                [--measure-flush-ms N] [--measure-idle-ms N] [--measure-regroup-ms N]（节点出口实测、按国家重新挑成员的
@@ -211,6 +211,7 @@ fn daemon_main(args: &[String]) -> ExitCode {
     let (mut cmdline, mut reboot) = (PathBuf::from("/proc/cmdline"), PathBuf::from("/sbin/reboot"));
     let mut slot_hold = PathBuf::from("/var/run/mask/slot-hold");
     let (mut time_file, mut time_sync, mut time_retry) = (None, 12 * 3600u64, 60u64);
+    let mut mtime_dir = None;
     let mut ip_country = None;
     // 订阅定时更新（D89）：默认就是设备上的值，/etc/init.d/privd 不给这几个参数
     let mut sub_timing = daemon::subupdate::Timing::default();
@@ -247,6 +248,7 @@ fn daemon_main(args: &[String]) -> ExitCode {
             "--reboot" => reboot = PathBuf::from(v),
             "--slot-hold" => slot_hold = PathBuf::from(v),
             "--time-file" => time_file = Some(PathBuf::from(v)),
+            "--mtime-dir" => mtime_dir = Some(PathBuf::from(v)),
             "--ip-country" => ip_country = Some(PathBuf::from(v)),
             "--time-sync-secs" => time_sync = num(v).filter(|n| *n > 0).unwrap_or(time_sync),
             "--time-retry-secs" => time_retry = num(v).filter(|n| *n > 0).unwrap_or(time_retry),
@@ -426,6 +428,7 @@ fn daemon_main(args: &[String]) -> ExitCode {
         reboot,
         slot_hold,
         time_file,
+        mtime_dir,
         ip_country,
         time_interval: Duration::from_secs(time_sync),
         time_retry: Duration::from_secs(time_retry),
