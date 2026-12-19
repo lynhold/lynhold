@@ -392,6 +392,10 @@ def tpm_nv_indices() -> set[str]:
 # unblock_wan 拉回来过几次、在哪一项（会话结束时汇总：通过的那几遍里应该是 0）
 UNBLOCKED: list[str] = []
 
+# 发现 86：只给 IPv6 的上联起来以后 odhcp6c 的事件、privd 看到的上联口地址、重启引擎几次（test_vm_ipv6.py 的
+# report_wan6_bounce 写，会话结束时汇总；测试通过时也打印，看得到改了以后实际是怎么走的）
+WAN6_SEEN: list[list[str]] = []
+
 
 def unblock_wan(vm: "VM", st: dict) -> None:
     """前面的测试失败时 netifd 可能停用了 wan（pppd 以选项错误退出，OpenWrt 的 ppp.sh 调 proto_block_restart，autostart
@@ -574,6 +578,10 @@ def pytest_terminal_summary(terminalreporter):
     terminalreporter.write_line(f"被 netifd 停用、由起点函数拉回来的 wan：共 {len(UNBLOCKED)} 次")
     for where in UNBLOCKED:
         terminalreporter.write_line(f"  {where}")
+    terminalreporter.write_line(f"只给 IPv6 的上联起来以后（发现 86）：共 {len(WAN6_SEEN)} 次")
+    for rec in WAN6_SEEN:
+        for ln in rec:
+            terminalreporter.write_line(f"  {ln}")
 
 
 @pytest.fixture(scope="session")

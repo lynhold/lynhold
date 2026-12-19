@@ -19,6 +19,7 @@ import contextlib
 import ipaddress
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -29,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PASSWORD, REPO, RUN_DIR, ensure_dhcp, sim_ca, simconf, vm_model
+from conftest import PASSWORD, REPO, RUN_DIR, WAN6_SEEN, ensure_dhcp, sim_ca, simconf, vm_model
 from console import Console
 
 wait_until = simconf.wait_until
@@ -278,15 +279,54 @@ def ctrl_summary(path: Path, router_mac: str, limit: int = 60, span: float = 60)
     return out
 
 
+def _clock(ln: str) -> str:
+    """logread 一行里的时间（时:分:秒）"""
+    m = re.search(r"\d\d:\d\d:\d\d", ln)
+    return m.group(0) if m else "?"
+
+
+def _v6_count(side: str) -> str:
+    """privd 的"上联口的地址：A → B"里一边的 IPv6 地址个数；只有 IPv4 地址时是 IPv4（不打印地址）"""
+    m = re.search(r"IPv6 地址 (\d+) 个", side)
+    if m:
+        return m.group(1)
+    return "0" if side.strip() == "无" else "IPv4"
+
+
+def wan6_summary(win: list[str], restarts: int) -> list[str]:
+    """窗口里 odhcp6c 的事件、privd 看到的上联口地址（只有个数）和重启引擎的次数，几行字（不打印地址）。
+    D147 以后应该是 ra-updated（1 → 2）、bound（2 → 3），重启引擎一次（从 IPv4 换到 IPv6 那次）"""
+    events = []
+    for ln in win:
+        if "odhcp6c-event" in ln:
+            parts = ln.split("odhcp6c-event", 1)[1].lstrip(":[]0123456789 ").split()
+            events.append(f"{_clock(ln)} {parts[1] if len(parts) > 1 else '?'}")
+    addrs = []
+    for ln in win:
+        if "privd" in ln and "上联口的地址：" in ln:
+            a, _, b = ln.split("上联口的地址：", 1)[1].partition(" → ")
+            addrs.append(f"{_clock(ln)} {_v6_count(a)} → {_v6_count(b)}")
+    bound = any(e.endswith(" bound") for e in events)
+    return [
+        f"{os.environ.get('PYTEST_CURRENT_TEST', '?')}",
+        "  odhcp6c 的事件：" + ("，".join(events) or "无"),
+        "  privd 看到的上联口的 IPv6 地址个数：" + ("，".join(addrs) or "无"),
+        f"  重启引擎 {restarts} 次；" + ("窗口里有 bound" if bound else "窗口里没有 bound（看不出拿到租约时怎样）"),
+    ]
+
+
 def report_wan6_bounce(vm) -> None:
-    """发现 86（第十八轮查清，D145、D146 改了两处，等 CI 确认）：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
+    """发现 86（第十八轮查清，D145、D146、D147 改了三处，第二十一轮第一次没有再出现）：wan6 第一次起来以后掉过又起来、
+    或者 privd 又因为地址变了重启引擎的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
     放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 自己默认的日志级别
-    不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK，路由通告和 DHCPv6 报文来自 CTRL 的抓包。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
+    不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK，路由通告和 DHCPv6 报文来自 CTRL 的抓包。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）。
+    不管有没有警告，事件、地址个数和重启次数都记进 WAN6_SEEN，会话结束时打印"""
     up = "Interface 'wan6' is now up"
     try:
         lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 1500").splitlines()
         first = next((i for i, ln in enumerate(lines) if up in ln), None)
         if first is None:
+            WAN6_SEEN.append([f"{os.environ.get('PYTEST_CURRENT_TEST', '?')}：日志里没有 wan6 起来"])
             return
         # 从起来之前的 15 行起（odhcp6c 发 RS、SOLICIT 失败的那些），privd 的只留和上联有关的
         win = [ln for ln in lines[max(0, first - 15):] if "privd" not in ln or "上联" in ln][:90]
@@ -302,6 +342,7 @@ def report_wan6_bounce(vm) -> None:
     # 第二十轮：wan6 没掉，但拿到 DHCPv6 的租约时 netifd 删掉了路由通告的地址，privd 又重启一次引擎（日志里没有
     # "lost the connection"）。第一次"上联口换了地址"是从 IPv4 换到 IPv6，第二次起都不该有
     restarts = sum("上联口换了地址，重启引擎" in ln for ln in win)
+    WAN6_SEEN.append(wan6_summary(win, restarts))
     if any("wan6" in ln and "has lost the connection" in ln for ln in win) or restarts >= 2:
         msg = (f"发现 86：wan6 第一次起来以后掉过又起来，或者 privd 因为上联口的地址变了又重启了引擎（{restarts} 次），"
                "日志：\n" + "\n".join(win))
