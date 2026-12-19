@@ -778,7 +778,14 @@ PY
 # 一样只 setup_interface（交给 netifd 的是完整的地址、路由，旧的照样换掉）。wan6 已经按路由通告起来（`ra-updated`）、
 # 10 秒后才拿到 DHCPv6 的租约时，先拆的那一下让 wan6 掉一下，privd 断网保护、重启引擎。真的重新开始时 odhcp6c 先发
 # `unbound`，那里照样拆。
-# 从本次镜像实际安装的 odhcp6c 包里取原文件，只改这两处；对不上（不是正好一行、`bound)` 后面不是先拆后装）时直接报错
+# 第三处（D147，同一个发现）：合并地址时路由通告的地址放在 DHCPv6 的地址前面（上游是接在后面）。netifd 按"在列表里
+# 第几个"加地址本身认地址（interface-ip.c 的 addr_cmp 先比 index）：`ra-updated` 时路由通告的地址是第 0 个，`bound`
+# 时 DHCPv6 的地址排到第 0 个、它变成第 1 个，netifd 当成两个地址，加上"新"的以后删掉"旧"的，内核里这个地址就没了
+# （CI 第二十轮：privd 看到全局地址少了一个，重启引擎）。放在前面以后拿到租约时它还是第 0 个，netifd 只更新生存期。
+# 路由通告的地址之间顺序反过来，每次都一样，不影响
+# 从本次镜像实际安装的 odhcp6c 包里取原文件，只改这三处；对不上（不是正好一行、`bound)` 后面不是先拆后装）时直接报错
+MERGE_OLD='[ "$duplicate" = "0" ] && ADDRESSES="$ADDRESSES $entry"'
+MERGE_NEW='[ "$duplicate" = "0" ] && ADDRESSES="$entry $ADDRESSES"'
 V6ADDR_OLD='proto_add_ipv6_address "$addr" "$mask" "$preferred" "$valid" 1'
 V6ADDR_NEW='proto_add_ipv6_address "$addr" "$mask" "$preferred" "$valid" 0'
 BOUND_TEARDOWN='teardown_interface "$1"'
@@ -792,21 +799,23 @@ patch_dhcpv6() {
   log "odhcp6c $ver 的 dhcpv6.script（原文件）sha256：$(sha256sum < "$f" | cut -d' ' -f1)"
   out="$st/lib/netifd/dhcpv6.script"
   install -d -m 755 "$st/lib/netifd"
-  awk -v o="$V6ADDR_OLD" -v n="$V6ADDR_NEW" -v td="$BOUND_TEARDOWN" -v su="$BOUND_SETUP" '
+  awk -v o="$V6ADDR_OLD" -v n="$V6ADDR_NEW" -v td="$BOUND_TEARDOWN" -v su="$BOUND_SETUP" \
+      -v mo="$MERGE_OLD" -v mn="$MERGE_NEW" '
     { t = $0; sub(/^[ \t]+/, "", t)
       if (b == 2) { b = 0; if (t != su) bad = 1 }
       if (b == 1) { b = 0; if (t == td) { d++; b = 2; next } bad = 1 }
       if (t == "bound)") { nb++; b = 1 }
       if (t == o) { c++; sub(/[^ \t].*$/, ""); $0 = $0 n }
+      if (t == mo) { m++; sub(/[^ \t].*$/, ""); $0 = $0 mn }
       print }
-    END { exit (c == 1 && d == 1 && nb == 1 && !bad ? 0 : 3) }' "$f" > "$out" \
-    || { log "odhcp6c $ver 的 dhcpv6.script 对不上（'$V6ADDR_OLD' 不是正好一行，或者 'bound)' 后面不是先拆后装），补丁没打上：检查上游的写法"; exit 1; }
+    END { exit (c == 1 && d == 1 && nb == 1 && m == 1 && !bad ? 0 : 3) }' "$f" > "$out" \
+    || { log "odhcp6c $ver 的 dhcpv6.script 对不上（'$V6ADDR_OLD'、'$MERGE_OLD' 不是各正好一行，或者 'bound)' 后面不是先拆后装），补丁没打上：检查上游的写法"; exit 1; }
   chmod 755 "$out"
-  [[ $(diff "$f" "$out" | grep -c '^[<>]') == 3 && $(grep -cF "$V6ADDR_NEW" "$out") == 1 ]] \
-    || { log "dhcpv6.script 的补丁改动不止那两处"; exit 1; }
+  [[ $(diff "$f" "$out" | grep -c '^[<>]') == 5 && $(grep -cF "$V6ADDR_NEW" "$out") == 1 && $(grep -cF "$MERGE_NEW" "$out") == 1 ]] \
+    || { log "dhcpv6.script 的补丁改动不止那三处"; exit 1; }
   bound_setup_only "$out" || { log "dhcpv6.script 的补丁打完以后 'bound)' 后面不是只有 setup_interface"; exit 1; }
   rm -rf "$x"
-  log "dhcpv6.script 已打补丁（odhcp6c $ver）：上联口的 IPv6 地址不标记为 offlink；收到 bound 不先拆"
+  log "dhcpv6.script 已打补丁（odhcp6c $ver）：上联口的 IPv6 地址不标记为 offlink；收到 bound 不先拆；路由通告的地址排在前面"
 }
 
 # dhcpv6.script 里 `bound)` 的下一行是 setup_interface、再下一行是 `;;`（不先拆）
@@ -824,9 +833,10 @@ check_dhcpv6() {
   local root f
   root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
   f="$root/lib/netifd/dhcpv6.script"
-  [[ -x $f && $(grep -cF "$V6ADDR_NEW" "$f") == 1 && $(grep -cF "$V6ADDR_OLD" "$f") == 0 ]] && bound_setup_only "$f" \
+  [[ -x $f && $(grep -cF "$V6ADDR_NEW" "$f") == 1 && $(grep -cF "$V6ADDR_OLD" "$f") == 0 &&
+     $(grep -cF "$MERGE_NEW" "$f") == 1 && $(grep -cF "$MERGE_OLD" "$f") == 0 ]] && bound_setup_only "$f" \
     || { log "镜像里的 /lib/netifd/dhcpv6.script 不是打过补丁的那份"; exit 1; }
-  log "镜像里的 dhcpv6.script：上联口的 IPv6 地址不标记为 offlink；收到 bound 不先拆"
+  log "镜像里的 dhcpv6.script：上联口的 IPv6 地址不标记为 offlink；收到 bound 不先拆；路由通告的地址排在前面"
 }
 
 # 设置用 WiFi：构建时给的，或者随机生成（每次构建不一样）

@@ -299,8 +299,17 @@ def report_wan6_bounce(vm) -> None:
     if rs_failed and not any("wan6" in ln and "has lost the connection" in ln for ln in win):
         warnings.warn("发现 86：wan6 没有掉，但 odhcp6c 起来时路由请求或 SOLICIT 发不出去：\n" + "\n".join(win[:40]),
                       stacklevel=1)
-    if any("wan6" in ln and "has lost the connection" in ln for ln in win):
-        msg = "发现 86：wan6 第一次起来以后掉过又起来，日志：\n" + "\n".join(win)
+    # 第二十轮：wan6 没掉，但拿到 DHCPv6 的租约时 netifd 删掉了路由通告的地址，privd 又重启一次引擎（日志里没有
+    # "lost the connection"）。第一次"上联口换了地址"是从 IPv4 换到 IPv6，第二次起都不该有
+    restarts = sum("上联口换了地址，重启引擎" in ln for ln in win)
+    if any("wan6" in ln and "has lost the connection" in ln for ln in win) or restarts >= 2:
+        msg = (f"发现 86：wan6 第一次起来以后掉过又起来，或者 privd 因为上联口的地址变了又重启了引擎（{restarts} 次），"
+               "日志：\n" + "\n".join(win))
+        try:
+            msg += "\n内核里的地址：\n" + vm.sh("ip -6 -o addr show dev eth1")
+            msg += "\nnetifd 的 wan6：\n" + vm.sh("ifstatus wan6 | jsonfilter -e '@[\"ipv6-address\"]'")
+        except Exception as e:  # noqa: BLE001 只是线索
+            msg += f"\n读地址失败：{e!r}"
         if "pcap" in CTRL:
             try:
                 msg += "\n路由请求、通告和 DHCPv6（宿主机的 UTC 时间）：\n" + "\n".join(
@@ -605,8 +614,9 @@ def test_bootstrap_over_nat64(vm):
     ctrl_stack = contextlib.ExitStack()
     try:
         vm.sh(f"printf '%s\\n' {shlex.quote(EVENT_LINE)} > {EVENT_HOOK}")
-        ctrl = ctrl_stack.enter_context(v6_capture(CTRL_BPF))
         isp6("on")
+        # 抓包的网卡（vtap6l）isp6 on 以后才有（第二十轮先抓后开，tcpdump 找不到网卡）
+        ctrl = ctrl_stack.enter_context(v6_capture(CTRL_BPF))
         vm.ctl("wipe", input=PASSWORD)
         assert vm.status()["state"] == "unconfigured"
         vm.ctl("init", "passphrase", input=PASSWORD)
