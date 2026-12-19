@@ -86,7 +86,7 @@ jobs:
             sim/bin/mask-tunnel
             sim/bin/mask-tunnel-next
             sim/bin/mask-tunnel-unpatched
-          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: 编译隧道程序（mask-tunnel）
         if: steps.singbox.outputs.cache-hit != 'true'

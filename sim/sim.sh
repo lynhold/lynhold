@@ -624,6 +624,7 @@ HSCFG
   # 出口节点：一个只有 tailscale 端点的 sing-box，宣布自己是出口节点，经它出去的流量直接连。
   # 另有一个只在 ms-tsx 本机监听的 SOCKS 入口（127.0.0.1:1080），经 tailnet 连别的节点：测试拿它扮演
   # 同一个 Headscale 用户下的另一个节点，去敲路由器的 tailnet 地址（D86：路由器上不能有对 tailnet 开放的服务）
+  # taildrop_directory：不写的话 sing-box 在当前目录（仓库的根）建一个空的 Taildrop 目录
   cat > "$TS_DIR/exit.json" <<TSX
 {
   "log": { "level": "warn", "timestamp": true },
@@ -631,6 +632,7 @@ HSCFG
   "dns": { "servers": [ { "type": "hosts", "tag": "hosts", "predefined": { "$TS_HOST": ["$TS_HS_IP"] } } ] },
   "endpoints": [ {
     "type": "tailscale", "tag": "ts", "state_directory": "$TS_DIR/exit-state", "auth_key": "$key",
+    "taildrop_directory": "$TS_DIR/exit-state/taildrop",
     "control_url": "https://$TS_HOST", "hostname": "$TS_EXIT_NAME", "advertise_exit_node": true,
     "domain_resolver": "hosts"
   } ],

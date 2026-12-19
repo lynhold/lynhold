@@ -14,7 +14,7 @@
 - 隧道程序 mask-tunnel（本项目改过的 sing-box，D95）：`go version -m` 列出编进去的 Go 模块；许可证文件取自构建用的
   Go 模块缓存（缺的先 `go mod download`），Go 标准库和运行时取自同一版本的 Go 工具链。主模块（sing-box）列成
   "mask-tunnel — a modified version of sing-box"：上游的版权行、GPL-3.0-or-later、上游的 LICENSE 原文（第 4 部分，
-  带着它在 GPL 之外加的那一段），以及本项目的改动（五个补丁，GPL-3.0 §5(a)）。打过补丁的模块（`=> ../x`）注明补丁
+  带着它在 GPL 之外加的那一段），以及本项目的改动（六个补丁，GPL-3.0 §5(a)）。打过补丁的模块（`=> ../x`）注明补丁
   （sim/<模块名>-*.patch）。
 - Xray（D124，上游 Xray-core 原样编的，MPL-2.0）：和隧道程序一样按 `go version -m` 列出主模块和编进去的模块，
   许可证文件取自 Go 模块缓存；模块不能被替换（原样的上游）。
@@ -573,7 +573,7 @@ def go_section(n: Notices, info: dict, singbox_version: str, cache: Path, goroot
         raise Fail(f"go version -m 的主模块是 {info['main']!r}，不是 github.com/sagernet/sing-box")
     patches = lambda mod: sorted((repo / "sim").glob(f"{mod.rsplit('/', 1)[-1]}-*.patch"))
     own = patches("sing-box")
-    if not own:
+    if not (repo / "sim" / "sing-box-name.patch").exists():
         raise Fail(f"sim/ 里没有 sing-box 本身的补丁（sim/sing-box-name.patch：程序叫 {PROGRAM}，D95）")
     mods = [{"path": info["main"], "version": f"v{upstream}", "replace": "(devel)", "main": True}] + info["deps"]
     for d in mods:
@@ -586,7 +586,8 @@ def go_section(n: Notices, info: dict, singbox_version: str, cache: Path, goroot
                        if re.match(r"\s*Copyright\b", ln)), "")
             if not cr:
                 raise Fail(f"{who}：LICENSE 里找不到版权行（Copyright …）")
-            renamed = ", ".join(f"sim/{p.name}" for p in own)
+            # 改名的补丁单独写；sing-box 本身另外的补丁（改功能的）写在后面
+            changed = ", ".join(f"sim/{p.name}" for p in own if p.name != "sing-box-name.patch")
             patched_files = sorted(
                 {p for dep in info["deps"] if dep["replace"] for p in patches(dep["path"])},
                 key=lambda p: p.name,
@@ -595,9 +596,10 @@ def go_section(n: Notices, info: dict, singbox_version: str, cache: Path, goroot
             when = f" as of {source_date}" if source_date else ""
             name, version = PROGRAM, f"{singbox_version} \u2014 a modified version of sing-box v{upstream}"
             suffix = f", with its modules patched ({patched})" if patched else ""
+            changed = f", changed ({changed})" if changed else ""
             note = (f"upstream: sing-box, {cr}, Go module github.com/sagernet/sing-box; modified by this "
-                    f"project{when}: built from the upstream v{upstream} source, renamed to {PROGRAM} ({renamed})"
-                    f"{suffix}")
+                    f"project{when}: built from the upstream v{upstream} source, renamed to {PROGRAM} "
+                    f"(sim/sing-box-name.patch){changed}{suffix}")
         elif d["replace"]:
             if not d["replace"].startswith("../"):
                 raise Fail(f"{who}：替换成了 {d['replace']}（只认本项目打补丁用的 ../<模块名>）")

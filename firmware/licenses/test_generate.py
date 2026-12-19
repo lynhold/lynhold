@@ -186,6 +186,7 @@ def fake_go(tmp_path: Path, files: dict[str, dict[str, str]]) -> tuple[Path, Pat
     (repo / "sim").mkdir(parents=True)
     (repo / "sim" / "sing-tun-fix.patch").write_text("--- a\n+++ b\n")
     (repo / "sim" / "sing-box-name.patch").write_text("--- a\n+++ b\n")
+    (repo / "sim" / "sing-box-route-fix.patch").write_text("--- a\n+++ b\n")
     return cache, goroot, repo
 
 
@@ -224,7 +225,8 @@ def test_go_buildinfo_and_modules(tmp_path):
     assert main.texts == ["GPL-3.0-only.txt"], "只带一段声明：附上全文"
     assert "Copyright (C) 2022 by Upstream Author <a@example.org>" in main.note
     assert "modified by this project as of 2026-11-30" in main.note
-    assert "renamed to mask-tunnel (sim/sing-box-name.patch)" in main.note and "sim/sing-tun-fix.patch" in main.note
+    assert "renamed to mask-tunnel (sim/sing-box-name.patch), changed (sim/sing-box-route-fix.patch)" in main.note
+    assert "sim/sing-tun-fix.patch" in main.note
     assert sec.title == "mask-tunnel (a modified sing-box) and its Go modules"
     assert "mask-tunnel 1.14.4-mask is a modified version of sing-box 1.14.4" in sec.intro
     # 上游的 LICENSE 原样进第 4 部分（带着在 GPL 之外加的那一段）
@@ -659,7 +661,7 @@ def test_real_every_sing_box_module_appears(real_notices):
     sec = _section(real_notices, "mask-tunnel (a modified sing-box) and its Go modules")
     for d in info["deps"]:
         assert f"\n  - {d['path']} {d['version']}:\n" in sec, d
-    # 隧道程序（D95）：mask-tunnel，写明是改过的 sing-box、上游的版权行、五个补丁。版本从编好的引擎读
+    # 隧道程序（D95）：mask-tunnel，写明是改过的 sing-box、上游的版权行、六个补丁。版本从编好的引擎读
     # （换 sing-box 版本时测试不用改）
     ver = subprocess.run([str(SINGBOX), "version"], capture_output=True, text=True, check=True).stdout.split()[2]
     assert ver.endswith("-mask"), ver
@@ -670,7 +672,7 @@ def test_real_every_sing_box_module_appears(real_notices):
     assert "Copyright (C) 2022 by nekohasekai" in line and "modified by this project" in line
     for p in sorted((REPO / "sim").glob("*.patch")):
         assert f"sim/{p.name}" in line, p.name
-    assert len(list((REPO / "sim").glob("*.patch"))) == 5
+    assert len(list((REPO / "sim").glob("*.patch"))) == 6
     assert "\n  - github.com/sagernet/sing-box " not in sec
     assert f"\n  - Go standard library and runtime {info['go']}:\n" in sec
     for mod in ("github.com/sagernet/sing-tun", "github.com/sagernet/tailscale"):

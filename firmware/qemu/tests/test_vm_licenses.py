@@ -4,7 +4,7 @@
   和构建输出目录里的那一份一字不差；
 - privweb 启动时（放弃特权以后）读它：手机经 HTTPS（证书按指纹钉住）不登录就能 GET /licenses.txt，纯文本，
   内容和文件一样；只有 GET；
-- 里面列着隧道程序 mask-tunnel（和镜像里的版本一样，写明是改过的 sing-box、上游的版权行、五个补丁，D95）、
+- 里面列着隧道程序 mask-tunnel（和镜像里的版本一样，写明是改过的 sing-box、上游的版权行、六个补丁，D95）、
   它打了补丁的 Go 模块、Rust crate、管理界面的 jsQR，以及几个抽样的 OpenWrt 软件包，版本和镜像里 apk 的数据库一样；
 - 镜像里的隧道程序叫 mask-tunnel（D95）：没有 /usr/bin/sing-box，`version`、`--help` 和进程名都是 mask-tunnel；
 - 视图里的 setup_wifi_public 和镜像一致（D93：只有 SETUP_WIFI_PUBLIC=1 构建的镜像里有标记）。
@@ -48,7 +48,7 @@ def test_notices_in_the_image_and_served_by_privweb(vm):
     body = r["body"]
     assert hashlib.sha256(body.encode()).hexdigest() == sha, "privweb 原样给出"
     assert webclient.call("/licenses.txt", "POST", {}, pin=pin)["status"] == 405
-    # 隧道程序（D95）：mask-tunnel，镜像里的版本、改过的 sing-box 的上游版本、上游的版权行、五个补丁；
+    # 隧道程序（D95）：mask-tunnel，镜像里的版本、改过的 sing-box 的上游版本、上游的版权行、六个补丁；
     # 上游的 LICENSE 原样在第 4 部分（带着它在 GPL 之外加的那一段）
     ver = vm.sh("mask-tunnel version | head -1").split()[2]
     upstream = re.sub(r"-mask.*$", "", ver)
@@ -57,8 +57,8 @@ def test_notices_in_the_image_and_served_by_privweb(vm):
         body.split())
     line = " ".join(body[body.index(head):].split("[")[0].split())
     assert "Copyright (C) 2022 by nekohasekai" in line and "modified by this project" in line, line
-    for p in ("sing-box-name", "sing-tun-preconfigured", "sing-tun-default-route-table", "sing-tun-flow-nat-ports",
-              "tailscale-derp-detour"):
+    for p in ("sing-box-name", "sing-box-resolve-off-read-loop", "sing-tun-preconfigured",
+              "sing-tun-default-route-table", "sing-tun-flow-nat-ports", "tailscale-derp-detour"):
         assert f"sim/{p}.patch" in line, p
     assert "In addition, no derivative work may use the name or imply association" in body
     assert "\n  - github.com/sagernet/sing-box " not in body

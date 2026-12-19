@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用上游 sing-box 的源码编译模拟环境和固件用的隧道程序 mask-tunnel（打上下面五个补丁），输出到 sim/bin/mask-tunnel。
+# 用上游 sing-box 的源码编译模拟环境和固件用的隧道程序 mask-tunnel（打上下面六个补丁），输出到 sim/bin/mask-tunnel。
 # 改过的版本不用 sing-box 这个名字（D95：sing-box 的 LICENSE 在 GPL-3.0-or-later 之外要求衍生作品不用它的名字）。
 #
 # - sing-box-name.patch（sing-box 本身，D95）：程序自称 mask-tunnel：命令行的命令名和帮助、`version` 的第一行
@@ -7,7 +7,12 @@
 #   端点报给协调服务器和别的节点的版本（Hostinfo.IPNVersion）只写 Tailscale 自己的版本号，原来是
 #   "1.102.1-0-(sing-box 1.14.4-mask)"。只改名字，不改行为；Go 模块路径（github.com/sagernet/...）不改
 #
-# 下面四个补丁改的是功能（都很小，打算提交给上游；发布的引擎必须带着它们，DESIGN.md §14.1、D86）：
+# 下面五个补丁改的是功能（都很小，打算提交给上游；发布的引擎必须带着它们，DESIGN.md §14.1、D86）：
+# - sing-box-resolve-off-read-loop.patch（sing-box 本身）：新连接（或新的 UDP 流）的第一个包在读 TUN 的循环里当场
+#   判定路由（PreMatch）。目标是名字、又走到 resolve 规则（最后一跳是三层端点的线路，privd 生成的）时，上游在这个循环里
+#   同步解析，解析完才读下一个包：一次没有回答的解析让所有客户端停住，最长到 DNS 超时（约 10 秒，docs/sim-findings.md
+#   发现 89）。现在这样的连接交给按连接处理的那条路（和 sniff 遇到 TCP 时一样），在连接自己的 goroutine 里解析；
+#   目标是地址的照旧按流转发
 # - sing-tun-preconfigured.patch（sing-tun）：TUN 网卡由 root 预先建好、配好时，sing-box 不再需要 CAP_NET_ADMIN
 #   （见 docs/sim-findings.md 发现 1）；这时如果开了 GSO（配置里有 WireGuard、Tailscale 这类按流处理的端点时
 #   sing-box 自己打开），照样启用 virtio-net 头的处理，否则从网卡读到的每个包都解析错（docs/sim-findings.md 发现 27）；
@@ -31,7 +36,7 @@
 #
 # 另外两个只给引擎升级的测试用（§14.1、D84；测试里签名、发布它们）：
 # - $OUT-next：同一份代码，版本写成 <版本>-mask.next（"新版本"）。只是重新链接，很快
-# - $OUT-unpatched：只打了改名的补丁（sing-box-name.patch），四个功能补丁一个都没打（<版本>-unpatched）。没有
+# - $OUT-unpatched：只打了改名的补丁（sing-box-name.patch），五个功能补丁一个都没打（<版本>-unpatched）。没有
 #   CAP_NET_ADMIN 时用不了预先建好的 TUN，升级时必须被认出来（报的名字和别的版本一样，privd 靠试运行认出它）
 # 依赖：Go 1.21 以上（用来下载下面锁定的工具链）、能访问 Go 模块代理。
 # 编译用的 Go 锁定在 GO_TOOLCHAIN（默认 go1.27.5）：发布的引擎必须用还有安全修复的 Go 系列（Go 只修最近两个系列），
@@ -79,6 +84,10 @@ apply sing-tun "$SIM_DIR/sing-tun-preconfigured.patch"
 apply sing-tun "$SIM_DIR/sing-tun-default-route-table.patch"
 apply sing-tun "$SIM_DIR/sing-tun-flow-nat-ports.patch"
 apply tailscale "$SIM_DIR/tailscale-derp-detour.patch"
+# 改 sing-box 本身的那个功能补丁要等没打功能补丁的版本编完再打（两个版本用同一份 sing-box 的源码）；先试打一次，
+# 打不上就在编译以前停
+RESOLVE_PATCH="$SIM_DIR/sing-box-resolve-off-read-loop.patch"
+(cd sing-box && patch -p1 --dry-run --batch --forward --fuzz=0 < "$RESOLVE_PATCH" > /dev/null)
 # 安全修复的模块版本（D98）：sing-box 的 go.mod 锁定的版本有已经修复的漏洞，而且引擎用得到（或者是 Go 团队的
 # golang.org/x 模块，顺带升级），换成修好的版本。只升不降：sing-box 自己已经要求同样或更新的版本时这一项不起作用，
 # 那时从这里删掉（tools/upstream/check.py 的报告里不再有它）。用不到的代码里的漏洞写进 tools/upstream/reviewed.toml。
@@ -117,6 +126,7 @@ build() {  # build <版本号> <输出>
 }
 # 没打功能补丁的先编（用的是原样的 sing-tun 和 Tailscale 分支；改名的补丁已经打在 sing-box 上），再换成打过补丁的
 (cd sing-box && build "$VERSION-unpatched" "$OUT-unpatched")
+apply sing-box "$RESOLVE_PATCH"
 (cd sing-box && go mod edit -replace github.com/sagernet/sing-tun=../sing-tun \
   -replace github.com/sagernet/tailscale=../tailscale \
   && build "$VERSION-mask" "$OUT" && build "$VERSION-mask.next" "$OUT-next")

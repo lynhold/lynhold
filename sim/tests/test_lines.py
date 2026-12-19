@@ -7,6 +7,7 @@ WireGuard（测试里加进配置）：VPS-A 上的 sing-box 是 WireGuard 的�
 VPS-B 上也有一个 WireGuard 对端，做 REALITY（VPS-A）后面的最后一跳（自己的服务器 → 商业 VPN 的 WireGuard 配置）
 """
 
+import contextlib
 import json
 import random
 import subprocess
@@ -208,7 +209,7 @@ def test_wireguard_exit_behind_a_proxy_entry():
 
 
 # 另一台网站：路由器自己不连它（健康检查、对时、DNS 都不是它），sim/sim.sh 搭的
-FAR_IP, FAR_HOST = "93.184.216.50", "far.test"
+FAR_IP = "93.184.216.50"
 
 
 def fresh_ports(n: int) -> list[int]:
@@ -218,7 +219,8 @@ def fresh_ports(n: int) -> list[int]:
 
 
 def first_try(ports: list[int], ip: str) -> list[tuple[int, str, str | None]]:
-    """用这些源端口各连一次 far.test（按 IP、按域名交替），每一次都只试一次；返回没通的（端口，目标，结果）。
+    """用这些源端口各按 IP 连一次 far.test，每一次都只试一次；返回没通的（端口，目标，结果）。只按 IP：按域名的
+    连接要先解析，不按"流"转发、不用选择器（docs/sim-findings.md 发现 89 以后，交给按连接处理的那条路）。
     只用 IPv4（-4）：c5 这条线路没有 IPv6，手机的 IPv6 连接按设计立刻被拒绝（test_ipv6.py），curl 接着用同一个
     固定的源端口试 IPv4，前一个 IPv6 套接字还占着这个端口，就报 7（"bind failed with errno 98"）。有 IPv6 的
     运行机上（GitHub）按域名连的每一次都会这样。
@@ -226,7 +228,7 @@ def first_try(ports: list[int], ip: str) -> list[tuple[int, str, str | None]]:
     源端口再连这一次：真的手机这时也会换端口，这一次还是"第一次就要通"，算在结果里。绑不上本身和路由器无关"""
     bad = []
     for i, port in enumerate(ports):
-        host = FAR_IP if i % 2 == 0 else FAR_HOST
+        host = FAR_IP
         for p in [port] + fresh_ports(3):
             r = ns("client", "curl", "-4", "-sS", "-m", "3", "--local-port", str(p), f"http://{host}/", timeout=10)
             if r.returncode != 45 and "bind failed with errno 98" not in r.stderr:
@@ -243,7 +245,7 @@ def test_wireguard_new_connections_right_after_engine_restart():
     引擎启动都从 49153 数起，新引擎的头几个连接用上了前一个引擎几秒前刚用过的四元组；对端（VPS-A 上 sing-box 的
     WireGuard 端点，gVisor）还把它们留在 TIME_WAIT 里，60 秒内不回应新的 SYN，连接只有去程。现在 TCP 的选择器在
     49152–65535 里随机地取，不看手机的源端口。
-    重启引擎前后，手机用同一组源端口（49152 以下）各连 6 次 far.test：重启以前都要第一次就通；重启以后最多一次不通
+    重启引擎前后，手机用同一组源端口（49152 以下）各按 IP 连 6 次 far.test：重启以前都要第一次就通；重启以后最多一次不通
     （随机取的选择器碰上前一个引擎刚用过的那 6 个之一，概率约 0.2%）。原来的引擎在重启以后 6 次都不通"""
     with_wireguard()
     sim("switch-line", "c5")
@@ -256,6 +258,55 @@ def test_wireguard_new_connections_right_after_engine_restart():
                       timeout=60), privd_status()
     bad = first_try(ports, EXIT_SINGLE)
     assert len(bad) <= 1, f"引擎重启以后新连接没有通：{bad}"
+
+
+@contextlib.contextmanager
+def resolver_silent():
+    """模拟世界的 8.8.8.8 不回答：在网站的命名空间里丢掉发往它 53 端口的包（只改解析器那一侧，路由器不动）"""
+    ns("web", "nft", "add", "table", "inet", "mute8888", check=True)
+    try:
+        ns("web", "nft", "add", "chain", "inet", "mute8888", "in", "{ type filter hook input priority -10; }",
+           check=True)
+        ns("web", "nft", "add", "rule", "inet", "mute8888", "in", "ip", "daddr", "8.8.8.8", "meta", "l4proto",
+           "{ tcp, udp }", "th", "dport", "53", "drop", check=True)
+        yield
+    finally:
+        ns("web", "nft", "delete", "table", "inet", "mute8888")
+
+
+def test_unanswered_lookup_leaves_other_traffic_alone():
+    """发现 89：最后一跳是三层端点（WireGuard）的线路上，按名字的新连接要先经这条线路解析。上游在读 TUN 的循环里
+    同步解析，解析器不回答时所有客户端都停住，最长到 DNS 超时（约 10 秒）。现在按名字的连接在自己的 goroutine 里
+    解析：8.8.8.8 不回答时，一个新名字的请求失败；同一段时间里手机按地址的 TCP、UDP 照常，每次都在 2 秒以内。
+    解析器回来以后，另一个新名字照样经这条线路解析（8.8.8.8 只看到 VPS-A），上联口上只有发往 VPS-A:51820 的 UDP"""
+    with_wireguard()
+    sim("switch-line", "c5")
+    wg_exit(EXIT_SINGLE)
+    with uplink_capture(allowed=WG) as cap:
+        with resolver_silent():
+            name = f"x{random.randrange(10**9)}.site.test"
+            waiting = subprocess.Popen(
+                ["ip", "netns", "exec", "ms-client", "curl", "-4", "-sS", "-m", "20", f"http://{name}/"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            time.sleep(1)
+            slow = []
+            end = time.monotonic() + 8
+            while time.monotonic() < end:
+                t0 = time.monotonic()
+                tcp, udp = client_http(timeout=2), client_udp(timeout=2)
+                if tcp != EXIT_SINGLE or udp != EXIT_SINGLE:
+                    slow.append((round(t0 - end + 9, 1), tcp, udp, round(time.monotonic() - t0, 1)))
+                time.sleep(0.5)
+            out = waiting.communicate(timeout=30)[0]
+        assert not slow, f"解析器不回答时按地址的请求不通（开始后几秒、TCP、UDP、用时）：{slow}"
+        assert waiting.returncode != 0, f"8.8.8.8 不回答时 {name} 应该解析不了：{out}"
+        mark = (RUN_DIR / "dns-8888.log").stat().st_size
+        fresh = f"y{random.randrange(10**9)}.site.test"
+        wg_exit(EXIT_SINGLE, fresh)
+    assert_no_leak(cap)
+    queries = _dns_queries(mark)
+    assert any(q == fresh for q, _ in queries), queries
+    assert {src for _, src in queries} <= {EXIT_SINGLE}, f"8.8.8.8 只应该看到 VPS-A：{queries}"
 
 
 def test_wireguard_line_without_an_uplink_route_sends_nothing():

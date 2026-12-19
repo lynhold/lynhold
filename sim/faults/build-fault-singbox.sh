@@ -5,7 +5,7 @@
 #   例：sim/faults/build-fault-singbox.sh sim/faults/gso-enable-fail.patch target/faults/mask-tunnel-gso-fail
 #   （输出的位置要让引擎用户 uid 1001 读得到：target/ 不进版本库、目录是 0755）
 #
-# 做法：把 sim/build-singbox.sh 和五个正式补丁原样拷进一个临时目录，在打完默认网卡的那个 sing-tun 补丁以后多打这一个，
+# 做法：把 sim/build-singbox.sh 和六个正式补丁原样拷进一个临时目录，在打完默认网卡的那个 sing-tun 补丁以后多打这一个，
 # 输出到给定的路径（另外两个 -next、-unpatched 也在那里，用不上）。sim/build-singbox.sh、firmware/build.sh
 # 都不会打这里的补丁；输出不要放进 sim/bin，也不要发布。
 set -euo pipefail

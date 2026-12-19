@@ -345,6 +345,15 @@ impl StaStatus {
     pub fn connected(&self) -> bool {
         self.state == "COMPLETED"
     }
+
+    /// 正在认证、关联、握手：AP 在范围内，一般一两秒以内就连上（密码不对时 wpa_supplicant 会停用这个网络）
+    fn joining(&self) -> bool {
+        !self.disabled
+            && matches!(
+                self.state.as_str(),
+                "AUTHENTICATING" | "ASSOCIATING" | "ASSOCIATED" | "4WAY_HANDSHAKE" | "GROUP_HANDSHAKE"
+            )
+    }
 }
 
 pub fn parse_status(text: &str) -> StaStatus {
@@ -467,6 +476,8 @@ const AP_DOWN_POLLS: u32 = 2;
 const SCAN_FRESH: Duration = Duration::from_secs(60);
 /// 换网络以后至少过这么久，wpa_supplicant 停用了网络（TEMP-DISABLED）才算认证失败：刚换的那一两秒它可能还是上一份配置
 const AUTH_FAIL_AFTER: Duration = Duration::from_secs(6);
+/// 扫描回来时客户端接口正在握手：最多等这么久，看它连不连得上（发现 87）
+const JOIN_SETTLE: Duration = Duration::from_secs(3);
 
 /// 界面"连接"的结果里只从这里出来的原因码（explain、Diag 给的，Outcome::error）：界面按 code.<码> 翻译，
 /// privweb 的翻译测试按这张表查
@@ -578,6 +589,24 @@ impl State {
     fn connected(&mut self, ssid: &str) {
         self.backoff.remove(ssid);
         self.down_since = None;
+    }
+
+    /// 扫描回来、照结果换网络之前：要连的网络这期间又连上了就留着它（发现 87）。`routed` 是 uplink 表里已经有经
+    /// 客户端接口的默认路由。关联上了、还没拿到地址（真机上 DHCP 在关联以后还要一两秒）时也留着，重新计时：到时还没有
+    /// 地址，监视线程照常再换。留着时返回要记的日志
+    fn keep_after_scan(&mut self, st: StaStatus, routed: bool, now: Instant) -> Option<&'static str> {
+        let ssid = self.active.as_ref()?.ssid.clone();
+        if !st.connected() {
+            return None;
+        }
+        self.sta = Some(st);
+        if routed {
+            self.connected(&ssid);
+            Some("扫描期间 WiFi 上联连上了，不换网络")
+        } else {
+            self.down_since = Some(now);
+            Some("扫描期间 WiFi 上联重新关联上了，等它拿到地址，不换网络")
+        }
     }
 
     /// 监视线程的一轮：`up` 是关联上了、而且 uplink 表里有经客户端接口的默认路由
@@ -1104,17 +1133,20 @@ impl Daemon {
         // 扫描要几秒，这期间客户端接口可能自己连上了（上游的 AP 回来了）。扫描可能是在 AP 回来以前做的，结果里没有它：
         // 这时照扫描的结果换掉或者断开，就把刚连上的上联断了，还记着一次失败，几分钟里不再挑它（docs/sim-findings.md 发现 87）。
         // 连着就留着它
+        // 连着就留着它。CI 第 14 轮：AP 回来、客户端接口关联上了，DHCP 还没拿到地址时照旧被断开，所以只要关联上就留着；
+        // 正在握手的等它最多 JOIN_SETTLE
         if self.wl().active.is_some() {
-            let st = self.wlup_status();
+            let mut st = self.wlup_status();
+            let until = Instant::now() + JOIN_SETTLE;
+            while st.joining() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(500));
+                st = self.wlup_status();
+            }
             let dev = self.cfg.wifi_uplink_dev.clone().unwrap_or_default();
-            if st.connected() && Self::uplink_route_devs().contains(&dev) {
-                let mut w = self.wl();
-                if let Some(p) = w.active.clone() {
-                    log("扫描期间 WiFi 上联连上了，不换网络");
-                    w.connected(&p.ssid);
-                    w.sta = Some(st);
-                    return;
-                }
+            let routed = st.connected() && Self::uplink_route_devs().contains(&dev);
+            if let Some(msg) = self.wl().keep_after_scan(st, routed, Instant::now()) {
+                log(msg);
+                return;
             }
         }
         {
@@ -1453,6 +1485,37 @@ BSS 02:00:00:00:07:00(on wlup0)
         assert!(w.down_since.is_some() && w.backoff.contains_key("A"));
         assert_eq!(w.decide(sta("COMPLETED", false), true, t1 + POLL), Action::Nothing);
         assert!(w.down_since.is_none() && !w.backoff.contains_key("A"));
+    }
+
+    #[test]
+    fn a_network_that_reconnected_during_the_scan_is_kept() {
+        let t = Instant::now();
+        let mut w = State::new();
+        // 没有要连的网络：扫描的结果照用
+        assert_eq!(w.keep_after_scan(sta("COMPLETED", false), true, t), None);
+        w.active = Some(pick("A"));
+        // 断了 30 秒：记一次失败、扫描
+        assert_eq!(w.decide(sta("SCANNING", false), false, t), Action::Nothing);
+        assert_eq!(w.decide(sta("SCANNING", false), false, t + DOWN_SWITCH_AFTER), Action::Rescan);
+        assert!(w.backoff.contains_key("A"));
+        let t1 = t + DOWN_SWITCH_AFTER + POLL;
+        // 扫描回来时还没关联上：照扫描的结果换
+        assert_eq!(w.keep_after_scan(sta("SCANNING", false), false, t1), None);
+        // 关联上了、还没有地址：留着，重新计时，失败照记着；之后拿到地址，失败清掉
+        assert!(w.keep_after_scan(sta("COMPLETED", false), false, t1).is_some());
+        assert_eq!(w.down_since, Some(t1));
+        assert!(w.backoff.contains_key("A"));
+        assert_eq!(w.decide(sta("COMPLETED", false), false, t1 + DOWN_SWITCH_AFTER - POLL), Action::Nothing);
+        assert_eq!(w.decide(sta("COMPLETED", false), true, t1 + DOWN_SWITCH_AFTER - POLL), Action::Nothing);
+        assert!(w.down_since.is_none() && !w.backoff.contains_key("A"));
+        // 关联上了、有地址：留着，失败清掉
+        w.fail("A", t1);
+        assert!(w.keep_after_scan(sta("COMPLETED", false), true, t1).is_some());
+        assert!(w.down_since.is_none() && !w.backoff.contains_key("A"));
+        // 正在握手算 joining；密码不对被停用的不算
+        let disabled = StaStatus { disabled: true, ..sta("4WAY_HANDSHAKE", false) };
+        assert!(sta("4WAY_HANDSHAKE", false).joining() && !disabled.joining());
+        assert!(!sta("COMPLETED", false).joining() && !sta("SCANNING", false).joining());
     }
 
     #[test]

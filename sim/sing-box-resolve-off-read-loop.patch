@@ -1,0 +1,15 @@
+--- sing-box.orig/route/route.go
++++ sing-box/route/route.go
+@@ -432,6 +432,12 @@
+ 			}
+ 			return adapter.PreMatchResult{Action: adapter.PreMatchHijackDNS}
+ 		case *R.RuleActionResolve:
++			// PreMatch runs on the packet read loop of the TUN and of the endpoints: a lookup here
++			// stops every other flow until it returns (up to the DNS timeout). Leave named
++			// destinations to the connection path, which resolves on the connection's own goroutine.
++			if metadata.Destination.IsDomain() {
++				return continueResult
++			}
+ 			resolveErr := r.actionResolve(adapter.WithContext(ctx, &metadata), &metadata, action)
+ 			if resolveErr != nil {
+ 				r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] ", currentRule, " => ", action, ": ", resolveErr)

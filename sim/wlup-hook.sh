@@ -11,6 +11,7 @@
 #   conf         现在要连的网络（sim/net-hook.sh 按 netcfg 的输入写，五行：射频、名称、密码、隐藏、MAC）
 #   ap-down      有这个文件时 status 报同一射频上自己的 WiFi 没在发信标（ap_down=1）
 #   scan-delay   有这个文件时 scan 先等它写的秒数再输出（扫描期间网络回来了，发现 87）
+#   dhcp-delay   有这个文件时关联上以后过它写的秒数才配地址和默认路由（真机上 DHCP 在关联以后还要一两秒，CI 第 14 轮）
 #
 # status 顺手"连上"：conf 里的网络在 aps 里、密码对时给 wlup0 配地址 10.77.0.2/24，在 uplink 表里加一条经它的默认路由
 # （用 WiFi 上联时 net-hook.sh 撤掉了 eth0 的，数据真的经 wlup0 走）；对不上就撤掉。
@@ -46,9 +47,15 @@ sync() {
   [[ -e /sys/class/net/$DEV ]] || return 0
   if [[ $(assoc) == COMPLETED ]]; then
     ip link set "$DEV" up 2>/dev/null
+    # 关联上的时间记在 assoc-at；dhcp-delay 秒以后才"拿到地址"
+    [[ -f $D/assoc-at ]] || date +%s > "$D/assoc-at"
+    if [[ -f $D/dhcp-delay ]] && (( $(date +%s) - $(cat "$D/assoc-at") < $(cat "$D/dhcp-delay") )); then
+      return 0
+    fi
     ip addr replace 10.77.0.2/24 dev "$DEV" 2>/dev/null
     has_route || ip route add default via 10.77.0.1 dev "$DEV" onlink table "$TABLE" metric 500 2>/dev/null
   else
+    rm -f "$D/assoc-at"
     has_route && ip route del default via 10.77.0.1 dev "$DEV" table "$TABLE" 2>/dev/null
     ip addr flush dev "$DEV" 2>/dev/null
   fi

@@ -300,13 +300,14 @@ build_bins() {
   fi
   grep -qx 'release-keys=0' <<< "$info" && [[ -z $TEST_RELEASE_KEY ]] && log "注意：这个镜像没有发布公钥，不能升级引擎"
   grep -qx 'firmware-keys=0' <<< "$info" && [[ -z $TEST_RELEASE_KEY ]] && log "注意：这个镜像没有固件发布公钥，不能升级固件"
-  # 隧道程序 mask-tunnel（上游 sing-box 打上五个补丁编的，D95）。引擎升级的测试还要 -next、-unpatched 两个版本
+  # 隧道程序 mask-tunnel（上游 sing-box 打上六个补丁编的，D95）。引擎升级的测试还要 -next、-unpatched 两个版本
   # （sim/build-singbox.sh 一起编，D84）
   if [[ ! -x "$ENGINE_BIN" || ! -x "$ENGINE_BIN-next" || ! -x "$ENGINE_BIN-unpatched" \
       || "$REPO/sim/sing-box-name.patch" -nt "$ENGINE_BIN" \
       || "$REPO/sim/sing-tun-preconfigured.patch" -nt "$ENGINE_BIN" || "$REPO/sim/tailscale-derp-detour.patch" -nt "$ENGINE_BIN" \
       || "$REPO/sim/sing-tun-default-route-table.patch" -nt "$ENGINE_BIN" \
       || "$REPO/sim/sing-tun-flow-nat-ports.patch" -nt "$ENGINE_BIN" \
+      || "$REPO/sim/sing-box-resolve-off-read-loop.patch" -nt "$ENGINE_BIN" \
       || "$REPO/sim/build-singbox.sh" -nt "$ENGINE_BIN" ]]; then
     log "编译静态版的隧道程序（mask-tunnel）"
     mkdir -p "$OWRT/out"

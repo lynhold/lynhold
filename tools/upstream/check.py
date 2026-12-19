@@ -353,7 +353,7 @@ def check_singbox(fetch, rep: Report, pin: str) -> None:
     if same:
         v = same[-1][1:]
         rep.findings.append(Finding("sing-box", f"sing-box@{v}", f"sing-box {pin} 所在的系列有新的修订版 {v}（共 {len(same)} 个）",
-                                    "看上游的更新说明；有安全修复就按新版本重新编隧道程序（五个补丁要能打上）、跑全部测试、发布"))
+                                    "看上游的更新说明；有安全修复就按新版本重新编隧道程序（六个补丁要能打上）、跑全部测试、发布"))
     series = [v for v in newer if keys[v][0][:2] != cur[0][:2]]
     if series:
         v = series[-1][1:]

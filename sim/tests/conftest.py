@@ -43,7 +43,8 @@ def pytest_runtest_makereport(item, call):
     # 这里（另有 -rfE 的汇总）。准备和收尾出错（例如夹具恢复基线配置时健康检查没过）同样附上现场
     rep.sections.append(("失败的测试", f"{item.nodeid}（{rep.when}）\n{failure_message(rep)}"))
     # privd/engine.log：设备上的级别只记致命错误，另有引擎进程自己的输出（例如 Go 的 panic）
-    for name in ("privd.log", "doh.log", "privd/engine.log"):
+    # dns-8888.log：模拟世界的 8.8.8.8 收到的查询（经隧道的线路的 DNS 都到这里：问了什么名字、回了什么）
+    for name in ("privd.log", "doh.log", "privd/engine.log", "dns-8888.log"):
         f = RUN_DIR / name
         if f.exists():
             rep.sections.append((f"{name}（末尾）", "\n".join(f.read_text(errors="replace").splitlines()[-15:])))

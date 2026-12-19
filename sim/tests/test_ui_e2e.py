@@ -181,11 +181,13 @@ class Host:
             print("[client_http] 这时上联口上的包：\n" + cap2.communicate(timeout=15)[0])
             if pid_ and r_.stdout.strip() != "200" and privd_status().get("state") == "protected":
                 # 第 12 轮：这时 tun-out 设成了带 virtio 头的模式（tun_flags 0x5801，OpenConnect 这类端点让引擎打开 GSO），
-                # 包进了 TUN 却没人读，发送丢弃也不加。读 tun-out 的循环把包交给端点时是同步等写完的，像是卡在了那里。
+                # 包进了 TUN 却没人读，发送丢弃也不加（当时猜是交给端点时同步等写完，第 14 轮的调用栈否定了，
+                # docs/sim-findings.md 发现 89）。
                 # 第 13 轮：手机重试的几秒里引擎一个包也没读（这时上联口上只有 4 个到 4443 的 UDP 包），路由器自己请求的
                 # 3 秒里一下读走 107 个、只写回 1 个：读的循环时停时走，读到的也没有回音。所以只要路由器自己的请求也不通
-                # 就取调用栈（第 13 轮按"计数一个不变"判断，没取到）。只在 privd 报已保护时做（线路断着时请求本来就不通，不算）。引擎不处理 SIGQUIT：Go 按默认做法把所有
-                # goroutine 的调用栈写到标准错误（engine.log）再退出，这里只印和 TUN、端点有关的那几段。引擎退出以后
+                # 就取调用栈（第 13 轮按"计数一个不变"判断，没取到）。只在 privd 报已保护时做（线路断着时请求本来就不通，
+                # 不算）。引擎不处理 SIGQUIT：Go 按默认做法把所有 goroutine 的调用栈写到标准错误（engine.log）再退出，
+                # 这里只印和 TUN、端点、DNS 有关的那几段。引擎退出以后
                 # privd 照常处理（这个测试已经失败了）
                 elog_ = RUN_DIR / "privd" / "engine.log"
                 start_ = elog_.stat().st_size if elog_.exists() else 0
@@ -193,10 +195,23 @@ class Host:
                     os.kill(int(pid_), 3)  # SIGQUIT
                 time.sleep(2)
                 dump_ = elog_.read_bytes()[start_:].decode(errors="replace") if elog_.exists() else ""
-                keep_ = [g for g in dump_.split("\n\n") if re.search(r"sing-tun|openconnect|ForwardDispatcher", g)]
+                # 第 14 轮：读 TUN 的循环停在给新的流做路由时的 DNS 解析（PreMatch 的 resolve），所以把 DNS 那几段也留下。
+                # 只留函数名（去掉 runtime、internal/poll、文件行号和参数），20000 字以内放得下全部
+                keep_ = [g for g in dump_.split("\n\n")
+                         if re.search(r"sing-tun|openconnect|ForwardDispatcher|sing-box/dns|dns/transport|gonet", g)]
                 keep_.sort(key=lambda g: not re.search(r"NativeTun|tunLoop|BatchRead|Dispatch", g))  # 读 TUN 的在前
-                print(f"[client_http] 引擎的调用栈（共 {dump_.count('goroutine ')} 个 goroutine，和 TUN、端点有关的 "
-                      f"{len(keep_)} 个）：\n" + "\n\n".join(keep_)[:20000])
+
+                def brief(g: str) -> str:
+                    out = []
+                    for ln in g.splitlines():
+                        if ln.startswith("\t") or ln.startswith(("runtime.", "internal/poll.", "created by runtime")):
+                            continue
+                        out.append(re.sub(r" gp=0x\w+", "", ln) if ln.startswith("goroutine ")
+                                   else re.sub(r"\([^()]*\)$", "", ln))
+                    return "\n".join(out)
+
+                print(f"[client_http] 引擎的调用栈（共 {dump_.count('goroutine ')} 个 goroutine，和 TUN、端点、DNS 有关的 "
+                      f"{len(keep_)} 个）：\n" + "\n\n".join(brief(g) for g in keep_)[:20000])
             print("[client_http] 重试时上联口上的包：\n" + cap.communicate(timeout=15)[0])
         return got
 

@@ -98,7 +98,7 @@ def restart_privd(net_hook: bool) -> None:
 @pytest.fixture(scope="module", autouse=True)
 def wifi_world():
     D.mkdir(exist_ok=True)
-    for f in ("conf", "scan", "aps", "ap-down", "scan-delay", "attach-fail"):
+    for f in ("conf", "scan", "aps", "ap-down", "scan-delay", "dhcp-delay", "assoc-at", "attach-fail"):
         (D / f).unlink(missing_ok=True)
     ns("router", "ip", "link", "del", DEV)
     ns("router", "ip", "link", "add", DEV, "type", "veth", "peer", "name", PEER, "netns", "ms-isp", check=True)
@@ -118,7 +118,7 @@ def wifi_world():
     restart_privd(net_hook=False)
     ns("router", "ip", "link", "del", DEV)
     wired_back()
-    for f in ("conf", "scan", "aps", "ap-down", "scan-delay"):
+    for f in ("conf", "scan", "aps", "ap-down", "scan-delay", "dhcp-delay", "assoc-at"):
         (D / f).unlink(missing_ok=True)
 
 
@@ -225,15 +225,19 @@ def test_a_lost_network_is_replaced_by_another_remembered_one(wired):
         assert secret not in log, f"日志里有 {secret}"
 
 
-def test_network_back_during_a_rescan_stays_connected(wired):
+@pytest.mark.parametrize("dhcp_delay", [0, 4], ids=["lease_with_association", "lease_after_association"])
+def test_network_back_during_a_rescan_stays_connected(wired, dhcp_delay):
     """要连的网络断了 30 秒，privd 扫描、准备换网络。扫描的结果是网络回来以前的（里面没有它），扫描期间它回来了、
     客户端接口又连上了：留着它，不断开（发现 87：CI 第 11 轮的 WiFi 测试里，上游 AP 回来 3 秒以后上联被断开，
-    还记了一次失败，2 分钟里没有再连）"""
+    还记了一次失败，2 分钟里没有再连）。第二种：扫描回来时关联上了、DHCP 还没拿到地址（真机上要一两秒），同样留着
+    （CI 第 14 轮：只认"关联上而且有默认路由"时照旧被断开）"""
     assert connect(LOBBY, LOBBY_KEY)["error"] is None
     wait_protected()
     log_at = len((RUN_DIR / "privd.log").read_text())
     calls_at = len((D / "log").read_text().splitlines())
     try:
+        if dhcp_delay:
+            (D / "dhcp-delay").write_text(str(dhcp_delay))
         (D / "scan-delay").write_text("8")
         set_air()  # 附近什么都没有：Hotel Lobby 断了，之后的扫描结果里也没有它
         started = wait_until(lambda: "scan" in (D / "log").read_text().splitlines()[calls_at:], timeout=60)
@@ -241,12 +245,14 @@ def test_network_back_during_a_rescan_stays_connected(wired):
         # 扫描还没回来：网络回来了（扫描的结果照旧是空的）
         (D / "aps").write_text(f"{LOBBY}\t{LOBBY_KEY}\n")
         # 扫描回来以后二选一：留着连上的（"扫描期间……连上了"），或者照扫描的结果断开（"先断开"）
-        assert wait_until(lambda: re.search("扫描期间 WiFi 上联连上了|先断开", (RUN_DIR / "privd.log").read_text()[log_at:]),
+        assert wait_until(lambda: re.search("扫描期间 WiFi 上联|先断开", (RUN_DIR / "privd.log").read_text()[log_at:]),
                           timeout=30), (RUN_DIR / "privd.log").read_text()[log_at:]
     finally:
         (D / "scan-delay").unlink(missing_ok=True)
+        (D / "dhcp-delay").unlink(missing_ok=True)
     log = (RUN_DIR / "privd.log").read_text()[log_at:]
     assert "先断开" not in log and "改连" not in log, log
+    assert ("等它拿到地址" in log) == bool(dhcp_delay), log
     assert conf() and conf()[1] == LOBBY, conf()
     wait_protected()
     assert wlup()["connected"] and wlup()["current"] == LOBBY, wlup()

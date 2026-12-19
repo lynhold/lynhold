@@ -95,7 +95,7 @@ jobs:
             sim/bin/mask-tunnel
             sim/bin/mask-tunnel-next
             sim/bin/mask-tunnel-unpatched
-          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: 编译隧道程序（mask-tunnel）
         if: steps.singbox.outputs.cache-hit != 'true'
@@ -189,7 +189,7 @@ jobs:
             ${{ env.OWRT }}/out/mask-tunnel
             ${{ env.OWRT }}/out/mask-tunnel-next
             ${{ env.OWRT }}/out/mask-tunnel-unpatched
-          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/*.patch') }}
 
       # 自己编的内核模块（kmod-tpm-crb，D82，firmware/build-kmods.sh）：键里有发行版版本和配方的哈希，
       # 换了发行版或改了配方就重新编（脚本自己还按同样的规则找输出目录，build.sh 再核对内核包）
@@ -349,7 +349,7 @@ jobs:
             sim/bin/mask-tunnel
             sim/bin/mask-tunnel-next
             sim/bin/mask-tunnel-unpatched
-          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: 编译隧道程序（mask-tunnel）
         if: steps.singbox.outputs.cache-hit != 'true'
@@ -406,7 +406,7 @@ jobs:
             ${{ env.OWRT }}/out/mask-tunnel
             ${{ env.OWRT }}/out/mask-tunnel-next
             ${{ env.OWRT }}/out/mask-tunnel-unpatched
-          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/sing-box-name.patch', 'sim/sing-tun-preconfigured.patch', 'sim/sing-tun-default-route-table.patch', 'sim/sing-tun-flow-nat-ports.patch', 'sim/tailscale-derp-detour.patch') }}
+          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: OpenWrt 版本
         run: |

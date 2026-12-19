@@ -13,7 +13,7 @@
 #   build-info/                这次构建的情况（版本、哈希、软件源的版本、Go 模块、OpenWrt 软件包的表）
 #   project/                   本项目自己的源代码：构建用的那个提交的 git archive（lynhold-<提交>.tar）
 #   mask-tunnel/               隧道程序 mask-tunnel（本项目改过的 sing-box，D95）的源代码：上游的源代码（sing-box 和打了
-#                              补丁的两个模块，Go 模块代理上的原样 zip）、本项目的五个补丁和构建脚本（sim/，和仓库里一样
+#                              补丁的两个模块，Go 模块代理上的原样 zip）、本项目的六个补丁和构建脚本（sim/，和仓库里一样
 #                              的布局）、Go 工具链的版本、全部 Go 模块和校验和
 #   xray/                      Xray（D124，上游原样编的，MPL-2.0）：上游的源代码（Go 模块代理上的原样 zip）、构建脚本
 #                              （sim/build-xray.sh）、Go 工具链的版本、全部 Go 模块和校验和
@@ -94,7 +94,7 @@ UPSTREAM=${SBVER%-mask*}
 S="$B/mask-tunnel"
 mkdir -p "$S/upstream" "$S/sim"
 module_zip github.com/sagernet/sing-box "v$UPSTREAM" "$S/upstream/github.com_sagernet_sing-box@v$UPSTREAM.zip"
-# 主模块（sing-box 本身）的补丁：改名（sing-box-name.patch）
+# 主模块（sing-box 本身）的补丁：改名（sing-box-name.patch）、PreMatch 不在读包的循环里解析（发现 89）
 for p in "$REPO"/sim/sing-box-*.patch; do install -m 644 "$p" "$S/sim/"; done
 # 打了补丁的模块（go version -m 里 "=> ../x"）：上游的原样 zip，加上本项目的补丁
 awk -F'\t' '$2=="dep"{p=$3; v=$4} $2=="=>"{print p, v}' "$BI" | while read -r mod ver; do
@@ -113,8 +113,9 @@ cat > "$S/SOURCES.txt" <<EOF
 mask-tunnel $SBVER: a modified version of sing-box v$UPSTREAM (https://github.com/SagerNet/sing-box,
 module github.com/sagernet/sing-box), built by this project with the patches in sim/ applied to the
 modules in upstream/ (sim/build-singbox.sh applies them with patch -p1 --fuzz=0 and builds the
-program). sim/sing-box-name.patch renames the program to mask-tunnel; the other patches change
-sing-tun and the Tailscale fork used by sing-box. The script also raises some Go modules above the
+program). sim/sing-box-name.patch renames the program to mask-tunnel and the other
+sim/sing-box-*.patch files change sing-box itself; the remaining patches change sing-tun and the
+Tailscale fork used by sing-box. The script also raises some Go modules above the
 versions required by the upstream go.mod (security fixes, listed in the script as BUMPS); modules.txt
 has the versions built into the program.
 

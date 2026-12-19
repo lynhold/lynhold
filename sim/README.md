@@ -61,7 +61,7 @@ sudo apt-get install -y iproute2 nftables tcpdump dnsmasq-base curl dnsutils net
 pip install pytest scapy cryptography
 ```
 
-编译隧道程序 mask-tunnel（上游 sing-box 打上五个补丁，输出到 `sim/bin/mask-tunnel`，补丁见脚本开头和 docs/sim-findings.md 发现 1、27、28；D95：改过的版本不叫 sing-box），和 Headscale（输出到 `sim/bin/headscale`）：
+编译隧道程序 mask-tunnel（上游 sing-box 打上六个补丁，输出到 `sim/bin/mask-tunnel`，补丁见脚本开头和 docs/sim-findings.md 发现 1、27、28、89；D95：改过的版本不叫 sing-box），和 Headscale（输出到 `sim/bin/headscale`）：
 
 ```bash
 sim/build-singbox.sh
