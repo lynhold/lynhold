@@ -1088,7 +1088,7 @@ privd 按事务执行（期望状态 → 差异 → 原子提交，§11.3）：
   - sing-box：`tuic`、`anytls`、`hysteria`、`snell`、`shadowsocks` 的 `plugin`、`plugin_opts`、`udp_over_tcp`。`shadowtls` 出站和以它为 `detour` 的 `shadowsocks` 出站合成一个节点，地址和端口取 shadowtls 出站的；单独的 shadowtls 出站不算节点。
   - SIP008：`plugin`、`plugin_opts`。
   - QUIC 类（TUIC、Hysteria）带 ECH 的跳过（`ech_unsupported`），和 Hysteria2 一样：引擎在 QUIC 上不支持 ECH，照常连会把真正的域名明文发出去。
-- **引擎**：sing-box 的 `tuic`、`anytls`、`hysteria`、`snell`、`shadowsocks` 出站。AnyTLS 的 TLS 和 Trojan 一样（uTLS、ECH）；TUIC、Hysteria 的 TLS 在 QUIC 里，没有 uTLS。Shadowsocks + ShadowTLS 是两个出站：Shadowsocks 出站的 `detour` 指向 `<标签>.stls`，那个 shadowtls 出站（版本 3，uTLS）连服务器，前一跳的 `detour` 写在它上面。
+- **引擎**：sing-box 的 `tuic`、`anytls`、`hysteria`、`snell`、`shadowsocks` 出站。AnyTLS 的 TLS 和 Trojan 一样（uTLS、ECH）；TUIC、Hysteria 的 TLS 在 QUIC 里，没有 uTLS。Shadowsocks + ShadowTLS 是两个出站：Shadowsocks 出站的 `detour` 指向 `<标签>.stls`，那个 shadowtls 出站（版本 3，uTLS）连服务器，前一跳的 `detour` 写在它上面。Hysteria 出站关掉路径 MTU 探测（`disable_path_mtu_discovery`）：它的 Brutal 拥塞窗口在 RTT 很短时比一个探测包还小，探测包丢了不触发重传，连接会一直只发 ACK（sim-findings 发现 84）。
 - **guard**：TUIC 是到节点端口的 UDP；Hysteria 是 UDP，加端口跳跃的段；AnyTLS、Snell 是 TCP（UDP 都经这条 TCP）；Shadowsocks 带插件时 TCP 和 UDP 都有（插件只管 TCP，UDP 照常直接发往同一端口，和 mihomo、shadowsocks-libev 一样）；Shadowsocks + ShadowTLS 只有 TCP。
 - **承载 UDP（§8.5）**：Shadowsocks + ShadowTLS 没开 `udp_over_tcp` 时不承载 UDP：线路上客户端的 UDP 立刻被拒绝，应用改用 TCP（已有的做法），线路上提示 `chain_tcp_only`（注意：语音通话、部分游戏会受影响）。其余都承载。
 - **检查和提示**：

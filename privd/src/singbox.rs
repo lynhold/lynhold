@@ -1174,9 +1174,13 @@ fn node_outbound(n: &Node, tag: &str, addr: IpAddr, detour: Option<&str>) -> Val
             "tls": tls_json(tls, &Transport::Tcp),
         }),
         Protocol::Hysteria { auth, server_name, alpn, obfs, up_mbps, down_mbps, hop_ports, certificate, insecure } => {
+            // 关掉路径 MTU 探测（发现 84）：Hysteria v1 用 Brutal 拥塞控制，窗口是 上行速率 × RTT × 2。
+            // RTT 很短、上行设得低时，窗口比一个 MTU 探测包还小；探测包丢了不会触发重传计时，
+            // 它又一直占着窗口，这条 QUIC 连接从此只发 ACK，直到空闲超时。带混淆时 1436 字节以上的探测包
+            // 总是丢（对端按 1452 字节读，混淆多出的 16 字节被截掉）。
             let mut o = json!({
                 "type": "hysteria", "tag": tag, "server": server, "server_port": n.port,
-                "up_mbps": up_mbps, "down_mbps": down_mbps,
+                "up_mbps": up_mbps, "down_mbps": down_mbps, "disable_path_mtu_discovery": true,
                 "tls": quic_tls_json(server_name, alpn, "hysteria", certificate.as_ref(), *insecure),
             });
             if !auth.is_empty() {
@@ -1447,7 +1451,7 @@ mod tests {
             out(hy),
             json!({
                 "type": "hysteria", "tag": "t", "server": "203.0.113.5", "server_port": 443,
-                "up_mbps": 10, "down_mbps": 50, "auth_str": "a", "obfs": "xplus",
+                "up_mbps": 10, "down_mbps": 50, "disable_path_mtu_discovery": true, "auth_str": "a", "obfs": "xplus",
                 "server_ports": ["20000:20100"], "hop_interval": "30s",
                 "tls": { "enabled": true, "server_name": "h.example", "alpn": ["hysteria"], "insecure": true },
             })
