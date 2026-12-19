@@ -1043,6 +1043,19 @@ fn xray_share_links() {
     );
     assert_eq!(skip1(format!("{base}&extra=%7Bx#A")), "xhttp_option_invalid");
     assert_eq!(skip1(format!("{base}&mode=fast#A")), "xhttp_mode_unsupported:fast");
+    // 取值 Xray 不认的、只有 packet-up 能用的：一个这样的节点会让整份 Xray 配置过不了预校验，导入时就跳过
+    assert_eq!(
+        skip1(format!("{base}&extra={}#A", pct(r#"{"scMaxEachPostBytes":"0-1000"}"#))),
+        "xhttp_option_unsupported:scMaxEachPostBytes"
+    );
+    assert_eq!(
+        skip1(format!("{base}&extra={}#A", pct(r#"{"uplinkHTTPMethod":"GET"}"#))),
+        "xhttp_option_unsupported:uplinkHTTPMethod"
+    );
+    assert!(reasons(
+        &parse(&format!("{base}&mode=packet-up&extra={}#A", pct(r#"{"uplinkHTTPMethod":"GET"}"#))).unwrap()
+    )
+    .is_empty());
     // finalmask 只接 mKCP 的
     assert_eq!(skip1(format!("{base}&fm={}#A", pct(r#"{"tcp":[{"type":"fragment"}]}"#))), "finalmask_unsupported");
 

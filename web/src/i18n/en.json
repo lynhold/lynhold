@@ -458,6 +458,7 @@
  "issue.chain_tcp_only": "This line carries TCP only and refuses UDP connections. Web pages and most apps work as usual; voice calls and some games may be affected.",
  "issue.chain_too_long": "A line has at most 8 hops.",
  "issue.chain_too_many": "There are more lines than the limit of about 1,000.",
+ "issue.credential_invalid": "The password, key or UUID is malformed.",
  "issue.credential_missing": "A required field such as the password, key or server name is missing.",
  "issue.ech_config_invalid": "The ECH configuration is malformed or contains no configuration the tunnel program can use.",
  "issue.ech_config_missing": "ECH is enabled, but the ECH configuration is missing.",

@@ -546,6 +546,29 @@ def test_import_xray_links_and_use_them():
     assert nodes["XH"]["tls"]["cert_sha256"] == [L1_SHA256]
 
 
+def test_import_skips_nodes_the_engines_refuse():
+    """发现 93：订阅里混着写错的节点（Xray 不认的 XHTTP 选项、两个引擎都不认的 REALITY short_id 和公钥、TUIC 的 UUID）。
+    两个引擎遇到一个这样的节点就拒绝整份配置，所以导入时逐个跳过、写明原因，好的节点照常导入、能用"""
+    extra = urllib.parse.quote(json.dumps({"xPaddingPlacement": "nowhere"}))
+    real = f"vless://{VL}@{A}:9483?security=reality&sni=www.site.test&fp=chrome&type=tcp&pbk="
+    bad = [
+        XHTTP_LINK.replace("#XH", f"&extra={extra}#BAD-XHTTP"),
+        f"{real}{REALITY['public_key']}&sid=012#BAD-SID",
+        f"{real}{REALITY['public_key']}&sid=0123456789abcdef01#LONG-SID",
+        f"{real}abc&sid=01#BAD-PBK",
+        f"tuic://not-a-uuid:pw@{A}:443?sni=a.example&alpn=h3#BAD-TUIC",
+    ]
+    r = ctl("import", "--apply", input="\n".join([*bad, XHTTP_LINK]), check=False)
+    assert r["ok"] and r["import"]["applied"], r
+    p = r["import"]
+    assert [a["name"] for a in p["added"]] == ["XH"], p
+    assert {s["name"]: s["reason"] for s in p["skipped"]} == {
+        "BAD-XHTTP": "xhttp_option_unsupported:xPaddingPlacement", "BAD-SID": "credential_invalid",
+        "LONG-SID": "credential_invalid", "BAD-PBK": "credential_invalid", "BAD-TUIC": "credential_invalid"}, p
+    sim("switch-line", p["chain"])
+    assert wait_until(lambda: client_http() == A, timeout=10)
+
+
 def restart_privd(env: dict | None = None) -> None:
     pid = RUN_DIR / "privd.pid"
     if pid_alive(pid):

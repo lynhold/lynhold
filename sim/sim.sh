@@ -33,6 +33,8 @@ SINGBOX="${SINGBOX:-$SIM_DIR/bin/mask-tunnel}"
 # XRAY_OLD 是上一个大版本（v25），当作还没升级的旧服务端。SIM_NO_XRAY=1 时 privd 不带 --xray 启动（设备上没有 Xray 的情形）
 XRAY="${XRAY:-$SIM_DIR/bin/xray}"
 XRAY_OLD="${XRAY_OLD:-$SIM_DIR/bin/xray-old}"
+# VPS 上的 Xray 服务端用哪个程序：默认和路由器上的一样；升级 Xray 时指到升级前的版本，核对新客户端连得上旧服务端
+XRAY_SERVER="${XRAY_SERVER:-$XRAY}"
 SIM_NO_XRAY="${SIM_NO_XRAY:-}"
 PYTHON="${PYTHON:-$(command -v python3)}"
 PRIVD="${PRIVD:-$REPO_DIR/target/debug/privd}"        # cargo build 生成
@@ -330,7 +332,7 @@ EOF
 # uid 1002 的遗留进程，各命名空间共用一个进程号空间，服务端不能也用这个 uid。配置里证书的相对路径从
 # XRAY_LOCATION_CERT（sim/conf）算起
 start_vps_xray() {
-  local bin=$XRAY
+  local bin=$XRAY_SERVER
   [[ $1 == *-old ]] && bin=$XRAY_OLD
   [[ -x "$bin" ]] || { log "缺少 Xray：$bin（先运行 sim/build-xray.sh）"; return 1; }
   spawn "ms-vps${1%%-*}" "vps$1-xray" env XRAY_LOCATION_CERT="$SIM_DIR/conf" "$bin" run -c "$SIM_DIR/conf/xray-$1.json"

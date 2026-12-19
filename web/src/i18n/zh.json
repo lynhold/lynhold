@@ -458,6 +458,7 @@
  "issue.chain_tcp_only": "该线路仅转发 TCP，UDP 连接会被拒绝：网页和多数应用照常使用，语音通话、部分游戏可能受影响。",
  "issue.chain_too_long": "线路最多 8 跳。",
  "issue.chain_too_many": "线路数量超出上限（约 1000 条）。",
+ "issue.credential_invalid": "密码、密钥或 UUID 的格式有误。",
  "issue.credential_missing": "缺少密码、密钥或服务器名等必填项。",
  "issue.ech_config_invalid": "ECH 配置格式有误，或其中无隧道程序可用的配置。",
  "issue.ech_config_missing": "已启用 ECH，但缺少 ECH 配置。",

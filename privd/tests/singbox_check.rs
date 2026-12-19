@@ -138,3 +138,66 @@ fn with_fast_path(m: &privd::model::Model) -> privd::model::Model {
     m.split_rules.clear();
     m
 }
+
+/// 边界上的取值：privd 的检查放行的，引擎必须都接受（发现 93）。写错的 REALITY 公钥、short_id 和 TUIC 的 UUID
+/// 会让引擎拒绝整份配置（short_id 太长时直接崩溃）
+#[test]
+fn sing_box_accepts_what_check_accepts() {
+    use privd::model::{Protocol, Transport};
+    let Ok(bin) = std::env::var("SINGBOX") else {
+        eprintln!("未设置 SINGBOX，跳过");
+        return;
+    };
+    let path = std::env::temp_dir().join(format!("privd-check-values-{}.json", std::process::id()));
+    let mut wrong = Vec::new();
+    let (mut accepted, mut rejected) = (0, 0);
+    let mut try_one = |m: &privd::model::Model, what: String| {
+        if privd::check::has_errors(&privd::check::check(m)) {
+            rejected += 1;
+            return;
+        }
+        accepted += 1;
+        let opt = Options { clash_secret: "s".into(), ctl_password: "p".into(), ..Options::default() };
+        let cfg = generate(m, &opt).expect("检查通过的模型");
+        std::fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
+        let out = Command::new(&bin).args(["check", "-c"]).arg(&path).output().unwrap();
+        if !out.status.success() {
+            let e = String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("").to_string();
+            wrong.push(format!("{what}：{e}"));
+        }
+    };
+
+    let reality = |p: &Protocol| matches!(p, Protocol::VlessReality { transport: Transport::Tcp, .. });
+    let (m, i) = common::model_with(reality);
+    let pk = "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0";
+    for (key, sid) in [
+        (pk, ""),
+        (pk, "01"),
+        (pk, "0123456789ABCDEF"),
+        (pk, "0"),
+        (pk, "zz"),
+        (pk, "0123456789abcdef01"),
+        ("abc", "01"),
+        (&format!("{pk}="), "01"),
+        (&format!("{pk}AAAA"), "01"),
+        (&pk.replace('-', "+"), "01"),
+    ] {
+        let mut m = m.clone();
+        let Protocol::VlessReality { public_key, short_id, .. } = &mut m.nodes[i].protocol else { unreachable!() };
+        (*public_key, *short_id) = (key.into(), sid.into());
+        try_one(&m, format!("public_key={key} short_id={sid}"));
+    }
+
+    let (m, i) = common::model_with(|p| matches!(p, Protocol::Tuic { .. }));
+    let id = "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
+    for u in [id.to_string(), id.replace('-', ""), id.to_uppercase(), "u".into(), "x".repeat(32), format!("{id}0")] {
+        let mut m = m.clone();
+        let Protocol::Tuic { uuid, .. } = &mut m.nodes[i].protocol else { unreachable!() };
+        *uuid = u.clone();
+        try_one(&m, format!("tuic uuid={u}"));
+    }
+
+    std::fs::remove_file(&path).ok();
+    assert!(wrong.is_empty(), "privd 放行、引擎拒绝（{} 种）：\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!((accepted, rejected), (6, 10));
+}

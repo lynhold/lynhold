@@ -759,3 +759,17 @@ fn split_rules(r: &mut Rng, n_chains: usize) -> Vec<SplitRule> {
         })
         .collect()
 }
+
+/// 随机模型里第一个有这种节点、而且节点用在线路里的；返回模型和节点的位置
+pub fn model_with(want: impl Fn(&Protocol) -> bool) -> (Model, usize) {
+    for seed in 0..2000 {
+        let m = model(seed);
+        for (i, n) in m.nodes.iter().enumerate() {
+            let used = m.chains.iter().flat_map(|c| &c.hops).filter_map(|g| m.group(g));
+            if want(&n.protocol) && used.into_iter().any(|g| g.members.contains(&n.id)) {
+                return (m, i);
+            }
+        }
+    }
+    panic!("随机模型里没有要的节点");
+}

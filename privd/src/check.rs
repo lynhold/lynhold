@@ -655,6 +655,18 @@ fn check_tailscale(n: &Node, out: &mut Vec<Issue>) {
     }
 }
 
+/// UUID 的标准写法：32 个十六进制字符，或者带四个 `-` 的 36 个字符
+fn uuid_ok(s: &str) -> bool {
+    let hex = |s: &str| s.bytes().all(|b| b.is_ascii_hexdigit());
+    match s.len() {
+        32 => hex(s),
+        36 => {
+            s.split('-').map(str::len).eq([8, 4, 4, 4, 12]) && s.split('-').all(hex)
+        }
+        _ => false,
+    }
+}
+
 fn check_node(n: &Node, out: &mut Vec<Issue>) {
     use Level::*;
     if n.protocol.is_tailscale() {
@@ -685,11 +697,19 @@ fn check_node(n: &Node, out: &mut Vec<Issue>) {
             }
             check_ss_extras(n, plugin.as_ref(), shadow_tls.as_ref(), *udp_over_tcp, out);
         }
-        Protocol::VlessReality { uuid, server_name, public_key, fingerprint, transport, .. } => {
+        Protocol::VlessReality { uuid, server_name, public_key, short_id, fingerprint, transport, .. } => {
             for (f, v) in [("uuid", uuid), ("server_name", server_name), ("public_key", public_key)] {
                 if empty(v) {
                     out.push(Issue::new(Error, "credential_missing", &n.id, f));
                 }
+            }
+            // 公钥是 32 字节的 base64url（不带 =），short_id 是最多 8 字节的十六进制：写错时两个引擎都拒绝整份配置
+            // （short_id 太长时隧道程序直接崩溃）
+            if !empty(public_key) && crate::xray::b64url(public_key).is_none_or(|k| k.len() != 32) {
+                out.push(Issue::new(Error, "credential_invalid", &n.id, "public_key"));
+            }
+            if short_id.len() > 16 || short_id.len() % 2 != 0 || !short_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                out.push(Issue::new(Error, "credential_invalid", &n.id, "short_id"));
             }
             if !fingerprint_ok(fingerprint) {
                 out.push(Issue::new(Error, "tls_fingerprint_unsupported", &n.id, fingerprint.clone()));
@@ -743,6 +763,10 @@ fn check_node(n: &Node, out: &mut Vec<Issue>) {
                 if empty(v) {
                     out.push(Issue::new(Error, "credential_missing", &n.id, f));
                 }
+            }
+            // TUIC 把 UUID 的 16 个字节发给服务器，隧道程序只认标准的写法
+            if !empty(uuid) && !uuid_ok(uuid) {
+                out.push(Issue::new(Error, "credential_invalid", &n.id, "uuid"));
             }
             if !TUIC_CC.contains(&congestion_control.as_str()) {
                 out.push(Issue::new(Error, "tuic_option_invalid", &n.id, congestion_control.clone()));
@@ -935,6 +959,7 @@ fn xray_transport_ok(t: &Transport) -> bool {
                 && x::XHTTP_MODES.contains(&mode.as_str())
                 && extra.len() <= 32
                 && extra.iter().all(|(k, v)| x::xhttp_extra_ok(k, v))
+                && x::xhttp_extra_conflict(mode, extra).is_none()
         }
         Transport::Kcp { masks, mtu, tti, uplink_capacity, downlink_capacity, .. } => {
             let masks_ok = masks.len() <= 8
@@ -947,7 +972,7 @@ fn xray_transport_ok(t: &Transport) -> bool {
                 });
             masks_ok
                 && mtu.is_none_or(|m| (576..=1460).contains(&m))
-                && tti.is_none_or(|t| (10..=5000).contains(&t))
+                && tti.is_none_or(|t| (10..=1000).contains(&t))
                 && [uplink_capacity, downlink_capacity].iter().all(|c| c.is_none_or(|c| c <= 100_000))
         }
         Transport::TcpHttp { path, host } => {
@@ -1003,10 +1028,16 @@ fn check_xray(n: &Node, out: &mut Vec<Issue>) {
         if xray && !x::FINGERPRINTS.contains(&fp) {
             out.push(Issue::new(Error, "tls_fingerprint_unsupported", &n.id, fp));
         }
-        if spider_x.as_deref().is_some_and(|s| !s.starts_with('/') || !tls_text_ok(s))
+        if spider_x.as_deref().is_some_and(|s| !x::spider_x_ok(s))
             || mldsa65_verify.as_deref().is_some_and(|k| !x::mldsa65_ok(k))
         {
             out.push(Issue::new(Error, "tls_invalid", &n.id, "reality"));
+        }
+    }
+    // Xray 把 1–30 字节的任意字符串换算成 UUID，更长的只认标准的写法
+    if let Protocol::Vless { uuid, .. } | Protocol::VlessReality { uuid, .. } | Protocol::Vmess { uuid, .. } = p {
+        if xray && uuid.len() > 30 && !uuid_ok(uuid) {
+            out.push(Issue::new(Error, "credential_invalid", &n.id, "uuid"));
         }
     }
     if let Protocol::Vless { encryption: Some(e), .. } | Protocol::VlessReality { encryption: Some(e), .. } = p {

@@ -192,7 +192,8 @@ fetch() {
   (( ${#files[@]} )) || files=("$IB_NAME.tar.zst" "$TC_NAME.tar.zst")
   mkdir -p "$OWRT"
   cd "$OWRT"
-  [[ -f sha256sums ]] || curl -fsS -O "$BASE/sha256sums"
+  # 换了 OpenWrt 的版本以后，留在 $OWRT 里的 sha256sums 还是上一版的（没有这一版的文件名），要重新下载
+  grep -qsF -- "-$VER-" sha256sums || curl -fsS -O "$BASE/sha256sums"
   for f in "${files[@]}"; do
     [[ -f "$f" ]] || { log "下载 $f"; curl -fsS -O "$BASE/$f"; }
     grep " \*\?$f\$" sha256sums | sha256sum -c --quiet -
@@ -420,7 +421,7 @@ engine_version() {
 
 # 固件里的 Xray（D124）：上游 Xray-core 原样编的，装在 /usr/bin/xray，以 xray 用户（1002）运行
 XRAY_BIN="$OWRT/out/xray"
-# 它报的版本（`xray version` 第一行 "Xray 26.11.9 (Xray, Penetrates Everything.) ..." 的第二个词）
+# 它报的版本（`xray version` 第一行 "Xray 26.12.22 (Xray, Penetrates Everything.) ..." 的第二个词）
 xray_version() {
   "$XRAY_BIN" version | sed -n '1s/^Xray \([0-9][0-9.]*\) .*/\1/p'
 }

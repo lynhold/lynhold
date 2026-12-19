@@ -149,6 +149,9 @@ fn xhttp(path: Option<&str>, mut host: Option<String>, x: &XrayOpts) -> Result<T
     if !crate::xray::XHTTP_MODES.contains(&mode.as_str()) {
         return Err(format!("xhttp_mode_unsupported:{}", short(&mode)));
     }
+    if let Some(k) = crate::xray::xhttp_extra_conflict(&mode, &extra) {
+        return Err(format!("xhttp_option_unsupported:{k}"));
+    }
     Ok(Transport::Xhttp { path: norm_path(path.as_deref().unwrap_or("")), host, mode, extra })
 }
 

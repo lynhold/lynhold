@@ -1,5 +1,5 @@
 //! Xray 插件（L7，D124，DESIGN.md §9"Xray 插件的做法"、§10.1）：交给 Xray 的节点的校验规则（XHTTP 的选项、
-//! mKCP 的伪装、VLESS Encryption 的串、指纹），和导入时旧写法的换算。规则按 Xray v26.11.9 的源码定
+//! mKCP 的伪装、VLESS Encryption 的串、指纹），和导入时旧写法的换算。规则按 Xray v26.12.22 的源码定
 //! （infra/conf/transport_method.go、transport_finalmask.go、vless.go、xray.go，transport/internet/tls/tls.go）。
 
 use crate::check::{has_errors, Issue, Level};
@@ -29,6 +29,10 @@ pub const XHTTP_MODES: &[&str] = &["auto", "packet-up", "stream-up", "stream-one
 enum Kind {
     /// 非负整数，或者 "a-b" 的范围（Xray 的 Int32Range）
     Range,
+    /// 同上，但是要么整个是 0（用默认值），要么从 1 起（Xray 拒绝 "0-100"）
+    Positive,
+    /// 只能是这几个值之一（分大小写，和 Xray 一样）
+    OneOf(&'static [&'static str]),
     Int,
     Bool,
     /// 短的标识：字母、数字、`-`、`_`、`.`，最长 64
@@ -37,28 +41,31 @@ enum Kind {
     Xmux,
 }
 
+/// 会话标识、序号放在哪里
+const XHTTP_PLACEMENTS: &[&str] = &["path", "cookie", "header", "query"];
+
 const XHTTP_EXTRA: &[(&str, Kind)] = &[
     ("headers", Kind::Headers),
-    ("xPaddingBytes", Kind::Range),
+    ("xPaddingBytes", Kind::Positive),
     ("xPaddingObfsMode", Kind::Bool),
     ("xPaddingKey", Kind::Word),
     ("xPaddingHeader", Kind::Word),
-    ("xPaddingPlacement", Kind::Word),
-    ("xPaddingMethod", Kind::Word),
+    ("xPaddingPlacement", Kind::OneOf(&["cookie", "header", "query", "queryInHeader"])),
+    ("xPaddingMethod", Kind::OneOf(&["repeat-x", "tokenish"])),
     ("uplinkHTTPMethod", Kind::Word),
-    ("sessionIDPlacement", Kind::Word),
+    ("sessionIDPlacement", Kind::OneOf(XHTTP_PLACEMENTS)),
     ("sessionIDKey", Kind::Word),
     // v26.3.27 以前的名字（旧的面板生成的链接里有）：生成配置时换成上面两个（XHTTP_RENAMED）
-    ("sessionPlacement", Kind::Word),
+    ("sessionPlacement", Kind::OneOf(XHTTP_PLACEMENTS)),
     ("sessionKey", Kind::Word),
-    ("seqPlacement", Kind::Word),
+    ("seqPlacement", Kind::OneOf(XHTTP_PLACEMENTS)),
     ("seqKey", Kind::Word),
-    ("uplinkDataPlacement", Kind::Word),
+    ("uplinkDataPlacement", Kind::OneOf(&["auto", "body", "cookie", "header"])),
     ("uplinkDataKey", Kind::Word),
     ("uplinkChunkSize", Kind::Range),
     ("noGRPCHeader", Kind::Bool),
     ("noSSEHeader", Kind::Bool),
-    ("scMaxEachPostBytes", Kind::Range),
+    ("scMaxEachPostBytes", Kind::Positive),
     ("scMinPostsIntervalMs", Kind::Range),
     ("scMaxBufferedPosts", Kind::Int),
     ("xmux", Kind::Xmux),
@@ -91,15 +98,16 @@ fn int_ok(v: &Value) -> bool {
     v.as_i64().is_some_and(|n| (0..=INT_MAX).contains(&n))
 }
 
-fn range_ok(v: &Value) -> bool {
+/// 范围的两头（单个数时两头一样）。数字前后不能有空格（Xray 不认）
+fn range(v: &Value) -> Option<(i64, i64)> {
     if int_ok(v) {
-        return true;
+        return v.as_i64().map(|n| (n, n));
     }
-    let Some(s) = v.as_str() else { return false };
-    let parse = |x: &str| x.trim().parse::<i64>().ok().filter(|n| (0..=INT_MAX).contains(n));
+    let s = v.as_str()?;
+    let parse = |x: &str| x.parse::<i64>().ok().filter(|n| (0..=INT_MAX).contains(n));
     match s.split_once('-') {
-        Some((a, b)) => matches!((parse(a), parse(b)), (Some(a), Some(b)) if a <= b),
-        None => parse(s).is_some(),
+        Some((a, b)) => Some((parse(a)?, parse(b)?)).filter(|(a, b)| a <= b),
+        None => parse(s).map(|n| (n, n)),
     }
 }
 
@@ -118,7 +126,9 @@ fn headers_ok(v: &Value) -> bool {
 
 fn kind_ok(kind: Kind, v: &Value) -> bool {
     match kind {
-        Kind::Range => range_ok(v),
+        Kind::Range => range(v).is_some(),
+        Kind::Positive => range(v).is_some_and(|(from, to)| from > 0 || to == 0),
+        Kind::OneOf(list) => v.as_str().is_some_and(|s| list.contains(&s)),
         Kind::Int => int_ok(v),
         Kind::Bool => v.is_boolean(),
         Kind::Word => v.as_str().is_some_and(word_ok),
@@ -132,6 +142,22 @@ fn kind_ok(kind: Kind, v: &Value) -> bool {
 /// XHTTP 的一个选项能不能用：认得这个键、值的类型和取值都对
 pub fn xhttp_extra_ok(key: &str, v: &Value) -> bool {
     XHTTP_EXTRA.iter().any(|(k, kind)| *k == key && kind_ok(*kind, v))
+}
+
+/// 单个看都对、合在一起 Xray 不接受的 XHTTP 选项（transport_method.go 的 SplitHTTPConfig.Build）：返回那个选项的名字
+pub fn xhttp_extra_conflict(mode: &str, extra: &BTreeMap<String, Value>) -> Option<&'static str> {
+    let text = |k: &str| extra.get(k).and_then(Value::as_str).unwrap_or("");
+    if mode != "packet-up" {
+        // 上行放在 GET、Cookie、请求头里的，只有 packet-up 能用
+        if text("uplinkHTTPMethod").eq_ignore_ascii_case("GET") {
+            return Some("uplinkHTTPMethod");
+        }
+        if matches!(text("uplinkDataPlacement"), "cookie" | "header") {
+            return Some("uplinkDataPlacement");
+        }
+    }
+    let set = |k: &str| extra.get("xmux").and_then(|x| x.get(k)).and_then(range).is_some_and(|(_, to)| to > 0);
+    (set("maxConnections") && set("maxConcurrency")).then_some("xmux")
 }
 
 /// mKCP 能用的伪装。存的是 v26.3.27 的名字（finalmask.udp 的 type），顺序是外层在前（第一层的字节在线路上的包的
@@ -248,8 +274,8 @@ fn kcp_mask_json(m: &KcpMask) -> Value {
     }
 }
 
-/// VLESS Encryption 的客户端串（vless.go 的规则）：`mlkem768x25519plus.<native|xorpub|random>.<1rtt|0rtt>.`，
-/// 后面每段短于 20 个字符的是填充，其余是 base64url（不带 =）的公钥，32 或 1184 字节；至少一个公钥
+/// VLESS Encryption 的客户端串（vless.go 的 parseVLESSEncryption）：`mlkem768x25519plus.<native|xorpub|random>.
+/// <1rtt|0rtt>.`，后面先是可选的填充段（每段短于 20 个字符），从第一个公钥起全是公钥，至少一个
 pub fn vless_encryption_ok(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     if parts.len() < 4 || parts[0] != "mlkem768x25519plus" || s.len() > 8192 {
@@ -258,20 +284,39 @@ pub fn vless_encryption_ok(s: &str) -> bool {
     if !matches!(parts[1], "native" | "xorpub" | "random") || !matches!(parts[2], "1rtt" | "0rtt") {
         return false;
     }
-    let mut keys = 0;
-    for p in &parts[3..] {
-        if p.len() < 20 {
-            if !p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
-                return false;
-            }
-            continue;
+    let rest = &parts[3..];
+    let (padding, keys) = rest.split_at(rest.iter().take_while(|p| p.len() < 20).count());
+    !keys.is_empty() && keys.iter().all(|k| encryption_key_ok(k)) && encryption_padding_ok(padding)
+}
+
+/// VLESS Encryption 的一个公钥，base64url（不带 =）：X25519 的 32 字节，或者 ML-KEM-768 的 1184 字节（前 1152 字节
+/// 是 768 个 12 位的系数，都要小于 3329，Go 的 mlkem.NewEncapsulationKey768 会检查）
+fn encryption_key_ok(s: &str) -> bool {
+    match b64url(s) {
+        Some(b) if b.len() == 32 => true,
+        Some(b) if b.len() == 1184 => b[..1152].chunks_exact(3).all(|c| {
+            let (x, y, z) = (u16::from(c[0]), u16::from(c[1]), u16::from(c[2]));
+            (x | (y & 0x0f) << 8) < 3329 && (y >> 4 | z << 4) < 3329
+        }),
+        _ => false,
+    }
+}
+
+/// VLESS Encryption 的填充段（encryption/common.go 的 ParsePadding）：`概率-最小-最大`，长度和间隔轮流写。第一段是
+/// 长度，概率至少 100、长度至少 35；各段长度加起来最多 65553
+fn encryption_padding_ok(parts: &[&str]) -> bool {
+    let mut total = 0u64;
+    for (i, p) in parts.iter().enumerate() {
+        let v: Option<Vec<u64>> = p.split('-').map(|x| x.parse::<u32>().ok().map(u64::from)).collect();
+        let Some(&[chance, min, max]) = v.as_deref() else { return false };
+        if i == 0 && (chance < 100 || min < 35 || max < 35) {
+            return false;
         }
-        match b64url(p) {
-            Some(b) if b.len() == 32 || b.len() == 1184 => keys += 1,
-            _ => return false,
+        if i % 2 == 0 {
+            total += min.max(max);
         }
     }
-    keys > 0
+    total <= 65553
 }
 
 /// 证书哈希（链接的 `pcs`）：64 个十六进制字符，可以带冒号（OpenSSL 的写法）；存成小写、不带冒号
@@ -285,8 +330,20 @@ pub fn mldsa65_ok(s: &str) -> bool {
     b64url(s).is_some_and(|b| b.len() == 1952)
 }
 
+/// REALITY 的 spiderX：`/` 开头的路径。`//` 开头的、`%` 后面不是两个十六进制字符的，Xray 解析失败以后直接崩溃
+/// （transport_security.go 没有检查 url.Parse 的错误）
+pub fn spider_x_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    let escaped = |i: usize| b.len() >= i + 3 && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit();
+    s.starts_with('/')
+        && !s.starts_with("//")
+        && s.len() <= 256
+        && b.iter().all(|c| (0x21..0x7f).contains(c))
+        && b.iter().enumerate().all(|(i, c)| *c != b'%' || escaped(i))
+}
+
 /// base64url、不带填充（Xray 的 RawURLEncoding）
-fn b64url(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn b64url(s: &str) -> Option<Vec<u8>> {
     if !s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
         return None;
     }
@@ -303,9 +360,10 @@ pub const UPSTREAM_PORT_BASE: u16 = 23000;
 pub const UPSTREAM_PORT_COUNT: usize = 1000;
 
 /// TCP 的 HTTP 头伪装写了 Host 时的 User-Agent：Xray 默认的 Chrome 写法（common/utils/browser.go 的 ChromeUA）。
-/// 版本按它的算法（2026-01-13 起算 144，每 35 天加一）取 v26.11.9 发布那天（2026-11-09）的值；随 Xray 升级
+/// 版本按它的算法（2026-09-08 起算 153，过一周以后每 16 天加一）取 v26.12.22 发布那天（2026-12-22）的值；随 Xray
+/// 升级
 const TCP_HTTP_UA: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
 
 /// sing-box 里一个 Xray 成员换成的 SOCKS 出站：连哪个端口、用什么用户名口令
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -447,8 +505,7 @@ pub fn plan(m: &Model, opt: &Options) -> Result<Plan, Vec<Issue>> {
     for u in &upstreams {
         outbounds.push(json!({
             "tag": u.tag, "protocol": "vless",
-            "settings": { "vnext": [{ "address": "127.0.0.1", "port": u.port,
-                "users": [{ "id": u.uuid, "encryption": "none" }] }] },
+            "settings": { "address": "127.0.0.1", "port": u.port, "id": u.uuid, "encryption": "none" },
         }));
     }
     let members = member_keys.into_iter().map(|(tag, key)| (tag, ports[key.as_str()].clone())).collect();
@@ -472,23 +529,25 @@ pub fn generate(m: &Model, opt: &Options) -> Result<Plan, Vec<Issue>> {
     plan(m, opt)
 }
 
-/// 一个 Xray 出站：连节点的地址 `addr`；做后续跳时经回环入站 `upstream`（sockopt.dialerProxy）
+/// 一个 Xray 出站：连节点的地址 `addr`；做后续跳时经回环入站 `upstream`（sockopt.dialerProxy）。服务器写在
+/// `settings` 里面这一层：Xray v26.12.22 去掉了旧的 `vnext`、`servers` 两种嵌套写法，用了就整份配置拒绝
 fn outbound(n: &Node, addr: IpAddr, tag: &str, upstream: Option<&str>) -> Value {
     let server = addr.to_string();
     let (protocol, settings) = match &n.protocol {
         Protocol::Vless { uuid, flow, encryption, .. } | Protocol::VlessReality { uuid, flow, encryption, .. } => {
-            let mut user = json!({ "id": uuid, "encryption": encryption.as_deref().unwrap_or("none") });
+            let mut s = json!({
+                "address": server, "port": n.port, "id": uuid, "encryption": encryption.as_deref().unwrap_or("none"),
+            });
             if let Some(f) = flow.as_deref().filter(|f| !f.is_empty()) {
-                user["flow"] = json!(f);
+                s["flow"] = json!(f);
             }
-            ("vless", json!({ "vnext": [{ "address": server, "port": n.port, "users": [user] }] }))
+            ("vless", s)
         }
-        Protocol::Vmess { uuid, security, .. } => (
-            "vmess",
-            json!({ "vnext": [{ "address": server, "port": n.port, "users": [{ "id": uuid, "security": security }] }] }),
-        ),
+        Protocol::Vmess { uuid, security, .. } => {
+            ("vmess", json!({ "address": server, "port": n.port, "id": uuid, "security": security }))
+        }
         Protocol::Trojan { password, .. } => {
-            ("trojan", json!({ "servers": [{ "address": server, "port": n.port, "password": password }] }))
+            ("trojan", json!({ "address": server, "port": n.port, "password": password }))
         }
         // 检查保证只有上面几种交给 Xray；万一走到这里，写一个 Xray 认不出的协议，预校验失败
         other => (other.kind(), json!({})),
@@ -766,6 +825,18 @@ mod tests {
         assert!(!vless_encryption_ok(&format!("mlkem768x25519plus.native.2rtt.{k32}")));
         let k31 = b64url_encode(&[7u8; 31]);
         assert!(!vless_encryption_ok(&format!("mlkem768x25519plus.native.0rtt.{k31}")));
+        // 几个公钥接着写；公钥后面不能再有短的段；填充段的写法和下限
+        let enc = |rest: &str| vless_encryption_ok(&format!("mlkem768x25519plus.native.0rtt.{rest}"));
+        assert!(enc(&format!("{k32}.{k1184}")));
+        assert!(!enc(&format!("{k32}.100-111-1111")));
+        assert!(enc(&format!("100-35-35.{k32}")));
+        for bad in ["abc", "100-111", "99-111-1111", "100-34-1111", "100-111-65554", "100-111-1111.75-0", "", "-1-2-3"] {
+            assert!(!enc(&format!("{bad}.{k32}")), "{bad}");
+        }
+        // ML-KEM 的系数超出范围
+        let mut k = [7u8; 1184];
+        (k[0], k[1]) = (0xff, 0x0f);
+        assert!(!enc(&b64url_encode(&k)));
         assert!(!vless_encryption_ok("none"));
     }
 
@@ -783,6 +854,35 @@ mod tests {
         assert!(!xhttp_extra_ok("headers", &json!({"X": "a\nb"})));
         assert!(!xhttp_extra_ok("downloadSettings", &json!({})));
         assert!(!xhttp_extra_ok("uplinkHTTPMethod", &json!("GET POST")));
+        // 取值只能是 Xray 认的（分大小写）；这两个范围不能从 0 起，整个是 0 表示默认值
+        assert!(xhttp_extra_ok("xPaddingPlacement", &json!("queryInHeader")));
+        assert!(!xhttp_extra_ok("xPaddingPlacement", &json!("queryinheader")));
+        assert!(!xhttp_extra_ok("sessionIDPlacement", &json!("body")));
+        assert!(!xhttp_extra_ok("sessionPlacement", &json!("body")));
+        for k in ["xPaddingBytes", "scMaxEachPostBytes"] {
+            assert!(xhttp_extra_ok(k, &json!(0)) && xhttp_extra_ok(k, &json!("1-1000")));
+            assert!(!xhttp_extra_ok(k, &json!("0-1000")));
+        }
+        assert!(xhttp_extra_ok("scMinPostsIntervalMs", &json!("0-10")));
+        assert!(!xhttp_extra_ok("scMinPostsIntervalMs", &json!("1 - 10")));
+    }
+
+    #[test]
+    fn xhttp_extra_conflicts() {
+        let e = |v: Value| -> BTreeMap<String, Value> { serde_json::from_value(v).unwrap() };
+        for (v, name) in [
+            (json!({"uplinkHTTPMethod": "get"}), "uplinkHTTPMethod"),
+            (json!({"uplinkDataPlacement": "cookie"}), "uplinkDataPlacement"),
+            (json!({"uplinkDataPlacement": "header"}), "uplinkDataPlacement"),
+        ] {
+            assert_eq!(xhttp_extra_conflict("auto", &e(v.clone())), Some(name));
+            assert_eq!(xhttp_extra_conflict("packet-up", &e(v)), None);
+        }
+        assert_eq!(xhttp_extra_conflict("auto", &e(json!({"uplinkDataPlacement": "body"}))), None);
+        let both = json!({"xmux": {"maxConnections": 4, "maxConcurrency": "0-32"}});
+        assert_eq!(xhttp_extra_conflict("packet-up", &e(both)), Some("xmux"));
+        let one = json!({"xmux": {"maxConnections": 0, "maxConcurrency": "16-32"}});
+        assert_eq!(xhttp_extra_conflict("auto", &e(one)), None);
     }
 
     #[test]

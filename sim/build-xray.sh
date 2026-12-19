@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 编译模拟环境和固件用的 Xray（D124，DESIGN.md §9"Xray 插件的做法"）：Xray-core v26.11.9，原样的上游源码，不打补丁。
+# 编译模拟环境和固件用的 Xray（D124，DESIGN.md §9"Xray 插件的做法"）：Xray-core v26.12.22，原样的上游源码，不打补丁。
 # 输出到 sim/bin/xray。
 #
-# 按上游发布标签 v26.11.9 指向的提交编（COMMIT）：Xray 从 26.4 起只打 vYY.M.D 的发布标签、不再打 Go 模块的 v1.x 标签，
+# 按上游发布标签 v26.12.22 指向的提交编（COMMIT）：Xray 从 26.4 起只打 vYY.M.D 的发布标签、不再打 Go 模块的 v1.x 标签，
 # Go 模块代理上只能按提交取，版本是伪版本（MODULE），内容由 Go 的校验和数据库核对。
 # 标签和提交对不对、上游有没有更新的版本，由 tools/upstream/check.py 的 xray 一项核对（D98）。
 #
@@ -22,14 +22,13 @@
 # 依赖：Go 1.21 以上（用来下载锁定的工具链）、能访问 Go 模块代理。
 set -euo pipefail
 
-VERSION="26.11.9"
-COMMIT="676eaf66f8f05d4d558ee7a74b4736623d3feeb9"
-MODULE="v1.260327.1-0.20261109052709-676eaf66f8f0"
+VERSION="26.12.22"
+COMMIT="cb0b20ee851d7fd68a903756b0c6ae3cd6486349"
+MODULE="v1.260327.1-0.20261222153708-cb0b20ee851d"
 # 安全修复的模块版本（D98）：Xray 用得到、它锁定的版本有已经修复的漏洞时换成修好的版本。用不到的代码里的漏洞写进
 # tools/upstream/reviewed.toml（名字前面加 xray:）
-BUMPS=(
-  github.com/klauspost/compress@v1.20.2  # GO-2026-6865：uTLS 解压服务器发来的 zstd 压缩证书（核对证书之前）
-)
+# 现在是空的：v26.12.22 自己带着 klauspost/compress 1.20.4（以前要换的 GO-2026-6865 在 1.20.2 修好）
+BUMPS=()
 OLD_VERSION="25.12.8"
 OLD_MODULE="v1.251208.0"
 GO_TOOLCHAIN="${GO_TOOLCHAIN:-go1.27.5}"

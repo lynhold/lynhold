@@ -51,8 +51,7 @@ fn xray_outbound<'a>(x: &'a Value, o: &Value) -> &'a Value {
 /// Xray 出站连的服务器
 fn xray_server(ob: &Value) -> (IpAddr, u16) {
     let s = &ob["settings"];
-    let sv = if s.get("vnext").is_some() { &s["vnext"][0] } else { &s["servers"][0] };
-    (sv["address"].as_str().unwrap().parse().unwrap(), sv["port"].as_u64().unwrap() as u16)
+    (s["address"].as_str().unwrap().parse().unwrap(), s["port"].as_u64().unwrap() as u16)
 }
 
 /// Xray 出站经哪一层连服务器：mKCP 和 XHTTP 的 HTTP/3 只用 UDP（D124）
@@ -394,12 +393,12 @@ fn check_properties(m: &Model, ipv6: bool) {
             } else {
                 let up = up.expect("后续跳的 Xray 出站经前一跳");
                 let upo = x["outbounds"].as_array().unwrap().iter().find(|u| u["tag"] == up).unwrap();
-                let port = upo["settings"]["vnext"][0]["port"].as_u64().unwrap();
-                assert_eq!(upo["settings"]["vnext"][0]["address"], "127.0.0.1");
+                let port = upo["settings"]["port"].as_u64().unwrap();
+                assert_eq!(upo["settings"]["address"], "127.0.0.1");
                 let inb = cfg["inbounds"].as_array().unwrap().iter().find(|i| i["listen_port"] == port).unwrap();
                 assert_eq!(inb["type"], "vless");
                 assert_eq!(inb["listen"], "127.0.0.1");
-                assert_eq!(inb["users"][0]["uuid"], upo["settings"]["vnext"][0]["users"][0]["id"]);
+                assert_eq!(inb["users"][0]["uuid"], upo["settings"]["id"]);
                 let rule = rules.iter().find(|r| r["inbound"] == serde_json::json!([inb["tag"]])).unwrap();
                 assert_eq!(rule["outbound"].as_str().unwrap(), format!("{}.h{}", parts[0], hop - 1));
             }
