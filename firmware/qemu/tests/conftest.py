@@ -132,6 +132,20 @@ class VM:
         assert st, f"privd 没有进入 {state}：{self.ctl('status', check=False)}"
         return st
 
+    def restart_privd(self) -> None:
+        """重新启动 privd，等到新的回答"""
+        old = self.sh("pidof privd").split()
+        self.sh("/etc/init.d/privd restart")
+        self.wait_new_privd(old)
+
+    def wait_new_privd(self, old: list[str]) -> None:
+        """旧的 privd（old，进程号）都退出了、新的回答了。procd 发了信号就返回，旧的退出前还要保存时间（D136），这期间
+        它还在回答，看到的是旧的状态（例如还没锁上，测试就不解锁，发现 97）；退出以后套接字文件还在，要等新的真的回答"""
+        gone = lambda: all(self.rc(f"[ -d /proc/{p} ]") != 0 for p in old)  # noqa: E731
+        assert simconf.wait_until(gone, timeout=60, interval=1), self.sh("logread | grep -a privd | tail -20")
+        assert simconf.wait_until(lambda: "status" in self.ctl("status", check=False), timeout=90, interval=1), \
+            self.sh("logread | grep -aE 'privd|guard' | tail -20")
+
     def wait_privd(self, timeout: float = 180) -> None:
         # 从控制台可用算起。WiFi 测试变体刷完第一次开机要 60 秒上下（三个模拟射频的 wifi-scripts 依次跑，privd 在它们
         # 中间启动）：v0.1 候选验收时量到 64 秒，60 秒的时限在准备和收尾时各超过一次

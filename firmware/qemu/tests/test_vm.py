@@ -1352,8 +1352,7 @@ def test_wipe_destroys_the_device_key(vm, iface):
     lines = _privd_lines_since(vm, mark)
     assert "紧急清除" in lines and not [x for x in lines if "没能删掉" in x], lines
     vm.sh("cp -a /tmp/state-old/. /etc/privd/state/ && rm -rf /tmp/state-old")
-    vm.sh("/etc/init.d/privd restart")
-    vm.wait_privd()
+    vm.restart_privd()
     st = vm.wait_state("locked", timeout=60)
     assert (st["reason"], st["unlock_method"]) == ("device_key_missing", "device"), st
     vm.restart()

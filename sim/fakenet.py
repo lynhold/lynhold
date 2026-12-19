@@ -171,6 +171,7 @@ def main() -> None:
     ap.add_argument("--time-host", action="append", default=[], help="名字=地址：对时主机")
     ap.add_argument("--time-certs", help="对时主机的证书目录（sim/timecerts.py）")
     ap.add_argument("--time-ctl", help="对时主机的控制目录：<名字>/skew、down、cert")
+    ap.add_argument("--close-first", action="store_true", help="答完总是网站先关连接（发现 28 的回归测试要这样）")
     ap.add_argument("--captive", action="store_true",
                     help="网页登录的检测地址（§6.9）：/hotspot-detect.html 回苹果的成功页，/generate_204 回 204")
     args = ap.parse_args()
@@ -234,6 +235,20 @@ def main() -> None:
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            if self.request_version == "HTTP/1.1" and not args.close_first \
+                    and self.headers.get("Connection", "").lower() != "close":
+                self.let_client_close()
+
+        def let_client_close(self) -> None:
+            """和真的网站一样保持连接，让客户端先关（最多等 2 秒）。网站先关的话，VPS-A 的 WireGuard 端点（sing-box 的
+            用户态网络栈）把四元组留在 TIME_WAIT 里 60 秒，不回应落在它上面的新连接：短时间里连很多次的测试会碰上，
+            偶尔有一次连不通（docs/sim-findings.md 发现 28、97）"""
+            try:
+                self.wfile.flush()
+                self.connection.settimeout(2)
+                self.connection.recv(1)
+            except OSError:
+                pass
 
         def captive(self, ip: str) -> None:
             """检测地址的回答：和苹果、谷歌的服务器一样（不需要登录的网络上手机看到的样子）"""

@@ -305,13 +305,6 @@ def privd_pid(vm) -> str:
     return vm.sh("pidof privd; true").strip()
 
 
-def wait_new_privd(vm, old: str) -> None:
-    """procd 重新启动了 privd（新的进程、控制接口回答了）"""
-    assert simconf.wait_until(lambda: (p := privd_pid(vm)) and p != old, timeout=60, interval=1), \
-        vm.sh("logread | grep -a privd | tail -20")
-    assert simconf.wait_until(lambda: "status" in vm.ctl("status", check=False), timeout=60, interval=1)
-
-
 @contextlib.contextmanager
 def quick_line_checks(vm):
     """privd 每 10 秒查一次线路、查到不通后每 5 秒（镜像里是 180、30 秒）：改启动脚本、重新启动 privd、解锁；
@@ -321,9 +314,7 @@ def quick_line_checks(vm):
     assert "--line-check-secs 10" in vm.sh(f"cat {INIT_SCRIPT}")
 
     def restart() -> None:
-        old = privd_pid(vm)
-        vm.sh(f"{INIT_SCRIPT} restart")
-        wait_new_privd(vm, old)
+        vm.restart_privd()
         if vm.status()["state"] == "locked":
             vm.ctl("unlock", input=PASSWORD)
         vm.wait_state("protected", timeout=180)
@@ -356,8 +347,8 @@ def kvm(vm):
     finally:
         vpsa("nft delete table inet awgblk", check=False)
         if vm.rc("[ -f /tmp/privd.init ]") == 0:
-            vm.sh(f"cp /tmp/privd.init {INIT_SCRIPT} && rm -f /tmp/privd.init && {INIT_SCRIPT} restart")
-            vm.wait_privd()
+            vm.sh(f"cp /tmp/privd.init {INIT_SCRIPT} && rm -f /tmp/privd.init")
+            vm.restart_privd()
         vm.rc("nft delete table inet rogue")
         if vm.status()["state"] == "emergency":
             vm.ctl("recover", check=False)
@@ -503,7 +494,7 @@ def test_privd_kill_leaves_only_the_tunnel(kvm):
     mark = log_mark(vm)
     with capture(vm, WG | SS) as cap, traffic() as seen:
         vm.sh(f"kill -9 {old}")
-        wait_new_privd(vm, old)
+        vm.wait_new_privd(old.split())
         vm.wait_state("locked", timeout=60)
         gone(vm)
         offline_now(seen)
@@ -788,9 +779,7 @@ def test_amneziawg_unavailable_after_restart_fails_closed(kvm):
     wait_exit(A)
 
     def restart() -> None:
-        old = privd_pid(vm)
-        vm.sh(f"{INIT_SCRIPT} restart")
-        wait_new_privd(vm, old)
+        vm.restart_privd()
         if vm.status()["state"] == "locked":
             vm.ctl("unlock", input=PASSWORD)
 

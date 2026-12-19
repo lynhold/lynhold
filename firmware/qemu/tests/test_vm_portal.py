@@ -52,15 +52,8 @@ def _privd_log(vm) -> str:
 def enter_portal(vm) -> None:
     """ISP 一侧装上登录网关；privd 重启（检测从头来；口令模式时解锁），等到查出需要登录"""
     simconf.sim("portal", "on")
-    old = vm.sh("pidof privd").split()
-    vm.sh("/etc/init.d/privd restart")
-    # procd 发了信号就返回，旧的 privd 退出前还要保存时间（D136），这一两秒里它还在回答：先等它退出
-    gone = lambda: all(vm.rc(f"[ -d /proc/{p} ]") != 0 for p in old)  # noqa: E731
-    assert simconf.wait_until(gone, timeout=60, interval=1), vm.sh("logread | grep -E 'privd' | tail -20")
-    # 套接字文件在重启时还是旧的那个：等到新的 privd 回答
-    st = simconf.wait_until(lambda: vm.ctl("status", check=False).get("status"), timeout=90, interval=1)
-    assert st, vm.sh("logread | grep -E 'privd|guard' | tail -20")
-    if st["state"] == "locked":
+    vm.restart_privd()
+    if vm.status()["state"] == "locked":
         vm.ctl("unlock", input=PASSWORD)
 
     def required():

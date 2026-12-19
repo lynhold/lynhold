@@ -149,7 +149,9 @@ WireGuard 成员），等 privd 回到已保护，马上从手机连 `WG_REPEAT_
 
 目标：`WG_REPEAT_TARGET=far` 时连 `far.test`（93.184.216.50）。这台网站由 `sim.sh` 在网站命名空间里另起一个 `fakenet.py`，
 8.8.8.8 把 `far.test` 解析成它；路由器自己不连它（健康检查连 93.184.216.34，对时主机是 93.184.216.41–44，DNS 是 8.8.8.8），
-量的只是客户端的连接。默认的 `site` 连 93.184.216.34 和 www.site.test，也就是健康检查连的那台。
+量的只是客户端的连接。默认的 `site` 连 93.184.216.34 和 www.site.test，也就是健康检查连的那台。这个测量用 HTTP/1.0，
+两台网站都是答完先关连接，对端留下 TIME_WAIT；别的测试用 curl（HTTP/1.1），`site` 由客户端先关，`far.test` 总是网站先关
+（`--close-first`，发现 97）。
 
 ```bash
 sudo WG_REPEAT=60 WG_REPEAT_MODE=restart WG_REPEAT_TARGET=far WG_REPEAT_VPSA_BIN=$PWD/sim/bin/mask-tunnel-unpatched \

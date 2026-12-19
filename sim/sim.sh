@@ -370,7 +370,8 @@ start_world_services() {
     --doh "9.9.9.9,$certs/doh.crt,$certs/doh.key" --doh "149.112.112.112,$certs/doh-nosan.crt,$certs/doh-nosan.key" \
     --doh-log "$RUN_DIR/doh.log" --dot --stun --https-rr "$RUN_DIR/https-rr" --dns 127.0.0.1:5353 \
     --time-certs "$RUN_DIR/timecerts" --time-ctl "$TIME_CTL" "${hosts[@]}"
-  spawn ms-web fakenet-far "$PYTHON" -I "$SIM_DIR/fakenet.py" --addr 93.184.216.50 --log "$RUN_DIR/web-far.log"
+  spawn ms-web fakenet-far "$PYTHON" -I "$SIM_DIR/fakenet.py" --addr 93.184.216.50 --log "$RUN_DIR/web-far.log" \
+    --close-first
   # big.site.test 的证书：一张自签证书带 200 个名字，DER 约 5 KB；每次启动重新生成，不进仓库
   local big="$RUN_DIR/bigcert" san="DNS:www.site.test" i
   rm -rf "$big"; install -d -m 755 "$big"
