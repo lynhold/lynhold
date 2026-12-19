@@ -671,13 +671,13 @@ impl Daemon {
     /// 都以引擎用户运行（engine_exec.rs）
     fn check_candidate(&self, bin: &Path, m: &Manifest) -> Result<(), String> {
         let out = match engine_exec::version_output(bin, self.engine_user()) {
-            Some((v, out)) if v == m.version => out,
-            Some((v, _)) => {
+            Ok((v, out)) if v == m.version => out,
+            Ok((v, _)) => {
                 log(format!("新引擎报的版本是 {v}，清单里是 {}", m.version));
                 return Err("release_version_mismatch".into());
             }
-            None => {
-                log("新引擎的 version 第一行不是 \"mask-tunnel version <版本>\"（D95），或者它没有正常退出");
+            Err(why) => {
+                log(format!("新引擎的 version 没有报出版本：{why}"));
                 return Err("release_version_mismatch".into());
             }
         };

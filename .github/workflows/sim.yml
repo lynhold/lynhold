@@ -62,8 +62,13 @@ jobs:
             simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
           # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和 TCP 上的测试）直接接 swtpm，卸掉它
           sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
-          # 记下镜像里 /run 的挂载选项（docs/sim-findings.md 发现 3：某一版镜像上从 /run 执行程序被拒绝）
+          # 记下镜像里 /run 的挂载选项（docs/sim-findings.md 发现 3：某一版镜像上从 /run 执行程序被拒绝）。
+          # 有的运行机把 /run 挂成 noexec（发现 81），模拟环境要在 /run/masksim 里执行程序：重新挂成可以执行
           findmnt -no OPTIONS /run || true
+          if findmnt -no OPTIONS /run | tr , '\n' | grep -qx noexec; then
+            sudo mount -o remount,exec /run
+            findmnt -no OPTIONS /run
+          fi
 
       - uses: actions/setup-go@v5
         with:

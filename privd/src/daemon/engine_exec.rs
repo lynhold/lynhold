@@ -200,16 +200,28 @@ fn head_and_tail(mut r: impl Read) -> Vec<u8> {
 
 /// 引擎自己报的版本（`<bin> version` 第一行）
 pub fn version(bin: &Path, user: EngineUser) -> Option<String> {
-    version_output(bin, user).map(|(v, _)| v)
+    version_output(bin, user).ok().map(|(v, _)| v)
 }
 
-/// 运行一次 `<bin> version`：报的版本，和整段输出（升级时还要从同一段输出里看 `Tags:` 一行，不再运行第二次）
-pub fn version_output(bin: &Path, user: EngineUser) -> Option<(String, String)> {
-    match run(bin, user, &["version"], Path::new("/"), VERSION_TIMEOUT).ok()? {
-        Ran::Exited { status, stdout, .. } if status.success() => {
-            crate::release::engine_version_line(&stdout).map(|v| (v, stdout))
-        }
-        _ => None,
+/// 运行一次 `<bin> version`：报的版本，和整段输出（升级时还要从同一段输出里看 `Tags:` 一行，不再运行第二次）。
+/// 没有得到版本时返回原因（只进日志）：启动不了（例如文件所在的文件系统不许执行，发现 81）、没有正常退出、
+/// 到点没结束、第一行不对。引擎的 `version` 只输出版本和编译信息，不含用户的数据
+pub fn version_output(bin: &Path, user: EngineUser) -> Result<(String, String), String> {
+    match run(bin, user, &["version"], Path::new("/"), VERSION_TIMEOUT).map_err(|e| format!("启动不了：{e}"))? {
+        Ran::Exited { status, stdout, .. } if status.success() => crate::release::engine_version_line(&stdout)
+            .map(|v| (v, stdout))
+            .ok_or_else(|| "第一行不是 \"mask-tunnel version <版本>\"（D95）".to_string()),
+        Ran::Exited { status, stderr, .. } => Err(format!("{status}：{}", tail_chars(stderr.trim(), 200))),
+        Ran::StillRunning { .. } => Err(format!("{} 秒还没结束，已经杀掉", VERSION_TIMEOUT.as_secs())),
+    }
+}
+
+/// 字符串最后 n 个字符（按字符算，不切在多字节字符中间）
+fn tail_chars(s: &str, n: usize) -> &str {
+    match s.char_indices().rev().nth(n.saturating_sub(1)) {
+        Some((i, _)) if n > 0 => &s[i..],
+        _ if n == 0 => "",
+        _ => s,
     }
 }
 
@@ -245,6 +257,36 @@ mod tests {
 
     fn sh(script: &str, timeout: Duration) -> Ran {
         run(Path::new("/bin/sh"), me(), &["-c", script], Path::new("/"), timeout).unwrap()
+    }
+
+    #[test]
+    fn version_failures_say_why() {
+        let dir = std::env::temp_dir().join(format!("privd-version-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let script = |name: &str, body: &str, mode: u32| {
+            let p = dir.join(name);
+            fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(mode)).unwrap();
+            p
+        };
+        let ok = script("ok", "echo 'mask-tunnel version 1.2.3-mask'; echo 'Tags: a,b'", 0o755);
+        assert_eq!(version_output(&ok, me()).unwrap().0, "1.2.3-mask");
+        assert_eq!(version(&ok, me()).as_deref(), Some("1.2.3-mask"));
+        // 不能执行（和挂成 noexec 的文件系统一样拿到 EACCES，发现 81）
+        let noexec = script("noexec", "echo 'mask-tunnel version 1.2.3-mask'", 0o644);
+        let why = version_output(&noexec, me()).unwrap_err();
+        assert!(why.starts_with("启动不了："), "{why}");
+        assert_eq!(version(&noexec, me()), None);
+        let bad = script("bad", "echo boom >&2; exit 2", 0o755);
+        let why = version_output(&bad, me()).unwrap_err();
+        assert!(why.contains('2') && why.ends_with("boom"), "{why}");
+        let other = script("other", "echo 'sing-box version 1.2.3'", 0o755);
+        assert!(version_output(&other, me()).unwrap_err().contains("第一行不是"));
+        assert_eq!(tail_chars("一二三四", 2), "三四");
+        assert_eq!(tail_chars("ab", 5), "ab");
+        assert_eq!(tail_chars("ab", 0), "");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

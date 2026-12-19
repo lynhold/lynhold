@@ -98,7 +98,11 @@ def _wait_tun_quiet(secs: float = 4, timeout: float = 60) -> None:
     重传一阵 FIN、RST：这也算"有流量"，privd 照样会查（docs/sim-findings.md 发现 24）"""
     last, since, deadline = _tun_tx(), time.monotonic(), time.monotonic() + timeout
     while time.monotonic() - since < secs:
-        assert time.monotonic() < deadline, "tun-out 一直没安静下来"
+        if time.monotonic() >= deadline:
+            # 一直有包：抓 5 秒，看是什么在发（例如前面测试留下的连接、内核自己的包）
+            pkts = _tun_packets(5)
+            raise AssertionError(f"tun-out {timeout:.0f} 秒里一直没安静下来；接着 5 秒里发出的包（{len(pkts)} 个）：\n"
+                                 + "\n".join(pkts[:40]))
         time.sleep(0.5)
         now = _tun_tx()
         if now != last:

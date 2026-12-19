@@ -91,8 +91,23 @@ class Host:
             # 测试照样按第一次的结果判断（第一次就要通）
             print("[client_http] 手机的地址：", ns("client", "ip", "-4", "-o", "addr").stdout.strip())
             print("[client_http] 手机的路由：", ns("client", "ip", "-4", "route").stdout.strip())
+            st = privd_status()
+            print("[client_http] privd：", {k: st.get(k) for k in ("state", "reason", "line", "engine_pid", "exit_ip")})
+
+            def tun() -> str:
+                dev = ns("router", "cat", "/proc/net/dev").stdout
+                return next((ln.strip() for ln in dev.splitlines() if ln.strip().startswith("tun-out:")), "无 tun-out")
+
+            print("[client_http] tun-out 的计数（重试前）：", tun())
             time.sleep(2)
+            # 重试的同时抓路由器上联口：线路的包（OpenConnect 的 TCP、DTLS）有没有发出去、有没有回来
+            cap = subprocess.Popen(["ip", "netns", "exec", "ms-router", "timeout", "5", "tcpdump", "-i", "eth0", "-n",
+                                    "-l", "-c", "30", "not", "arp"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True)
+            time.sleep(0.5)
             print(f"[client_http] 2 秒后再试一次：{client_http(timeout=3)}")
+            print("[client_http] tun-out 的计数（重试后）：", tun())
+            print("[client_http] 重试时上联口上的包：\n" + cap.communicate(timeout=15)[0])
         return got
 
     def status(self):

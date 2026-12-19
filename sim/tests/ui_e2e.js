@@ -317,15 +317,40 @@ async function portalLogin(page) {
     [popup] = await Promise.all([page.waitForEvent('popup'), click(page, 'portal-page')]);
     await popup.waitForSelector('#login', { timeout: 30000 }).catch(async (e) => {
       // 停在了哪里（例如浏览器自己的提示页）：地址、标题、错误代码和页面上的字
-      const body = await popup.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
-      const html = await popup.content().catch(() => '');
+      // 浏览器的出错页上 content() 是空的，在页面里读。出错页刚打开时读会碰上"执行环境已经销毁"，隔一会儿再读；
+      // 读不出时说出来（不当成"页面上没有字"）
+      const grab = async (fn) => {
+        let why = '';
+        for (let i = 0; i < 4; i++) {
+          try {
+            return await popup.evaluate(fn);
+          } catch (err) {
+            why = err.message.split('\n')[0];
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        }
+        return `（读不出：${why}）`;
+      };
+      const body = await grab(() => (document.body ? document.body.innerText : '（没有 body）'));
+      const html = await grab(() => document.documentElement.outerHTML);
       const codes = [...new Set(html.match(/(?:net::)?ERR_[A-Z0-9_]+/g) ?? [])].slice(0, 6);
       const title = await popup.title().catch(() => '');
       const version = ctx.browser()?.version() ?? '';
+      // 浏览器自己的提示页（例如"始终使用安全连接"的警告）：标题在 loadTimeData 里，按钮有固定的 id
+      const heading = (html.match(/"heading":"([^"]{0,200})"/) ?? [])[1] ?? '';
+      const ids = ['proceed-button', 'proceed-link', 'primary-button', 'details-button', 'main-message'].filter((id) =>
+        html.includes(`id="${id}"`),
+      );
+      const plain = html
+        .replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       throw new Error(
         `${e.message}\n登录页没有出来。浏览器：${version}；标签页：${popup.url()}（标题：${title}）\n` +
           `错误代码：${codes.join(' ') || '无'}\n发出的请求：${sent.join(' ') || '无'}\n` +
-          `失败的请求：${failed.join('；') || '无'}\n页面上的字：${body.slice(0, 400)}`,
+          `失败的请求：${failed.join('；') || '无'}\n页面上的字：${body.slice(0, 400)}\n` +
+          `页面（${html.length} 字节）：标题 ${heading || '无'}；按钮 ${ids.join(' ') || '无'}；文字 ${plain.slice(0, 300)}`,
       );
     });
   } finally {

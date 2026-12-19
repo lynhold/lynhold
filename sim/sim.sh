@@ -927,6 +927,22 @@ manual_engine() {
     "$SINGBOX" run -c "$RUN_DIR/manual-engine.json"
 }
 
+# 运行目录里要能执行程序：引擎升级的测试从这里执行下载的新引擎，VPS-A 的 OpenVPN 服务端从这里执行口令检查脚本。
+# 有的 GitHub 运行机把 /run 挂成 noexec（docs/sim-findings.md 发现 81），那时这些测试各自报 Permission denied；
+# 这里先试一次，说清楚
+check_run_dir_exec() {
+  local probe="$RUN_DIR/.exec-probe" mnt
+  printf '#!/bin/sh\nexit 0\n' > "$probe" && chmod 755 "$probe"
+  if ! "$probe" 2> /dev/null; then
+    rm -f "$probe"
+    mnt=$(findmnt -no TARGET -T "$RUN_DIR" 2> /dev/null || echo "?")
+    log "$RUN_DIR 里的程序执行不了（所在的文件系统 $mnt：$(findmnt -no OPTIONS -T "$RUN_DIR" 2> /dev/null)）。"
+    log "重新挂成可以执行（mount -o remount,exec $mnt），或者用 RUN_DIR 换一个目录"
+    exit 1
+  fi
+  rm -f "$probe"
+}
+
 cmd_up() {
   [[ $EUID -eq 0 ]] || { log "需要 root"; exit 1; }
   [[ -x "$SINGBOX" ]] || { log "找不到隧道程序：$SINGBOX（先运行 sim/build-singbox.sh）"; exit 1; }
@@ -934,6 +950,7 @@ cmd_up() {
   cmd_down >/dev/null 2>&1 || true
   ensure_users
   mkdir -p "$RUN_DIR"
+  check_run_dir_exec
   "$PRIVD_GEN" check "$MODEL" > /dev/null || { log "数据模型有错误：$MODEL"; exit 1; }
   # 从空白状态开始：没有 keystore，没有配置（相当于新设备）
   rm -rf "$STATE_DIR" "$DEVICE_KEY_DIR" "$ENGINE_DIR" "$RUN_DIR/release"

@@ -17,6 +17,9 @@ get() { sed -n "s/^$1=//p" "$ENV" 2>/dev/null; }
 trying() { [ -n "$slot" ] && [ "$(get trial)" = "$slot" ] && [ "$(get slot)" != "$slot" ]; }
 
 trying || exit 0
+# 这个脚本和系统日志（logd）的启动序号都是 12，procd 同时启动它们：logd 还没起来时 logger 写的这一行就丢了
+# （docs/sim-findings.md 发现 82）。先等 logd 在 ubus 上出现，最多 30 秒；期限照旧按开机以后的秒数算
+ubus -t 30 wait_for log 2> /dev/null
 logger -t mask-slot "新固件试启动：开机以后 $LIMIT 秒内没有确认就重启，回到原来的系统"
 deadline=$LIMIT
 while :; do

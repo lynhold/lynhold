@@ -274,6 +274,19 @@ def test_native_ipv6_entry(v6vm):
     assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=90, interval=2)
 
 
+def isp6_dns_state(con: Console) -> str:
+    """按 RFC 7050 查不到前缀时运营商这一侧的样子：unbound 在不在、它的日志、在它自己上面问 ipv4only.arpa"""
+    parts = []
+    for cmd in ("ps | grep '[u]nbound' || echo 'unbound 没在运行'", "logread | grep -i unbound | tail -n 8",
+                "ip -6 addr show dev eth0", "nslookup -type=AAAA ipv4only.arpa 2001:db8:6::1 2>&1 | tail -n 4"):
+        try:
+            out, _ = con.run(cmd, timeout=30)
+        except (OSError, TimeoutError) as e:
+            out = f"（没有运行：{e}）"
+        parts.append(f"$ {cmd}\n{out}")
+    return "\n".join(parts)
+
+
 def test_dns64_when_pref64_goes_away(v6vm):
     """运营商不再通告 PREF64：前缀过期时 privd 马上按 RFC 7050 经 DNS64 查（只查 ipv4only.arpa），查到同一个前缀，
     这期间照用原来的，引擎不重启"""
@@ -284,8 +297,8 @@ def test_dns64_when_pref64_goes_away(v6vm):
         with v6_capture() as cap:
             # reload（SIGHUP）：restart 的话 odhcpd 退出时会通告路由器生存期 0，默认路由掉一下
             con.run("uci -q delete dhcp.lan6.ra_pref64; uci commit dhcp; /etc/init.d/odhcpd reload", timeout=60)
-            assert wait_until(lambda: "按 RFC 7050 查到了 NAT64 前缀" in privd_log(vm), timeout=360, interval=5), \
-                privd_log(vm, 40)
+            found = wait_until(lambda: "按 RFC 7050 查到了 NAT64 前缀" in privd_log(vm), timeout=360, interval=5)
+            assert found, privd_log(vm, 40) + "\n---- 运营商这一侧 ----\n" + isp6_dns_state(con)
             assert family(vm) == "ipv6_nat64"
             assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=30, interval=2)
         assert vm.sh("cat /var/run/privd/engine.pid") == pid, "前缀没变，引擎不该重启"
