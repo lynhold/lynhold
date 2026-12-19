@@ -802,6 +802,11 @@ pub struct Daemon {
     set_apply: Mutex<()>,
     /// 与 Inner::vault_epoch 同步的原子副本：供沙箱拉取线程无锁检测锁定、紧急清除或紧急断网
     vault_epoch_now: AtomicU64,
+    /// 每次卸下配置（锁定、紧急清除；紧急断网不算）加一。解锁以后要好几秒才设完上联口，这期间被锁定、清除了，
+    /// 后来的为准：解锁的那一边每次要写之前，在和卸下配置的那一边共用的锁里看它，变了就不写（发现 92）。
+    /// 卸下配置的那一边先加、再写"没有配置"的集合和网络设置，所以看到没变的那一次写一定排在前面。锁定时拿着
+    /// 存储的锁、和丢掉数据密钥一起加：解开存储的那一边要么密钥还在、它没变，要么看到它变了
+    unload_seq: AtomicU64,
     /// 固件自带的引擎，和现在用的引擎（升级装的，或者固件自带的；upgrade.rs）。engine 不和别的锁嵌套
     bundled_engine: engines::Engine,
     engine: Mutex<engines::Engine>,
@@ -1018,6 +1023,7 @@ impl Daemon {
             src_sync: Mutex::new(()),
             set_apply: Mutex::new(()),
             vault_epoch_now: AtomicU64::new(0),
+            unload_seq: AtomicU64::new(0),
             vault: Mutex::new(vault),
             boot_abort: AtomicBool::new(false),
             portal_round_lock: Mutex::new(()),
@@ -1184,7 +1190,15 @@ impl Daemon {
 
     /// 串行应用 guard 集合，总是读取最新的 lockdown 状态，避免与并发的 set_lockdown 交错覆盖
     fn apply_desired(&self, m: Option<&Model>, x: &Extras) -> sys::Result<()> {
+        self.apply_desired_if(m, x, &|| true)
+    }
+
+    /// 同上，拿到锁以后 `still` 说还要写才写（解锁期间被锁定、清除了就不写，发现 92）
+    fn apply_desired_if(&self, m: Option<&Model>, x: &Extras, still: &dyn Fn() -> bool) -> sys::Result<()> {
         let _sets = self.set_apply.lock().unwrap_or_else(|e| e.into_inner());
+        if !still() {
+            return Ok(());
+        }
         let (locked, x) = self.live_extras(x);
         self.apply_sets(&self.desired(m, locked, &x))
     }
@@ -1211,6 +1225,10 @@ impl Daemon {
     fn bump_vault_epoch(&self, g: &mut Inner) {
         g.vault_epoch += 1;
         self.vault_epoch_now.store(g.vault_epoch, Ordering::SeqCst);
+    }
+
+    fn unload_seq(&self) -> u64 {
+        self.unload_seq.load(Ordering::SeqCst)
     }
 
     /// 监管线程用：在 inner 的锁里看、在锁里擦（scrub_after_engine）。以前是在锁里看"没有配置"、放开锁以后才擦：
@@ -1363,7 +1381,15 @@ impl Daemon {
 
     /// 把 ULA 前缀和上联口的地址方式设到系统上。None：撤掉解锁后才有的那些设置（锁定）。
     pub(super) fn apply_netcfg(&self, m: Option<&Model>) {
+        self.apply_netcfg_if(m, &|| true)
+    }
+
+    /// 同上，拿到锁以后 `still` 说还要写才写：等锁、扫描 WiFi 期间被锁定、清除了，不能把上联的账号、密码又写回去（发现 92）
+    fn apply_netcfg_if(&self, m: Option<&Model>, still: &dyn Fn() -> bool) {
         let _n = self.netcfg_lock();
+        if !still() {
+            return;
+        }
         let input = match m {
             Some(m) => self.netcfg_text(m),
             None => {
@@ -1376,13 +1402,17 @@ impl Daemon {
     }
 
     /// 首次配置之前单独设的上联口地址方式、连的 WiFi；都没有时回到出厂状态。
-    fn apply_pending_netcfg(&self, pending: &BTreeMap<String, UplinkAddr>) {
+    /// 拿到锁以后才读：等锁期间紧急清除过，读到的是空的，不会把清除掉的宽带账号又写回去（发现 92）
+    fn apply_pending_netcfg(&self) {
         let _n = self.netcfg_lock();
-        let wifi = self.lock().pending_wifi.clone();
+        let (pending, wifi) = {
+            let g = self.lock();
+            (g.pending_uplink.clone(), g.pending_wifi.clone())
+        };
         if wifi.is_empty() {
             self.wl().idle();
         }
-        self.net_hook(&self.pending_input(pending, &wifi));
+        self.net_hook(&self.pending_input(&pending, &wifi));
     }
 
     /// 回到出厂状态：上联口用 DHCP（首次启动、紧急清除、第一份配置回滚）。
@@ -1411,12 +1441,17 @@ impl Daemon {
 
     /// 等上联口拿到默认路由（手动地址立刻就有，拨号要几秒）。
     pub(super) fn wait_uplink(&self, timeout: Duration) -> bool {
+        self.wait_uplink_while(timeout, &|| true)
+    }
+
+    /// 同上，`still` 说不用等了就马上返回
+    fn wait_uplink_while(&self, timeout: Duration, still: &dyn Fn() -> bool) -> bool {
         let deadline = Instant::now() + timeout;
         loop {
             if Self::uplink_has_route() {
                 return true;
             }
-            if Instant::now() >= deadline {
+            if Instant::now() >= deadline || !still() {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -1771,7 +1806,12 @@ impl Daemon {
     /// （1150 号规则，发现 26），不等的话几次检查在一两秒里就用完了，把"上联口还没好"当成"线路不通"。
     /// 配置事务和引擎启动时等；线路检查（line_watch）不等，照常报告。线路用到 Tailscale、OpenVPN、OpenConnect 节点时，配置事务和
     /// 引擎启动的检查一直查到通了，最多 CHECK_TAILSCALE_WAIT（等它重新注册、连上）；线路检查不用。
+    /// 等的时候引擎不要了（锁定、紧急清除、紧急断网）就不再查：监管线程查完才停引擎，不能让它多跑几十秒（发现 92）
     fn health_check(&self, m: &Model, wait_uplink: bool) -> Result<Option<String>, String> {
+        let wanted = || {
+            let g = self.lock();
+            !wait_uplink || (g.engine_wanted && !g.emergency && g.model.is_some())
+        };
         let mut first_ip = None;
         let mut may_wait = wait_uplink;
         let ctls = singbox::control_inbounds(m);
@@ -1789,6 +1829,9 @@ impl Daemon {
                 if attempt > 0 {
                     std::thread::sleep(Duration::from_millis(800));
                 }
+                if !wanted() {
+                    return Err(format!("health_check_failed: {}：引擎不要了，不再检查", c.target));
+                }
                 attempt += 1;
                 match self.probe(m, c) {
                     Ok(ip) => {
@@ -1803,7 +1846,7 @@ impl Daemon {
                         if may_wait && !Self::uplink_has_route() {
                             may_wait = false;
                             log("健康检查时上联口没有默认路由，等它回来再查");
-                            if self.wait_uplink(CHECK_UPLINK_WAIT) {
+                            if self.wait_uplink_while(CHECK_UPLINK_WAIT, &wanted) {
                                 attempt = 0;
                             }
                         }
@@ -2490,11 +2533,13 @@ impl Daemon {
             };
         }
         if net_changed {
+            // 先取再查：取之前的清除由 txn_aborted 看到，之后的（等 netcfg 锁的时候）由 still 看到
+            let since = self.unload_seq();
             if let Some(e) = self.txn_aborted(vault_epoch) {
                 self.end_txn(false, "");
                 return Err(e);
             }
-            self.apply_netcfg(Some(&new));
+            self.apply_netcfg_if(Some(&new), &|| self.unload_seq() == since);
             let uplink_changed = old_text.as_ref().map(|t| &t.1) != Some(&self.uplink_text(&new));
             if self.cfg.net_hook.is_some() && uplink_changed && !opts.no_wait {
                 let devs = l3_uplinks(&new.uplinks, &new.uplink_addr);
@@ -2782,6 +2827,7 @@ impl Daemon {
     }
 
     fn rollback(&self, old: Option<Model>, vault_epoch: u64, net_changed: bool, code: &str) -> Result<(), TxnError> {
+        let since = self.unload_seq();
         if let Some(e) = self.txn_aborted(vault_epoch) {
             self.end_txn(false, "");
             return Err(e);
@@ -2799,11 +2845,12 @@ impl Daemon {
         if net_changed {
             match &old {
                 Some(o) => {
-                    self.apply_netcfg(Some(o));
-                    self.wait_uplink(UPLINK_TIMEOUT);
+                    let still = || self.unload_seq() == since;
+                    self.apply_netcfg_if(Some(o), &still);
+                    self.wait_uplink_while(UPLINK_TIMEOUT, &still);
                 }
                 // 回到"没有配置"：首次配置之前设的上联口方式还在（只在内存里），没有就回到 DHCP
-                None => self.apply_pending_netcfg(&x.pending),
+                None => self.apply_pending_netcfg(),
             }
         }
         let target = {
@@ -3052,7 +3099,7 @@ impl Daemon {
             g.pending_wifi.clear();
         }
         // 拨号要先在网卡层放行 PPPoE 帧（上面的集合），再交给平台脚本
-        self.apply_pending_netcfg(&after);
+        self.apply_pending_netcfg();
         let devs = l3_uplinks(&self.cfg.platform_uplinks, &after);
         let waited = self.cfg.net_hook.is_none() || {
             let _w = self.uplink_wait(None, None);
@@ -3075,7 +3122,7 @@ impl Daemon {
                 let _n = self.netcfg_lock();
                 self.wl().active = active_before;
             }
-            self.apply_pending_netcfg(&before);
+            self.apply_pending_netcfg();
             self.wait_uplink(UPLINK_TIMEOUT);
             if self.txn_aborted(vault_epoch).is_none() {
                 let _ = self.apply_desired(None, &self.extras_now());

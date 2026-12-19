@@ -67,6 +67,7 @@ impl Daemon {
     fn renew_in_txn(&self, m: &Model, method: Option<Method>, vault_epoch: u64) -> Result<(), TxnError> {
         let wifi = self.cfg.wifi_uplink_dev.clone().filter(|w| m.uplinks.contains(w));
         let devs = l3_uplinks(&m.uplinks, &m.uplink_addr);
+        let since = self.unload_seq();
         // 设新的。拼要交给平台脚本的那份时拿着 netcfg 锁（WiFi 上联要连的网络不会中途换）
         let (plan, saved) = {
             let _n = self.netcfg_lock();
@@ -126,7 +127,16 @@ impl Daemon {
                 self.end_txn(true, "");
                 return Ok(());
             }
-            self.lock().model = Some(saved.clone());
+            // 刚刚紧急清除过：不把清除掉的配置放回来（发现 92）。紧急断网不算：配置还在，内存里的要和保存的一致
+            let put = |x: &Model| -> bool {
+                let mut g = self.lock();
+                let loaded = self.unload_seq() == since;
+                if loaded {
+                    g.model = Some(x.clone());
+                }
+                loaded
+            };
+            put(&saved);
             match self.vault_save(&saved) {
                 Ok(()) => {
                     self.end_txn(true, "");
@@ -134,7 +144,10 @@ impl Daemon {
                 }
                 Err(e) => {
                     log(format!("上联 MAC 重新生成：保存失败：{e}"));
-                    self.lock().model = Some(m.clone());
+                    if !put(m) {
+                        self.end_txn(false, "");
+                        return Err(self.txn_aborted(vault_epoch).unwrap_or_else(|| TxnError::new("aborted")));
+                    }
                 }
             }
         }

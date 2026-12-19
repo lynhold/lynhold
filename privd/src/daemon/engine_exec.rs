@@ -28,9 +28,9 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: u64 = 64 * 1024;
 /// 输出一共最多读这么多（多出 MAX_OUTPUT 的部分读掉、丢弃）：3000 个 Xray 出站的警告约 0.7 MB
 const MAX_DRAIN: u64 = 16 * 1024 * 1024;
-/// 进程结束以后，最多再等它的输出这么久
 /// 内存盘里一份进程日志（engine.log、xray.log）的上限：打开时已经超过的，先清空再写（发现 62）
 pub const RUN_LOG_MAX: u64 = 2 * 1024 * 1024;
+/// 进程结束以后，最多再等它的输出这么久
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 
 /// 引擎进程的全部环境变量（监管着的引擎和一次性运行都一样；别的一概不继承，代理设置之类设备上本来也没有）。

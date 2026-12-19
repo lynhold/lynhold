@@ -8,7 +8,7 @@ Website: **[lynhold.com](https://lynhold.com)**. The picture is a concept render
 
 **A privacy router for the home.** Lynhold connects behind your modem or existing router and broadcasts its own WiFi. Every phone, laptop and TV on that WiFi sends all of its traffic, including DNS, through encrypted tunnels to servers that you choose. There are no apps to install on your devices. When the tunnel is down, the network is off: the device never falls back to a direct connection.
 
-> **Status: in development, not ready for use.** Version 0.1 has not been released. The software has been tested in a simulated network and on the real firmware in virtual machines, but not yet on production hardware, and no independent security audit has taken place. There are no firmware downloads and no release signing keys yet.
+> **Status: in development, not ready for use.** Version 0.1 has not been released. The software has been tested in a simulated network and on the real firmware in virtual machines, but not yet on production hardware, and no independent security audit has taken place. There are no firmware downloads yet.
 
 Lynhold does not include servers. You import a subscription from a provider, or add your own servers.
 

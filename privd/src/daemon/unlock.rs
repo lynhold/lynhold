@@ -9,6 +9,7 @@ use super::vault::{self, Method, Vault, VaultError};
 use super::{log, sys, uplink, Daemon, State, TxnError};
 use crate::model::Model;
 use std::fs;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -209,7 +210,7 @@ impl Daemon {
                 None
             }
         };
-        let res = self.install(loaded);
+        let res = self.install(loaded, self.unload_seq());
         if let Some(code) = failed {
             Self::set_state(&mut self.lock(), State::Locked, code);
         }
@@ -253,7 +254,13 @@ impl Daemon {
     }
 
     /// 装上解密出来的配置（启动引擎），或者卸下（停引擎、清空白名单）。
-    fn install(&self, loaded: Option<(Model, usize)>) -> sys::Result<()> {
+    ///
+    /// `since`：解密之前的 unload_seq。装上要好几秒（扫描 WiFi、等上联口），这期间锁定、紧急清除不等它；它们以后来的
+    /// 为准：配置、白名单、网络设置每次写之前，在和卸下配置的那一方共用的锁里看 unload_seq，变了就不写（发现 92）。
+    /// 卸下配置时不看它
+    fn install(&self, loaded: Option<(Model, usize)>, since: u64) -> sys::Result<()> {
+        let loading = loaded.is_some();
+        let still = || !loading || self.unload_seq() == since;
         let idle = self.idle_state();
         let method = self.vault().method();
         // 节点的实测出口（D127）：载入配置时一起读回来，卸下时清空
@@ -269,6 +276,10 @@ impl Daemon {
         });
         let (start, model, emergency, x) = {
             let mut g = self.lock();
+            if !still() {
+                log("解锁期间锁定或清除过：不载入配置");
+                return Ok(());
+            }
             g.status.unlock_method = method;
             // 首次配置之前设的上联口方式（可能有宽带账号）只在没锁定、还没有配置时有效：
             // 装上配置或者锁定、清除时都丢掉
@@ -321,10 +332,10 @@ impl Daemon {
         self.clear_previews();
         // 先把集合（包括紧急断网）设好，再让引擎起来：任何客户端流量都要等这一步。
         // 紧急断网开着、集合却没设上：不起引擎（没有引擎就没有能出去的路）
-        let res = self.apply_desired(model.as_ref(), &x);
+        let res = self.apply_desired_if(model.as_ref(), &x, &still);
         {
             let mut g = self.lock();
-            if start && !g.emergency && g.model.is_some() && (res.is_ok() || !g.status.locked) {
+            if start && still() && !g.emergency && g.model.is_some() && (res.is_ok() || !g.status.locked) {
                 g.engine_wanted = true;
             }
             self.cv.notify_all();
@@ -333,17 +344,17 @@ impl Daemon {
             // ULA 前缀、手动地址、宽带账号都只在解锁后才设到系统上；锁定时撤掉（D74、D75）。
             // 排在集合之后：拨号要先在网卡层放行 PPPoE 帧。用 WiFi 上联的先扫一次、挑好要连的网络（§6.8）
             if let Some(m) = &model {
-                self.wlup_prepare(m);
+                self.wlup_prepare(m, &still);
             }
-            self.apply_netcfg(model.as_ref());
+            self.apply_netcfg_if(model.as_ref(), &still);
             if model.as_ref().is_some_and(|m| !m.uplink_addr.is_empty()) && self.cfg.net_hook.is_some() {
-                self.wait_uplink(Duration::from_secs(25));
+                self.wait_uplink_while(Duration::from_secs(25), &still);
             }
         } else if model.is_none() {
             // 紧急状态下锁定、清除：解锁后才有的设置（手动地址、ULA 前缀、宽带账号的选项文件）照样撤掉，只是不让 netifd
             // 重新加载（net_hook 带 --no-reload），恢复或重启时生效（发现 39 的 H2、M1）
             self.apply_netcfg(None);
-        } else {
+        } else if still() {
             // 紧急状态下载入了配置（解锁和紧急断网碰在了一起）：解锁后的设置等恢复时再设
             self.lock().net_reload_due = true;
         }
@@ -371,7 +382,7 @@ impl Daemon {
         self.vault().init(method, password).map_err(vault_err)?;
         self.lock().status.device_key_remaining = false;
         log(format!("已初始化，解锁方式：{method:?}"));
-        self.install(None).map_err(TxnError::new)?;
+        self.install(None, 0).map_err(TxnError::new)?;
         self.new_session_if_gen(sgen)
     }
 
@@ -385,9 +396,12 @@ impl Daemon {
             return Err(TxnError::new("emergency"));
         }
         let sgen = self.sessions().generation();
+        let since = self.unload_seq();
         let loaded = self.password_checked(|| {
             let mut v = self.vault();
-            if v.unlocked() {
+            // 已经解锁；或者等着检查口令的时候锁定过：只检查口令，不解锁。没变就解锁：之后的锁定要等这把锁，
+            // 会把这里拿到的数据密钥丢掉
+            if v.unlocked() || self.unload_seq() != since {
                 v.verify_login(password).map(|_| None)
             } else {
                 v.unlock(password).and_then(|_| v.load()).map(Some)
@@ -400,7 +414,11 @@ impl Daemon {
             return Err(TxnError::new("emergency"));
         }
         if let Some(loaded) = loaded {
-            self.install(loaded).map_err(TxnError::new)?;
+            self.install(loaded, since).map_err(TxnError::new)?;
+        }
+        // 这期间被锁定、清除了：没有解锁，不签发会话
+        if self.unload_seq() != since {
+            return Err(TxnError::new("session_invalidated"));
         }
         self.new_session_if_gen(sgen)
     }
@@ -435,8 +453,12 @@ impl Daemon {
         self.sessions().clear();
         // 节点的实测出口还没写的，用数据密钥写进存储以后再丢掉密钥（D127）
         self.measured_flush(true);
-        self.vault().lock();
-        let res = self.install(None).map_err(TxnError::new);
+        {
+            let mut v = self.vault();
+            v.lock();
+            self.unload_seq.fetch_add(1, Ordering::SeqCst);
+        }
+        let res = self.install(None, 0).map_err(TxnError::new);
         self.wait_engine_stopped(Duration::from_secs(4));
         // 内核节点的接口里有私钥（D137）：锁定以后不留
         self.kwg_down();
@@ -551,6 +573,8 @@ impl Daemon {
         {
             let mut g = self.lock();
             self.bump_vault_epoch(&mut g);
+            // 存储在 wipe_start 里已经打不开了：手里还有配置的解锁都在这以前记下的 unload_seq
+            self.unload_seq.fetch_add(1, Ordering::SeqCst);
             g.model = None;
             g.engine_wanted = false;
             g.status.exit_ip = None;
@@ -574,7 +598,7 @@ impl Daemon {
         }
         self.lock().status.device_key_remaining = report.device_key_remaining;
         self.scrub_run_dir();
-        let res = self.install(None).map_err(TxnError::new);
+        let res = self.install(None, 0).map_err(TxnError::new);
         // 上联口回到 DHCP、宽带账号的选项文件删掉；WiFi 也回到设置用 WiFi（铭牌上或镜像里的，§11.7），界面语言重新选。
         // 紧急状态下照样做（发现 39 的 H2），只是只改配置、不让 netifd 重新加载（net_hook、wifi_reset 带 --no-reload，
         // 重新加载会重新拉起关掉的上联口），恢复或重启时生效

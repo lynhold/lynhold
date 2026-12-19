@@ -10,6 +10,7 @@
 import json
 import re
 import subprocess
+import threading
 
 import pytest
 
@@ -294,6 +295,41 @@ def test_lock_removes_the_wifi_settings_and_unlock_restores_them(wired):
     c = wait_until(conf, timeout=20)
     assert c and c[1] == LOBBY and c[4] == mac, c
     wait_state("protected", timeout=60)
+
+
+@pytest.mark.parametrize("action", ["lock", "wipe"])
+def test_lock_or_wipe_while_unlock_is_still_setting_up_wins(wired, action):
+    """解锁以后还在设上联口（用 WiFi 上联时要先扫描几秒）的时候锁定、紧急清除：以后来的为准。解锁的那一边不能把已经
+    卸下的配置（上游网络的名称和密码、白名单、引擎）再装回去（docs/sim-findings.md 发现 92）"""
+    assert connect(LOBBY, LOBBY_KEY)["error"] is None
+    assert ctl("lock")["ok"] is True
+    assert wait_until(lambda: conf() is None, timeout=10)
+    reply = {}
+    t = threading.Thread(target=lambda: reply.update(ctl("unlock", check=False, input=f"{SIM_PASSWORD}\n")))
+    (D / "scan-delay").write_text("8")
+    try:
+        t.start()
+        # 口令对了、配置载入了，接着在扫描
+        assert wait_until(lambda: privd_status()["state"] != "locked", timeout=10), privd_status()
+        args = {"input": f"{SIM_PASSWORD}\n"} if action == "wipe" else {}
+        assert ctl(action, **args)["ok"] is True
+        t.join(timeout=60)
+        assert not t.is_alive()
+    finally:
+        (D / "scan-delay").unlink(missing_ok=True)
+        t.join(timeout=60)
+    assert reply["ok"] is False and reply["error"] == "session_invalidated", reply
+    st = privd_status()
+    assert st["state"] == ("locked" if action == "lock" else "unconfigured"), st
+    assert st["engine_pid"] is None, st
+    assert conf() is None, "上游网络的名称和密码不该又写回来"
+    assert LOBBY not in (D / "netcfg.last").read_text()
+    assert "elements" not in ns("router", "nft", "list", "set", "inet", "guard", "sb_entry").stdout
+    assert wait_until(lambda: not pid_alive(RUN_DIR / "router-singbox.pid"), timeout=5)
+    if action == "lock":
+        sim("unlock")
+        assert wait_until(conf, timeout=20)
+        wait_state("protected", timeout=60)
 
 
 def test_own_wifi_down_on_the_same_radio_triggers_a_reassociation(wired):

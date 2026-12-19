@@ -1029,7 +1029,9 @@ impl Daemon {
     }
 
     /// 载入用 WiFi 上联的配置时（开机、解锁）：交给 netcfg 之前先扫一次、挑好要连的网络，省得等监视线程的下一轮
-    pub(super) fn wlup_prepare(&self, m: &Model) {
+    ///
+    /// 扫描要几秒：`still` 说不用了（期间锁定、清除过，发现 92）就什么都不记
+    pub(super) fn wlup_prepare(&self, m: &Model, still: &dyn Fn() -> bool) {
         let Some(dev) = self.cfg.wifi_uplink_dev.as_deref() else { return };
         if !m.uplinks.iter().any(|u| u == dev) {
             return;
@@ -1044,6 +1046,9 @@ impl Daemon {
         };
         let pick = choose(&m.wifi_networks, &bss, &radios, &|_| false);
         let _n = self.netcfg_lock();
+        if !still() {
+            return;
+        }
         let mut w = self.wl();
         if pick.is_none() {
             log("记住的网络都不在范围内，WiFi 上联稍后再扫描");
@@ -1132,7 +1137,6 @@ impl Daemon {
         };
         // 扫描要几秒，这期间客户端接口可能自己连上了（上游的 AP 回来了）。扫描可能是在 AP 回来以前做的，结果里没有它：
         // 这时照扫描的结果换掉或者断开，就把刚连上的上联断了，还记着一次失败，几分钟里不再挑它（docs/sim-findings.md 发现 87）。
-        // 连着就留着它
         // 连着就留着它。CI 第 14 轮：AP 回来、客户端接口关联上了，DHCP 还没拿到地址时照旧被断开，所以只要关联上就留着；
         // 正在握手的等它最多 JOIN_SETTLE
         if self.wl().active.is_some() {
