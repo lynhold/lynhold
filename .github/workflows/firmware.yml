@@ -73,7 +73,7 @@ jobs:
             iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
             python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
             simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
-          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和 TCP 上的测试）直接接 swtpm，卸掉它
+          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和测试自己）直接接 swtpm，卸掉它
           sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
           # 有 KVM 就用（QEMU 以 root 运行），没有就退回纯软件模拟，慢一些
           ls -l /dev/kvm || true
@@ -330,7 +330,7 @@ jobs:
             iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
             python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
             simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
-          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和 TCP 上的测试）直接接 swtpm，卸掉它
+          # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和测试自己）直接接 swtpm，卸掉它
           sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
           ls -l /dev/kvm || true
 

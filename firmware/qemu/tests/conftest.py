@@ -362,29 +362,30 @@ def qemu_snapshot(pidfile: Path) -> str:
 
 
 def tpm_inspect(*commands: list[str]) -> list[str]:
-    """虚拟机关着的时候，从外面看它的 TPM：把 swtpm 的状态拷一份，另起一个 swtpm（TCP），用 tpm2-tools 问。
-    返回每条命令的输出（失败的命令返回 "ERROR <返回码>: <stderr>"）。只读：动的是拷贝"""
-    import random
-    import shutil
-    import socket
+    """虚拟机关着的时候，从外面看它的 TPM：把 swtpm 的状态拷一份，另起一个 swtpm，用 tpm2-tools 问。
+    返回每条命令的输出（失败的命令返回 "ERROR <返回码>: <stderr>"）。只读：动的是拷贝。
 
+    经 Unix 套接字，不用 TCP：随便挑一个端口，碰上本机往外的连接正用着它，swtpm 就起不来（CI 第四十轮）"""
     assert not simconf.pid_alive(RUN_DIR / "vm.pid"), "虚拟机还开着：swtpm 同时只接一个客户"
     assert not simconf.pid_alive(RUN_DIR / "swtpm.pid"), "虚拟机的 swtpm 还没退出"
     copy = RUN_DIR / "tpm-inspect"
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(VM_DIR / "tpm", copy)
-    port = random.randint(30000, 39000)
-    sw = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={copy}", "--server", f"type=tcp,port={port}",
-                           "--ctrl", f"type=tcp,port={port + 1}", "--flags", "not-need-init,startup-clear"],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # tpm2-tools 只要数据套接字的路径，控制套接字的名字固定是它加上 .ctrl
+    sock, log = copy / "sock", copy / "log"
+    with open(log, "wb") as f:
+        sw = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={copy}",
+                               "--server", f"type=unixio,path={sock}", "--ctrl", f"type=unixio,path={sock}.ctrl",
+                               "--flags", "not-need-init,startup-clear"], stdout=f, stderr=subprocess.STDOUT)
+
+    def up() -> bool:
+        with socket.socket(socket.AF_UNIX) as s:
+            return s.connect_ex(str(sock)) == 0
+
     try:
-        for _ in range(50):
-            try:
-                socket.create_connection(("127.0.0.1", port), timeout=1).close()
-                break
-            except OSError:
-                time.sleep(0.1)
-        env = {**os.environ, "TPM2TOOLS_TCTI": f"swtpm:host=127.0.0.1,port={port}"}
+        assert simconf.wait_until(lambda: sw.poll() is not None or up(), timeout=30, interval=0.1) and sw.poll() is None, \
+            f"看 TPM 用的 swtpm 没有起来（返回码 {sw.poll()}）：{log.read_text(errors='replace')[-500:]}"
+        env = {**os.environ, "TPM2TOOLS_TCTI": f"swtpm:path={sock}"}
         out = []
         for cmd in commands:
             r = subprocess.run(cmd, capture_output=True, text=True, env=env)

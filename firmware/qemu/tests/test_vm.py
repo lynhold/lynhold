@@ -1171,6 +1171,7 @@ def _device_mode(vm) -> str:
     """设备绑定模式、已保护（上联口是 DHCP）。返回手机现在从哪个地址出去（上一项向导导入的是单跳线路），
     重启以后拿它对照"""
     vm_holder[:] = [vm]
+    _power_on(vm)
     ensure_dhcp(vm)
     if vm.status()["unlock_method"] != "device":
         vm.ctl("rekey", "device", input=[PASSWORD, PASSWORD])
@@ -1185,7 +1186,15 @@ TPM_IFACES = pytest.mark.parametrize("iface", ["tis", "crb"])
 TPM_DRIVER = {"tis": "tpm_tis", "crb": "tpm_crb"}
 
 
+def _power_on(vm) -> None:
+    """设备密钥的测试会关机从外面看 TPM：前一项失败在关着的时候，这一项先开机，不跟着失败"""
+    if vm.con is None:
+        vm.boot()
+        vm.wait_privd()
+
+
 def _use_iface(vm, iface: str) -> None:
+    _power_on(vm)
     if vm.tpm_iface == iface:
         return
     # 前面的测试失败时可能停在没初始化、口令模式：先回到起点，不然重启以后等不到已保护

@@ -1,4 +1,4 @@
-//! privd 自己拼的 TPM 2.0 命令对一块真的（软件）TPM 走一遍（D81）：swtpm 0.7 的 TCP 接口收发的就是
+//! privd 自己拼的 TPM 2.0 命令对一块真的（软件）TPM 走一遍（D81）：swtpm 0.7 的套接字收发的就是
 //! 原始的 TPM 命令。设备密钥的整个生命周期：定义、写、加写锁、读、核对属性、删；以及有人故意触发
 //! 字典攻击锁定以后（用 tpm2-tools 对一个受保护的索引反复输错口令），设备密钥照样读得出、照样能定义新槽。
 //!
@@ -6,46 +6,55 @@
 
 use privd::tpm::{self, Tpm, TpmError, Transport};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
+/// 经 Unix 套接字，不用 TCP：随便挑一个端口，碰上本机往外的连接正用着它，swtpm 就起不来
 struct Swtpm {
     child: Child,
-    port: u16,
-    dir: std::path::PathBuf,
+    sock: PathBuf,
+    dir: PathBuf,
 }
 
 impl Swtpm {
     fn start() -> Swtpm {
-        let port = 20000 + (std::process::id() % 20000) as u16;
         let dir = std::env::temp_dir().join(format!("privd-swtpm-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let child = Command::new("swtpm")
+        // tpm2-tools 只要数据套接字的路径，控制套接字的名字固定是它加上 .ctrl
+        let sock = dir.join("sock");
+        let log = std::fs::File::create(dir.join("log")).unwrap();
+        let mut child = Command::new("swtpm")
             .args(["socket", "--tpm2", "--flags", "not-need-init,startup-clear"])
             .arg("--tpmstate")
             .arg(format!("dir={}", dir.display()))
             .arg("--server")
-            .arg(format!("type=tcp,port={port}"))
+            .arg(format!("type=unixio,path={}", sock.display()))
             .arg("--ctrl")
-            .arg(format!("type=tcp,port={}", port + 1))
+            .arg(format!("type=unixio,path={}.ctrl", sock.display()))
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(log)
             .spawn()
             .expect("启动 swtpm");
-        for _ in 0..50 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        for _ in 0..300 {
+            if UnixStream::connect(&sock).is_ok() {
+                return Swtpm { child, sock, dir };
+            }
+            if child.try_wait().unwrap().is_some() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        Swtpm { child, port, dir }
+        let _ = child.kill();
+        let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+        panic!("swtpm 没有起来（{:?}）：{log}", child.wait());
     }
 
     fn tools(&self, args: &[&str]) -> std::process::Output {
         Command::new(args[0])
             .args(&args[1..])
-            .env("TPM2TOOLS_TCTI", format!("swtpm:host=127.0.0.1,port={}", self.port))
+            .env("TPM2TOOLS_TCTI", format!("swtpm:path={}", self.sock.display()))
             .output()
             .unwrap()
     }
@@ -59,12 +68,12 @@ impl Drop for Swtpm {
     }
 }
 
-/// swtpm 的数据端口：每条命令一个连接，读回复头里的长度
-struct Tcp(u16);
+/// swtpm 的数据套接字：每条命令一个连接，读回复头里的长度
+struct Data(PathBuf);
 
-impl Transport for Tcp {
+impl Transport for Data {
     fn transmit(&mut self, cmd: &[u8]) -> Result<Vec<u8>, TpmError> {
-        let mut s = TcpStream::connect(("127.0.0.1", self.0)).map_err(|e| TpmError::Io(e.to_string()))?;
+        let mut s = UnixStream::connect(&self.0).map_err(|e| TpmError::Io(e.to_string()))?;
         s.write_all(cmd).map_err(|e| TpmError::Io(e.to_string()))?;
         let mut head = [0u8; 10];
         s.read_exact(&mut head).map_err(|e| TpmError::Io(e.to_string()))?;
@@ -82,7 +91,7 @@ fn device_key_lifecycle_on_swtpm() {
         return;
     }
     let sw = Swtpm::start();
-    let mut t = Tpm::new(Tcp(sw.port));
+    let mut t = Tpm::new(Data(sw.sock.clone()));
     let idx = 0x0130_6D61;
 
     let h = t.health().unwrap();
