@@ -793,6 +793,7 @@
  "port.state.up": "Connected",
  "portal.cost": "While you sign in, the network connections and DNS lookups of every app on this device go directly through the upstream network, and the network operator can see which sites and services it connects to. Other devices stay offline. The login window stays open for at most 10 minutes and closes as soon as the login is detected.",
  "portal.done": "Done",
+ "portal.http_hint": "If the browser warns that the site does not support a secure connection, choose Continue to site. Login pages on public WiFi usually support only HTTP.",
  "portal.open": "Sign in on this device",
  "portal.open_page": "Open login page",
  "portal.retry": "Continue import",

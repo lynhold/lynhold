@@ -884,19 +884,32 @@ def test_overview_explains_a_held_wired_port(lang):
     assert r["after"]["state"] == "open", r["after"]
 
 
+def check_http_warning(r: dict) -> None:
+    """登录页之前有没有出"始终使用安全连接"的提示页（ui_e2e.js 记下它的标题）。Chrome 154 起默认会出；开发机上的
+    Chrome 可能被管理策略关掉了这一项（发现 83），只有 PORTAL_HTTP_WARNING=1（CI）时要求出现"""
+    titles = ("Site is not secure", "网站不安全")  # 提示页的标题随浏览器自己的语言
+    if os.environ.get("PORTAL_HTTP_WARNING") == "1":
+        assert r.get("http_warning") in titles, r.get("http_warning")
+    else:
+        assert r.get("http_warning") in (None, *titles), r.get("http_warning")
+
+
 @pytest.mark.parametrize("lang,mode", [("zh", "reset"), ("en", "drop")])
 def test_portal_login_from_the_overview(lang, mode):
     """需要网页登录的上联（§6.9、D114）：总览上说明此网络需要网页登录和代价；在这台设备上登录以后窗口打开，
     登录页的链接是检测地址的明文 HTTP，在新标签页里打开（Chromium 默认先试 https：登录网关对 443 回重置、不回应
     两种各一遍，都打得开）；登录以后窗口自己关掉，线路恢复。管理界面这一页只请求它自己（check_common）；
-    登录页的请求只发往检测地址"""
+    登录页的请求只发往检测地址。Chrome 154 起默认打开"始终使用安全连接"：https 不通时先出提示页，界面写明选
+    "继续访问网站"，测试照着点（docs/sim-findings.md 发现 83）。CI 上（PORTAL_HTTP_WARNING=1）提示页一定要出现"""
     r, _ = run_flow("portal_login", lang, extra={"PORTAL_443": mode})
     assert r["detected"] == {"state": "required", "host": "captive.apple.com"}, r["detected"]
     assert tr(lang, "portal.title") in r["card"] and tr(lang, "portal.cost") in r["card"], r["card"]
     assert tr(lang, "portal.window_device", ip="10.88.1.100") in r["window"], r["window"]
     assert r["href"] == "http://captive.apple.com/", r["href"]
     assert r["opened"]["window_ip"] == "10.88.1.100" and r["opened"]["window_secs"] > 0, r["opened"]
+    assert tr(lang, "portal.http_hint") in r["window"], r["window"]
     assert r["popup_title"] == "Hotel WiFi"
+    check_http_warning(r)
     hosts = {re.match(r"^[A-Z]+ https?://([^/]+)/", u).group(1) for u in r["other"]}
     assert hosts == {"captive.apple.com"}, r["other"]
     # 浏览器先试 https（HTTPS 自动升级），不通以后退回 http，打开登录页
@@ -915,6 +928,7 @@ def test_wizard_pauses_for_a_web_login(fresh):
     assert tr("zh", "portal.wizard_text") in r["card"], r["card"]
     assert tr("zh", "portal.retry_title") in r["retry"], r["retry"]
     assert r["popup_title"] == "Hotel WiFi"
+    check_http_warning(r)
     assert r["phone"] == EXIT_SINGLE
     imports = [json.loads(p["body"]) for p in r["posts"] if p["url"].endswith("/api/import")]
     assert [i["bootstrap"] for i in imports] == [False, True, True], imports

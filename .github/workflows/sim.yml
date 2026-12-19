@@ -225,6 +225,9 @@ jobs:
           echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
 
       - name: 模拟环境（抓包测试）
+        # 运行机上的 Chrome 默认开着"始终使用安全连接"：网页登录的测试要求登录页之前出提示页（发现 83）
+        env:
+          PORTAL_HTTP_WARNING: "1"
         run: sudo -E python3 -m pytest sim/tests -v -rfEs -p no:cacheprovider
 
       - name: 失败时上传日志

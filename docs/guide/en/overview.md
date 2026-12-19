@@ -120,6 +120,8 @@ Public WiFi at airports and hotels often requires signing in on a web page, and 
 
 While the login window is open, the network connections and DNS lookups of every app on this device go directly through the upstream network, and the network operator can see which sites and services it connects to. Use the window only to sign in. Other devices stay offline. The window stays open for at most 10 minutes and then closes automatically; click **Done** to close it right away. When the window closes, the connections that this device opened through the window end immediately.
 
+Login pages on public WiFi usually support only HTTP. The browser tries HTTPS first and, when that fails, may ask before it continues: Chrome shows a dialog saying that the site does not support a secure connection (or a full page titled Site is not secure). Choose Continue to site to open the login page; Go back, which is selected by default, does not open it. Chrome remembers this choice for 15 days.
+
 If the login page is slow to open, the browser usually tried HTTPS first and switches to HTTP after a few seconds. If it still does not open, enter `http://captive.apple.com/` in the address bar.
 
 ## Upstream not connected

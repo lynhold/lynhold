@@ -41,7 +41,8 @@ def pytest_runtest_makereport(item, call):
     # 先写是哪个测试、哪一步（准备、测试本身、收尾）、断言说了什么：后面的现场很长，CI 日志的末尾常常只看得到
     # 这里（另有 -rfE 的汇总）。准备和收尾出错（例如夹具恢复基线配置时健康检查没过）同样附上现场
     rep.sections.append(("失败的测试", f"{item.nodeid}（{rep.when}）\n{failure_message(rep)}"))
-    for name in ("privd.log", "doh.log"):
+    # privd/engine.log：设备上的级别只记致命错误，另有引擎进程自己的输出（例如 Go 的 panic）
+    for name in ("privd.log", "doh.log", "privd/engine.log"):
         f = RUN_DIR / name
         if f.exists():
             rep.sections.append((f"{name}（末尾）", "\n".join(f.read_text(errors="replace").splitlines()[-15:])))
@@ -56,6 +57,9 @@ def pytest_runtest_makereport(item, call):
             " nstat -az | grep -E 'Timeouts|Retrans|AttemptFails|OutRsts|TCPAbort|InErrs' | grep -v ' 0 '")),
         ("ISP 路由器的连接跟踪", nsx("isp", "sh", "-c",
             "cat /proc/sys/net/netfilter/nf_conntrack_count; nft list ruleset | head -30")),
+        # QUIC 一类的线路（Hysteria、TUIC）请求没有回应时：引擎的 UDP 套接字连着谁、队列里有没有积压、发送有没有出错
+        ("路由器的 UDP 套接字和计数", nsx("router", "sh", "-c",
+            "ss -uanpH | head -20; nstat -az | grep -E '^Udp' | grep -v ' 0 '")),
     ]
     # 这个测试自己最近一次上联口抓包的文字版（ISP 一侧）：包有没有发出去、有没有回来、发给了哪个 MAC。
     # 只看这个测试开始以后写的抓包：别的测试留下的抓包会把人引到错的地方

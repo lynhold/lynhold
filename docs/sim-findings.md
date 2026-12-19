@@ -1440,7 +1440,7 @@ D70 让 sing-box 不持有 CAP_NET_ADMIN：privd 建好属于引擎用户的持�
 
 ## 发现 81：有的 GitHub 运行机把 /run 挂成 noexec，引擎升级和 OpenVPN 账号的测试全部失败（公开仓库的 CI 第七轮发现；测试环境的问题，已改）
 
-**现象**：第七轮的模拟环境里，引擎升级的 17 项全部失败，privd 记"新引擎的 version 第一行不是……或者它没有正常退出"，错误代码 `release_version_mismatch`；自带引擎的那一项 privd 启动失败：`/run/masksim/engine-wrap/mask-tunnel：Permission denied`；要账号的 OpenVPN 线路连不上。上一轮这些都通过，代码、运行机镜像的版本、缓存的引擎都一样。
+**现象**：第七轮的模拟环境里，引擎升级的 20 项（包括安全更新的自动安装）全部失败，privd 记"新引擎的 version 第一行不是……或者它没有正常退出"，错误代码 `release_version_mismatch`；自带引擎的那一项 privd 启动失败：`/run/masksim/engine-wrap/mask-tunnel：Permission denied`；要账号的 OpenVPN 线路连不上。上一轮这些都通过，代码、运行机镜像的版本、缓存的引擎都一样。
 
 **原因**：这一轮的运行机上 `/run` 的挂载选项是 `rw,nosuid,nodev,noexec,relatime,size=1607840k`，上一轮是 `rw,nosuid,nodev,size=3273500k`（镜像版本都是 20261129.29，换了一种机器）。模拟环境的运行目录在 `/run/masksim`：引擎升级的测试从这里（`engines/`、`engine-wrap/`）执行新引擎，VPS-A 的 OpenVPN 服务端从这里执行口令检查脚本。发现 3 是同一个坑，那时只把 privparse 的副本挪了出去。真设备上升级装的引擎在 `/etc/mask/engines`（可以执行），不受影响。
 
@@ -1453,6 +1453,16 @@ D70 让 sing-box 不持有 CAP_NET_ADMIN：privd 建好属于引擎用户的持�
 **原因**：看门狗的启动脚本（`/etc/init.d/mask-slot`）和系统日志 logd 的启动序号都是 12，procd 同时启动它们；logd 还没起来时 `logger` 写的那一行就丢了。真设备上一样：系统日志里看不出这次开机是在试新固件。
 
 **改法**：看门狗写这一行之前先等 logd 出现在 ubus 上（`ubus -t 30 wait_for log`）；期限照旧按开机以后的秒数算。在 logd 之前启动的别的脚本都不写日志。
+
+## 发现 83：Chrome 154 起点"打开登录页"先问"此网站不支持安全连接"（公开仓库的 CI 第六、七轮发现；界面和使用说明已改）
+
+**现象**：CI 上（Google Chrome 158）网页登录的 3 项失败：新标签页停在 `chrome-error://chromewebdata/`，页面是空的，失败的请求是 `https://captive.apple.com/：net::ERR_BLOCKED_BY_CLIENT`，没有退回 http。开发机上版本号相同的 Chrome for Testing 先试 https、不通退回 http，打开登录页。
+
+**原因**：Chrome 154 起默认打开"始终使用安全连接"的公共网站那一档（[Chromium 的说明](https://chromium.googlesource.com/chromium/src/+/main/docs/security/ask-before-http/ask-before-http-adoption-guide.md)）：https 不通、要退回 http 时先问用户。Chromium 在这时取消导航（`chrome/browser/ssl/https_upgrades_navigation_throttle.cc`），错误代码就是 `ERR_BLOCKED_BY_CLIENT`；默认的问法是浏览器自己的对话框（`HttpsFirstDialogUi`），标签页里只放一个空白页，所以页面上没有字。对话框的标题是"此网站不支持安全连接"，按钮"返回"（默认选中）和"继续访问网站"，选择记 15 天。登录页的链接是检测地址的明文 HTTP（§6.9），登录系统对它的 443 回重置或不回应，正好是这种情况：真用户用 Chrome 点"打开登录页"都会先看到这个对话框。开发机上的 Chrome 装了管理策略 `HttpsOnlyMode: disallowed`，关掉了这一项，所以开发机上一直没有提示，第六、七轮在开发机上的对照都不成立。只对试的那个进程把策略目录换成空的（`unshare -m` 里挂一个空的 tmpfs）以后，开发机上和 CI 一样：空白页、`ERR_BLOCKED_BY_CLIENT`、同样的两个请求。
+
+**改法**：
+- 界面在"打开登录页"上方写明：浏览器提示"此网站不支持安全连接"时，选择"继续访问网站"，公共 WiFi 的登录页通常只支持 HTTP。使用说明同样，另外写明默认选中的"返回"打不开登录页、选择记 15 天。避开提示的写法都不可靠（§6.9）。
+- 网页登录的浏览器测试关掉 `HttpsFirstDialogUi`，换成整页的提示页（标题"网站不安全"，按钮一样；对话框自动化点不到），出现时照用户的做法点"继续访问网站"再登录；CI 上（`PORTAL_HTTP_WARNING=1`）要求提示页出现。提示页刚打开时点了不一定有反应，点了没走就隔一会儿再点。开发机上（策略目录换成空的）用测试里这两个函数原样对着本地的假登录系统试过：443 重置时 3.7 秒、不回应时 8.8 秒过了提示页、登录完；策略关着时没有提示页，直接打开登录页。
 
 ## D93、D94 的验收（HEAD 33a7c8f，2026-11-30；验收的人自己重跑）
 
@@ -2478,7 +2488,7 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 - 模拟环境：564 个通过，40 个失败。开发机的内核关着 IPv6，IPv6 的测试在开发机上跳过，CI 上才真正跑：
   - privd 读 IPv4 的路由时 `ip route show table all` 没写族，这个命令不写族时两族的路由都列出来，表 140–147 里 IPv6 的路由按 IPv4 报了出来（`test_routing_reread.py` 的 v6-fast-table）。结果一样是不通过，只是族写错了；`kwgd` 清这几张表时也一样。修正：IPv4 写明 `-4`。
   - 30 个是 Xray 的配置检查不通过（`xray_check_failed`），原因只在 privd 的 `xray.log` 里，CI 的日志里看不到，上传的日志包从这里取不下来。现在 `sim/tests/conftest.py` 遇到这个错误时打印 `xray.log` 的最后 40 行，下一轮看原因。
-  - 另外 9 个（门户登录、OpenConnect 的向导、只发路由通告的网线口、Hysteria2 的 Clash 导入、线路检查的退避、引擎重启后的 WireGuard 新连接）在开发机上都通过，要等下一轮的结果再查，有的和 IPv6 有关。
+  - 另外 9 个（门户登录、OpenConnect 的向导、只发路由通告的网线口、Hysteria v1 的 Clash 导入（`HY` 成员）、线路检查的退避、引擎重启后的 WireGuard 新连接）在开发机上都通过，要等下一轮的结果再查，有的和 IPv6 有关。
 
 第三轮：两个固件任务都出了镜像，许可声明的问题修好了。WiFi 的任务在搭虚拟机的外部世界时停下：找不到 `sim/bin/xray`。L7（D124）以后外部世界的 VPS 上有 Xray 服务端，虚拟机那个任务已经有恢复、编译 Xray 的步骤，WiFi 的任务里没有。修正：WiFi 的任务也加上。
 
@@ -2486,12 +2496,12 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 
 - 模拟环境：Xray 的配置检查不通过的原因打印出来了：privd 以 uid 1002 执行 `/home/runner/work/…/sim/bin/xray` 时 `Permission denied`。GitHub 运行机上 `/home/runner` 其他用户进不去。privparse 早就因为这个复制到 `/var/lib/masksim`（发现 3），Xray 没有。修正：`sim/sim.sh` 启动 privd 以前把 Xray 也复制过去。`test_routing_reread.py` 的 v6-fast-table 通过了（上一轮写明 `-4` 的修正有效）。
 - 虚拟机：前 47 个通过。在浏览器里升级固件的那一项等了 15 分钟也看不到"正在重启"的说明，虚拟机已经重启。页面每 2 秒问一次状态，看到 installing 才显示这个说明；privd 写完马上重启，运行机的盘快，写入很可能在两次询问之间就完了。测试要等页面显示这个说明以后才重新启动虚拟机，所以后面的 65 项都连不上虚拟机。真机（NVMe）上一样会发生：页面不显示重启的说明。修正：privd 写完以后在 installing 停 5 秒再重启（`REBOOT_NOTICE`），期间照样可以取消。开发机上模拟环境的固件升级测试 16 个通过。
-- 还有 10 个模拟环境的测试在 CI 上失败、开发机上通过：门户登录（3 个）、OpenConnect 的向导、订阅更新时 guard 的网桥集合变了（2 个，`dev_seen`、`dev_up`）、只发路由通告的网线口、Hysteria2 的 Clash 导入、线路检查的退避、引擎重启后的 WireGuard 新连接（`bind failed with errno 98`）。下一轮 Xray 的 30 个修好以后再看，有的可能是前面的失败留下的状态。
+- 还有 10 个模拟环境的测试在 CI 上失败、开发机上通过：门户登录（3 个）、OpenConnect 的向导、订阅更新时 guard 的网桥集合变了（2 个，`dev_seen`、`dev_up`）、只发路由通告的网线口、Hysteria v1 的 Clash 导入（`HY` 成员）、线路检查的退避、引擎重启后的 WireGuard 新连接（`bind failed with errno 98`）。下一轮 Xray 的 30 个修好以后再看，有的可能是前面的失败留下的状态。
 
 第五轮（快照 6）：
 
 - 固件：两个固件任务都在出镜像这一步停下：`sed: can't read …/sdk/…/target/linux/generic/kernel-6.12`。上一轮已经编好的内核模块这次从缓存里恢复，`firmware/build-kmods.sh` 直接用编好的、不解开 SDK；`firmware/build.sh` 写 source-info 时却还从 SDK 里读内核版本、内核源码的哈希和软件源（feeds.conf）。开发机上 SDK 一直是解开的，所以一直没有发现。SDK 的 sha256 也是从 SDK 的目录读的，读不到时只会写一个空值，不报错。修正：`build-kmods.sh` 把 SDK 里的 `kernel-6.12` 和 `feeds.conf.default` 和编好的软件包放在一起，`build.sh` 从那里读，SDK 的 sha256 从 Image Builder 那份 sha256sums 读（同一个目录），读不到时报错停下。开发机上把 SDK 的目录挪开以后完整地出了一次镜像。
-- 模拟环境：594 个通过，Xray 的 30 个都通过了，线路检查的退避和 Hysteria2 的 Clash 导入这次也通过。还有 10 个失败，其中 5 个是测试本身和运行机对不上：Xray 打开文件数的上限（运行机上 privd 的硬上限本来就是 1048576，privd 不去降它，Go 程序启动时自己把软上限提到硬上限；测试原来要求两个都正好是 65536，改成硬上限和 privd 一样、软上限不低于 65536）；引擎重启后的 WireGuard 新连接：curl 绑不上源端口时按域名连报 7 而不是 45（有 IPv6，两个地址族都要试），测试只认 45，没有换端口重试（这个判断不对，见第六轮）；订阅更新的两个测试把设备页的三个集合（`dev_seen`、`dev_up`、`dev_down`，内核随流量更新）也当成 guard 的规则比较，有 IPv6 时手机隔一会儿就发邻居发现的包，两次快照之间总会变，改成不比较这三个；只发路由通告的有线口：口确实隔离了（privd 的日志里有），但隔离只停 3 秒（`PORT_RECHECK_SECS`）就重新检测，测试发 12 个通告要 3 秒、发完才开始看，运行机慢时看不到，改成只发 4 个。另外 5 个在开发机上复现不了：门户登录的 3 个（新标签页 30 秒里没有出现登录页；CI 上用的是 Google Chrome，开发机上是 Playwright 自带的 Chromium）、切换到 Hysteria（v1）线路和用向导加 OpenConnect 线路以后手机的第一个请求失败。这几处先把原因打印出来：手机的请求失败时打印 curl 的报错，登录页没有出来时记下标签页停在的地址和页面上的字。
+- 模拟环境：594 个通过，Xray 的 30 个都通过了，线路检查的退避和 Hysteria v1 的 Clash 导入（`HY` 成员）这次也通过。还有 10 个失败，其中 5 个是测试本身和运行机对不上：Xray 打开文件数的上限（运行机上 privd 的硬上限本来就是 1048576，privd 不去降它，Go 程序启动时自己把软上限提到硬上限；测试原来要求两个都正好是 65536，改成硬上限和 privd 一样、软上限不低于 65536）；引擎重启后的 WireGuard 新连接：curl 绑不上源端口时按域名连报 7 而不是 45（有 IPv6，两个地址族都要试），测试只认 45，没有换端口重试（这个判断不对，见第六轮）；订阅更新的两个测试把设备页的三个集合（`dev_seen`、`dev_up`、`dev_down`，内核随流量更新）也当成 guard 的规则比较，有 IPv6 时手机隔一会儿就发邻居发现的包，两次快照之间总会变，改成不比较这三个；只发路由通告的有线口：口确实隔离了（privd 的日志里有），但隔离只停 3 秒（`PORT_RECHECK_SECS`）就重新检测，测试发 12 个通告要 3 秒、发完才开始看，运行机慢时看不到，改成只发 4 个。另外 5 个在开发机上复现不了：门户登录的 3 个（新标签页 30 秒里没有出现登录页；CI 上用的是 Google Chrome，开发机上是 Playwright 自带的 Chromium）、切换到 Hysteria（v1）线路和用向导加 OpenConnect 线路以后手机的第一个请求失败。这几处先把原因打印出来：手机的请求失败时打印 curl 的报错，登录页没有出来时记下标签页停在的地址和页面上的字。
 
 第六轮（快照 7）：
 
@@ -2514,11 +2524,11 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
   - 只给 IPv6 的上联：新的日志显示 privd 按 RFC 7050 查了，问运营商的 DNS 服务器（2001:db8:6::1）超时（`dns_timeout`），按 30、120、600 秒重试，都超时。运营商那台的 unbound 对 `ipv4only.arpa` 是本地回答的，不用转发。猜测：启动脚本等到地址出现就起 unbound，这时地址可能还在做重复地址检测，绑不上、unbound 退出。还没有确认：unbound 加了 `ip-freebind`；这一项失败时再打印运营商这一侧（unbound 在不在、它的日志、在它自己上面查 `ipv4only.arpa`）。
 - 模拟环境：573 个通过、31 个失败。
   - 引擎重启后的 WireGuard 新连接：第一次通过（`-4` 的改法有效）。线路检查的退避这一轮也通过。
-  - 引擎升级的 17 项、要账号的 OpenVPN 的 3 项（其中一项在浏览器里）：发现 81。
+  - 引擎升级的 20 项（其中每天检查更新的 2 项、浏览器里的 4 项）、要账号的 OpenVPN 的 3 项（其中一项在浏览器里）：发现 81。
   - 出口测量的闲置检测（第一次出现）：tun-out 150 秒一直有包。现在到点时再抓 5 秒 tun-out，失败信息里列出这些包。
-  - Hysteria2 的 3 项：第一、二、四轮也失败过，时好时坏，日志里看不出原因，还没查。
+  - Hysteria v1 做第一跳的 3 项（`test_l4_entry[hysteria]` 和两种导入里的 `HY` 成员，UDP 9463；不是基线线路 c4 的 Hysteria2）：快照 5、6 的 CI 也失败过，快照 7 的通过；开发机上记过的那个偶发问题（I3 第一步、I5、L8 之后的重跑），握手完成以后没有包。还没查清。
   - 用向导加 OpenConnect 线路：手机的地址、路由都正常，2 秒后再试也不通，上一轮猜的"刚接通时丢了包"不对。向导的自检（privd 自己经隧道测出口）通过；不经浏览器的 OpenConnect 测试（包括按名字连的）都通过。现在失败时再打印 privd 的状态、tun-out 的计数，和重试时上联口上的包。
-  - 门户登录的 3 个：新的诊断显示，CI 上的 Google Chrome 158.0.8127.88 先请求 `http://captive.apple.com/`，再试 `https://`，这个请求失败（`net::ERR_BLOCKED_BY_CLIENT`），没有退回 http，标签页停在 `chrome-error://chromewebdata/`。开发机上用 Chrome for Testing 158.0.8127.88（同一个版本）照同样的条件试（登录页在公网地址上、443 没有服务、不经代理）：先试 https，失败后退回 http，打开登录页。所以不只是版本的问题，可能和正式版的默认设置有关，还不能确定是"始终使用安全连接"的提示页，界面和使用说明先不改。上一轮读页面文字的办法在浏览器的出错页上读不到（`content()` 是空的；刚打开时在页面里读会碰上"执行环境已经销毁"），改成在页面里读、读不出就隔一会儿再读，失败时打印出错页的标题、按钮和文字。
+  - 门户登录的 3 个：新的诊断显示，CI 上的 Google Chrome 158.0.8127.88 先请求 `http://captive.apple.com/`，再试 `https://`，这个请求失败（`net::ERR_BLOCKED_BY_CLIENT`），没有退回 http，标签页停在 `chrome-error://chromewebdata/`。开发机上用 Chrome for Testing 158.0.8127.88（同一个版本）照同样的条件试（登录页在公网地址上、443 没有服务、不经代理）：先试 https，失败后退回 http，打开登录页。所以不只是版本的问题，可能和正式版的默认设置有关，还不能确定是"始终使用安全连接"的提示页，界面和使用说明先不改。后来查明就是这个提示：开发机上的 Chrome 被管理策略关掉了"始终使用安全连接"，这个对照不成立（发现 83）。上一轮读页面文字的办法在浏览器的出错页上读不到（`content()` 是空的；刚打开时在页面里读会碰上"执行环境已经销毁"），改成在页面里读、读不出就隔一会儿再读，失败时打印出错页的标题、按钮和文字。
 
 ## 已验证的设计点
 

@@ -278,23 +278,28 @@ async function wizardCheck(page, exitIp) {
 }
 
 /** Chromium 默认开着 HTTPS 自动升级（HttpsUpgrades），Playwright 启动时把它关了（和别的几项一起放在
- *  --disable-features 里；另传 --enable-features 也还是关着）。先启动一次读出实际的命令行，去掉这一项重新启动 */
+ *  --disable-features 里；另传 --enable-features 也还是关着）。先启动一次读出实际的命令行，去掉这一项重新启动。
+ *  Chrome 154 起默认打开"始终使用安全连接"（公共网站那一档）：https 不通时先问用户再退回 http（docs/sim-findings.md
+ *  发现 83）。默认的问法是浏览器自己的对话框，标签页里是空白页，自动化点不到；关掉 HttpsFirstDialogUi 换成整页的
+ *  提示页，按钮一样（返回、继续访问网站），测试照用户的做法点"继续访问网站" */
 async function withHttpsUpgrades(launch) {
   // 读命令行要 --enable-automation（只给这一次试探的启动）
   const probe = await chromium.launch({ ...launch, args: [...launch.args, '--enable-automation'] });
   const argv = (await (await probe.newBrowserCDPSession()).send('Browser.getBrowserCommandLine')).arguments;
   await probe.close();
   const dis = argv.find((a) => a.startsWith('--disable-features='));
-  if (!dis || !dis.split(/[=,]/).includes('HttpsUpgrades')) {
-    out.https_upgrades = 'default';
-    return chromium.launch(launch);
-  }
-  const kept = dis.slice('--disable-features='.length).split(',').filter((f) => f !== 'HttpsUpgrades');
-  out.https_upgrades = 'enabled';
-  return chromium.launch({ ...launch, ignoreDefaultArgs: [dis], args: [...launch.args, `--disable-features=${kept.join(',')}`] });
+  const had = dis ? dis.slice('--disable-features='.length).split(',') : [];
+  out.https_upgrades = had.includes('HttpsUpgrades') ? 'enabled' : 'default';
+  const kept = [...had.filter((f) => f !== 'HttpsUpgrades'), 'HttpsFirstDialogUi'];
+  return chromium.launch({
+    ...launch,
+    ignoreDefaultArgs: dis ? [dis] : [],
+    args: [...launch.args, `--disable-features=${kept.join(',')}`],
+  });
 }
 
-/** 网页登录（§6.9）的登录页：点"打开登录页"，在新标签页里打开（Chromium 默认先试 https），勾选条款、登录 */
+/** 网页登录（§6.9）的登录页：点"打开登录页"，在新标签页里打开（Chromium 默认先试 https；开着"始终使用安全连接"时
+ *  先出提示页，点"继续访问网站"），勾选条款、登录 */
 async function portalLogin(page) {
   // 登录页没有出来时要知道原因：新标签页发出的请求（浏览器有没有先换成 https://）、失败的请求和浏览器的错误代码
   const ctx = page.context();
@@ -315,7 +320,7 @@ async function portalLogin(page) {
   let popup;
   try {
     [popup] = await Promise.all([page.waitForEvent('popup'), click(page, 'portal-page')]);
-    await popup.waitForSelector('#login', { timeout: 30000 }).catch(async (e) => {
+    const stuck = async (e) => {
       // 停在了哪里（例如浏览器自己的提示页）：地址、标题、错误代码和页面上的字
       // 浏览器的出错页上 content() 是空的，在页面里读。出错页刚打开时读会碰上"执行环境已经销毁"，隔一会儿再读；
       // 读不出时说出来（不当成"页面上没有字"）
@@ -352,7 +357,25 @@ async function portalLogin(page) {
           `失败的请求：${failed.join('；') || '无'}\n页面上的字：${body.slice(0, 400)}\n` +
           `页面（${html.length} 字节）：标题 ${heading || '无'}；按钮 ${ids.join(' ') || '无'}；文字 ${plain.slice(0, 300)}`,
       );
-    });
+    };
+    await popup.waitForSelector('#login, #proceed-button', { timeout: 30000 }).catch(stuck);
+    if (await popup.$('#proceed-button')) {
+      // "始终使用安全连接"的提示页（https 不通）：记下标题，照用户的做法点"继续访问网站"。提示页刚打开时点了
+      // 不一定有反应（开发机上紧接着点过一次，15 秒没动），点了没走就隔一会儿再点
+      out.http_warning = await popup.title();
+      await shot(popup, 'portal-http-warning');
+      await until(
+        async () => {
+          if (!popup.url().startsWith('chrome-error:')) return true;
+          await popup.click('#proceed-button', { timeout: 2000 }).catch(() => {});
+          await sleep(1500);
+          return !popup.url().startsWith('chrome-error:');
+        },
+        20000,
+        '点"继续访问网站"以后打开登录页',
+      );
+      await popup.waitForSelector('#login', { timeout: 30000 }).catch(stuck);
+    }
   } finally {
     ctx.off('request', onReq);
     ctx.off('requestfailed', onFail);

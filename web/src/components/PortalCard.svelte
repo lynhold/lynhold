@@ -44,6 +44,8 @@
       <p class="strong" role="status" data-test="portal-window">{t('portal.window', { min: Math.ceil((p?.window_secs ?? 0) / 60) })}</p>
       {#if p?.window_ip}<p class="sm mut mono">{t('portal.window_device', { ip: p.window_ip })}</p>{/if}
       <p class="sm">{t('portal.window_text')}</p>
+      <!-- Chrome 154 起默认先试 https，登录页只有 http 时询问用户（docs/sim-findings.md 发现 83） -->
+      <p class="sm mut" data-test="portal-http-hint">{t('portal.http_hint')}</p>
       <a class="btn pri wide" href={page} target="_blank" rel="noopener noreferrer" data-test="portal-page">{t('portal.open_page')}</a>
       <button class="btn wide" type="button" disabled={busy} onclick={done} data-test="portal-done">{t('portal.done')}</button>
     {:else}
