@@ -235,7 +235,10 @@ build_world() {
     nsx "$ns" ip link set lo up
     mkdir -p "/etc/netns/$ns"
   done
-  echo "nameserver 10.88.1.1" > /etc/netns/ms-client/resolv.conf
+  # 每个命名空间都要有自己的一份：没有的会用运行机的 /etc/resolv.conf，能不能解析全看是哪台机器（发现 96）
+  for ns in ms-client ms-wired; do
+    echo "nameserver 10.88.1.1" > "/etc/netns/$ns/resolv.conf"
+  done
   echo "nameserver 127.0.0.1" > /etc/netns/ms-router/resolv.conf
   for ns in ms-vpsa ms-vpsb ms-vpsc ms-web ms-core ms-isp ms-hs ms-tsx; do
     echo "nameserver 8.8.8.8" > "/etc/netns/$ns/resolv.conf"

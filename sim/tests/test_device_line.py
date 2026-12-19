@@ -284,20 +284,25 @@ def test_swapping_lines_and_slots_under_traffic(sink):
         assert r["ok"], r
         assert saved() == lines
 
-    ps = [stream("client", "phone", 12), stream("wired", "pc", 12)]
-    assert wait_until(lambda: sink("phone") == [EXIT_SINGLE] and sink("pc") == [EXIT_MULTI], timeout=5), (
-        sink("phone"), sink("pc"))
-    apply({phone: ("c3", 1), pc: ("c1", 2)})
-    a, b = [EXIT_SINGLE, EXIT_MULTI], [EXIT_MULTI, EXIT_SINGLE]
-    assert wait_until(lambda: sink("phone") == a and sink("pc") == b, timeout=5), (sink("phone"), sink("pc"))
-    time.sleep(1)
-    apply({phone: ("c3", 2), pc: ("c1", 1)})
-    before = [len(sink(w, merge=False)) for w in ("phone", "pc")]
-    # 一直开着的 UDP 也恢复：旧的连接跟踪条目换的是旧的内部地址，不能一直用它
-    assert wait_until(lambda: all(len(sink(w, merge=False)) > n + 20 for w, n in zip(("phone", "pc"), before)), timeout=5)
-    assert client_http() == EXIT_MULTI and pc_http() == EXIT_SINGLE
-    for p in ps:
-        p.wait()
+    # 一直发到查完为止：机器慢的时候两次配置事务就要十几秒
+    ps = [stream("client", "phone", 120), stream("wired", "pc", 120)]
+    try:
+        assert wait_until(lambda: sink("phone") == [EXIT_SINGLE] and sink("pc") == [EXIT_MULTI], timeout=5), (
+            sink("phone"), sink("pc"))
+        apply({phone: ("c3", 1), pc: ("c1", 2)})
+        a, b = [EXIT_SINGLE, EXIT_MULTI], [EXIT_MULTI, EXIT_SINGLE]
+        assert wait_until(lambda: sink("phone") == a and sink("pc") == b, timeout=5), (sink("phone"), sink("pc"))
+        time.sleep(1)
+        apply({phone: ("c3", 2), pc: ("c1", 1)})
+        before = [len(sink(w, merge=False)) for w in ("phone", "pc")]
+        # 一直开着的 UDP 也恢复：旧的连接跟踪条目换的是旧的内部地址，不能一直用它
+        assert wait_until(lambda: all(len(sink(w, merge=False)) > n + 20 for w, n in zip(("phone", "pc"), before)),
+                          timeout=5)
+        assert client_http() == EXIT_MULTI and pc_http() == EXIT_SINGLE
+    finally:
+        for p in ps:
+            p.kill()
+            p.wait()
     assert (sink("phone"), sink("pc")) == (a, b)
 
 
