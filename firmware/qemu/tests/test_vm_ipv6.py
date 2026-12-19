@@ -123,6 +123,7 @@ def uplink_settled(vm, quiet: float = 15) -> None:
 
     assert wait_until(calm, timeout=90, interval=0), privd_log(vm, 40)
     wait_v6(vm)
+    report_wan6_bounce(vm)
 
 
 def nd_v6(vm) -> str:
@@ -220,16 +221,22 @@ def wait_v6(vm, want: str = "ipv6_nat64", timeout: float = 240) -> None:
 
 
 def report_wan6_bounce(vm) -> None:
-    """发现 86 还没查清：这个模块里 wan6 掉过又起来的话，把 odhcp6c、netifd 和 privd 记的上联口的事放进一条警告
-    （pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后：RS、SOLICIT 失败以后是不是先按路由通告
-    起来，过几秒 DHCPv6 拿到租约时 `bound` 先拆后装"""
+    """发现 86 还没查清：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
+    放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 只有它默认的日志级别
+    记下的那些。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
+    up = "Interface 'wan6' is now up"
     try:
-        lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 600").splitlines()
-        logs = "\n".join([ln for ln in lines if "privd" not in ln or "上联口" in ln][-80:])
-    except Exception as e:  # noqa: BLE001 收尾时这里出错也要接着换回 IPv4
-        logs = f"logread 失败：{e!r}"
-    if any("wan6" in ln and "has lost the connection" in ln for ln in logs.splitlines()):
-        warnings.warn("发现 86：wan6 掉过又起来，日志：\n" + logs, stacklevel=1)
+        lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 1500").splitlines()
+        first = next((i for i, ln in enumerate(lines) if up in ln), None)
+        if first is None:
+            return
+        # 从起来之前的 15 行起（odhcp6c 发 RS、SOLICIT 失败的那些），privd 的只留和上联有关的
+        win = [ln for ln in lines[max(0, first - 15):] if "privd" not in ln or "上联" in ln][:90]
+    except Exception as e:  # noqa: BLE001 只是线索，出错不影响测试
+        warnings.warn(f"发现 86：读 logread 失败：{e!r}", stacklevel=1)
+        return
+    if any("wan6" in ln and "has lost the connection" in ln for ln in win):
+        warnings.warn("发现 86：wan6 第一次起来以后掉过又起来，日志：\n" + "\n".join(win), stacklevel=1)
 
 
 def leave_isp6(vm) -> None:
@@ -268,7 +275,6 @@ def v6vm(vm):
         isp6("on")
         yield vm
     finally:
-        report_wan6_bounce(vm)
         leave_isp6(vm)
 
 

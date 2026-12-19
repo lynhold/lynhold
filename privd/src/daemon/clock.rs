@@ -186,7 +186,7 @@ impl Source {
             return super::sys::write_atomic(p, format!("{off}\n").as_bytes(), 0o644);
         }
         let ts = libc::timespec {
-            tv_sec: target.div_euclid(1000) as libc::time_t,
+            tv_sec: target.div_euclid(1000) as _,
             tv_nsec: (target.rem_euclid(1000) * 1_000_000) as _,
         };
         if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
@@ -224,9 +224,10 @@ const RTC_SET_TIME: u32 = 0x4024_700a;
 fn write_rtc(dev: &str, secs: i64) -> Result<bool, String> {
     use std::os::fd::AsRawFd;
     let f = fs::OpenOptions::new().read(true).open(dev).map_err(|e| format!("{dev}：{e}"))?;
-    let t = secs as libc::time_t;
+    // 借 timespec 的 tv_sec 得到 time_t 这个类型：libc 在 musl 目标上把 libc::time_t 标成了弃用
+    let ts = libc::timespec { tv_sec: secs as _, tv_nsec: 0 };
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::gmtime_r(&t, &mut tm) }.is_null() {
+    if unsafe { libc::gmtime_r(&ts.tv_sec, &mut tm) }.is_null() {
         return Err("换算日期失败".into());
     }
     let rt = RtcTime {

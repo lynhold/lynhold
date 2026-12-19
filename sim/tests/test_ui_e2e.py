@@ -117,7 +117,8 @@ class Host:
             def qdisc() -> str:
                 """第 12 轮：tun-out 的计数一个不变，连路由器自己经 tun-out 发的请求也是。新内核的 TUN 有一种"环满了就停发送
                 队列、读的人取走包时再开"的做法（上游的补丁 "apply qdisc backpressure on full ptr_ring"）；读的人换了
-                （引擎重启）而队列一直停着时，包都积在排队规则里、到不了 TUN。积压（backlog）在重试前后涨了就是这样"""
+                （引擎重启）而队列一直停着时，包都积在排队规则里、到不了 TUN。积压（backlog）在重试前后涨了就是这样。
+                第 13 轮：积压一直是 0，排队规则重试时交出 51 个包，TUN 的发送计数一个没加：包进了 TUN 的环、引擎没去读"""
                 q_ = ns("router", "tc", "-s", "qdisc", "show", "dev", "tun-out").stdout
                 t_ = ns("router", "cat", "/sys/class/net/tun-out/queues/tx-0/tx_timeout").stdout.strip()
                 return " ".join(q_.split()) + f" tx_timeout={t_ or '?'}"
@@ -169,14 +170,21 @@ class Host:
             except (ValueError, AttributeError, KeyError):
                 print("[client_http] 引擎的连接：", raw_[:500])
             t0_ = tun()
+            cap2 = subprocess.Popen(["ip", "netns", "exec", "ms-router", "timeout", "4", "tcpdump", "-i", "eth0", "-n",
+                                     "-l", "-c", "40", "not", "arp"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True)
+            time.sleep(0.5)
             r_ = ns("router", "curl", "-sS", "-m", "3", "-o", "/dev/null", "-w", "%{http_code}", f"http://{WEB}/")
             t1_ = tun()
             print(f"[client_http] 路由器自己经 tun-out 请求：{r_.stdout.strip()} {r_.stderr.strip()[:200]}；"
                   f"tun-out 的计数前后：\n{t0_}\n{t1_}\n排队规则：{qdisc()}")
-            if pid_ and t1_ == t0_ and privd_status().get("state") == "protected":
+            print("[client_http] 这时上联口上的包：\n" + cap2.communicate(timeout=15)[0])
+            if pid_ and r_.stdout.strip() != "200" and privd_status().get("state") == "protected":
                 # 第 12 轮：这时 tun-out 设成了带 virtio 头的模式（tun_flags 0x5801，OpenConnect 这类端点让引擎打开 GSO），
                 # 包进了 TUN 却没人读，发送丢弃也不加。读 tun-out 的循环把包交给端点时是同步等写完的，像是卡在了那里。
-                # 只在 privd 报已保护时做（线路断着时请求本来就不通，不算）。引擎不处理 SIGQUIT：Go 按默认做法把所有
+                # 第 13 轮：手机重试的几秒里引擎一个包也没读（这时上联口上只有 4 个到 4443 的 UDP 包），路由器自己请求的
+                # 3 秒里一下读走 107 个、只写回 1 个：读的循环时停时走，读到的也没有回音。所以只要路由器自己的请求也不通
+                # 就取调用栈（第 13 轮按"计数一个不变"判断，没取到）。只在 privd 报已保护时做（线路断着时请求本来就不通，不算）。引擎不处理 SIGQUIT：Go 按默认做法把所有
                 # goroutine 的调用栈写到标准错误（engine.log）再退出，这里只印和 TUN、端点有关的那几段。引擎退出以后
                 # privd 照常处理（这个测试已经失败了）
                 elog_ = RUN_DIR / "privd" / "engine.log"
