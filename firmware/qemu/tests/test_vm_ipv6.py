@@ -117,8 +117,9 @@ def privd_log_since(vm, token: str) -> str:
 
 
 def uplink_settled(vm, quiet: float = 15) -> None:
-    """上联口的地址 `quiet` 秒里没有变过，而且已保护。只给 IPv6 的上联刚接通 6–9 秒后 wan6 会掉一下又马上起来，
-    privd 跟着断网保护一下、重启引擎（docs/sim-findings.md 发现 86）：要比较引擎进程号的测试先等过这一下"""
+    """上联口的地址 `quiet` 秒里没有变过，而且已保护。只给 IPv6 的上联刚接通几秒后拿到 DHCPv6 的租约，上联口多一个
+    地址（docs/sim-findings.md 发现 86：改了以后 wan6 不再掉、引擎不再重启，由 test_wan6_comes_up_once 管着）：
+    要比较引擎进程号、看地址的测试先等过这一下"""
     def calm() -> bool:
         mark = log_mark(vm)
         time.sleep(quiet)
@@ -126,7 +127,6 @@ def uplink_settled(vm, quiet: float = 15) -> None:
 
     assert wait_until(calm, timeout=90, interval=0), privd_log(vm, 40)
     wait_v6(vm)
-    report_wan6_bounce(vm)
 
 
 def nd_v6(vm) -> str:
@@ -296,11 +296,7 @@ def _v6_count(side: str) -> str:
 def wan6_summary(win: list[str], restarts: int) -> list[str]:
     """窗口里 odhcp6c 的事件、privd 看到的上联口地址（只有个数）和重启引擎的次数，几行字（不打印地址）。
     D147 以后应该是 ra-updated（1 → 2）、bound（2 → 3），重启引擎一次（从 IPv4 换到 IPv6 那次）"""
-    events = []
-    for ln in win:
-        if "odhcp6c-event" in ln:
-            parts = ln.split("odhcp6c-event", 1)[1].lstrip(":[]0123456789 ").split()
-            events.append(f"{_clock(ln)} {parts[1] if len(parts) > 1 else '?'}")
+    events = [f"{_clock(ln)} {ev}" for ln in win if (ev := _event(ln)) is not None]
     addrs = []
     for ln in win:
         if "privd" in ln and "上联口的地址：" in ln:
@@ -315,49 +311,78 @@ def wan6_summary(win: list[str], restarts: int) -> list[str]:
     ]
 
 
-def report_wan6_bounce(vm) -> None:
-    """发现 86（第十八轮查清，D145、D146、D147 改了三处，第二十一轮第一次没有再出现）：wan6 第一次起来以后掉过又起来、
-    或者 privd 又因为地址变了重启引擎的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
-    放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 自己默认的日志级别
-    不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK，路由通告和 DHCPv6 报文来自 CTRL 的抓包。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）。
-    不管有没有警告，事件、地址个数和重启次数都记进 WAN6_SEEN，会话结束时打印"""
-    up = "Interface 'wan6' is now up"
+WAN6_UP = "Interface 'wan6' is now up"
+
+
+def wan6_window(vm) -> list[str]:
+    """wan6 第一次起来之前 15 行起（odhcp6c 发 RS、SOLICIT 失败的那些）的日志，odhcp6c、netifd 的全留，privd 的只留
+    和上联有关的，最多 90 行。日志里没有 wan6 起来时是空的"""
+    lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 1500").splitlines()
+    first = next((i for i, ln in enumerate(lines) if WAN6_UP in ln), None)
+    if first is None:
+        return []
+    return [ln for ln in lines[max(0, first - 15):] if "privd" not in ln or "上联" in ln][:90]
+
+
+def _event(ln: str) -> str | None:
+    """odhcp6c 的事件钩子记的一行里的事件名（ra-updated、bound、unbound……），别的行是 None"""
+    if "odhcp6c-event" not in ln:
+        return None
+    parts = ln.split("odhcp6c-event", 1)[1].lstrip(":[]0123456789 ").split()
+    return parts[1] if len(parts) > 1 else "?"
+
+
+def wan6_restarts(win: list[str]) -> int:
+    return sum("上联口换了地址，重启引擎" in ln for ln in win)
+
+
+def wan6_verdict(win: list[str]) -> tuple[str, str]:
+    """发现 86 的判定，只看日志（CI 第十八、十九、二十轮的日志都判成 fail，第二十二轮的判成 ok）。返回
+    ("ok" | "warn" | "fail", 为什么)：
+    - 日志里没有 wan6 起来，或者窗口里没有 `bound`（没拿到租约，看不出拿到时怎样）：fail，免得白白通过。
+    - odhcp6c 起来时 RS 或 SOLICIT 发不出去（链路本地地址还在做重复地址检测）：privd 记了"等不到"（超过 3 秒，
+      机器慢）是 warn；没记，说明 D145 等的那一步没起作用：fail。
+    - wan6 起来以后掉过（"lost the connection"），或者 privd 第二次因为上联口的地址变了重启引擎（第一次是从 IPv4
+      换到 IPv6）：wan6 起来以后 odhcp6c 发过 `unbound`（重新开始 DHCPv6：路由通告比整个 DHCPv6 交换还慢，
+      D145 写过这时照样掉一下，是网络的时序）而 RS、SOLICIT 都发得出去时是 warn，别的都是 fail。"""
+    first = next((i for i, ln in enumerate(win) if WAN6_UP in ln), None)
+    if first is None:
+        return "fail", "日志里没有 wan6 起来"
+    events = [_event(ln) for ln in win]
+    if "bound" not in events:
+        return "fail", "wan6 起来以后的日志里没有 bound（没拿到 DHCPv6 的租约，看不出拿到时 wan6 和地址怎样）"
+    send_failed = any("Failed to send RS" in ln or "Failed to send SOLICIT" in ln for ln in win)
+    ll_slow = any("的链路本地地址" in ln and "还不能用" in ln for ln in win)
+    if send_failed and not ll_slow:
+        return "fail", "odhcp6c 起来时 RS 或 SOLICIT 发不出去，privd 却没有记链路本地地址等不到（D145 没起作用）"
+    lost = any("wan6" in ln and "has lost the connection" in ln for ln in win)
+    restarts = wan6_restarts(win)
+    if lost or restarts >= 2:
+        why = ("wan6 起来以后掉过又起来" if lost
+               else f"privd 因为上联口的地址变了重启了 {restarts} 次引擎（从 IPv4 换到 IPv6 以后不该再有）")
+        if "unbound" in events[first + 1:] and not send_failed:
+            return "warn", why + "；odhcp6c 重新开始过 DHCPv6（路由通告比租约慢，网络的时序）"
+        return "fail", why
+    if send_failed:
+        return "warn", "odhcp6c 起来时 RS 或 SOLICIT 发不出去：privd 等链路本地地址超过 3 秒（机器慢），这次没掉"
+    return "ok", ""
+
+
+def wan6_details(vm, win: list[str], why: str) -> str:
+    """判定不是 ok 时的信息：为什么、窗口里的日志、内核和 netifd 各自的 wan6 地址、路由请求、通告和 DHCPv6"""
+    msg = f"发现 86：{why}，日志：\n" + "\n".join(win)
     try:
-        lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 1500").splitlines()
-        first = next((i for i, ln in enumerate(lines) if up in ln), None)
-        if first is None:
-            WAN6_SEEN.append([f"{os.environ.get('PYTEST_CURRENT_TEST', '?')}：日志里没有 wan6 起来"])
-            return
-        # 从起来之前的 15 行起（odhcp6c 发 RS、SOLICIT 失败的那些），privd 的只留和上联有关的
-        win = [ln for ln in lines[max(0, first - 15):] if "privd" not in ln or "上联" in ln][:90]
-    except Exception as e:  # noqa: BLE001 只是线索，出错不影响测试
-        warnings.warn(f"发现 86：读 logread 失败：{e!r}", stacklevel=1)
-        return
-    # 改了以后（privd 等链路本地地址能用了再起 odhcp6c）：odhcp6c 起来时发路由请求不该再失败。没掉、却又失败了，
-    # 说明等的那一步没起作用、只是这次碰巧没掉，也记一条
-    rs_failed = [ln for ln in win if "Failed to send RS" in ln or "Failed to send SOLICIT" in ln]
-    if rs_failed and not any("wan6" in ln and "has lost the connection" in ln for ln in win):
-        warnings.warn("发现 86：wan6 没有掉，但 odhcp6c 起来时路由请求或 SOLICIT 发不出去：\n" + "\n".join(win[:40]),
-                      stacklevel=1)
-    # 第二十轮：wan6 没掉，但拿到 DHCPv6 的租约时 netifd 删掉了路由通告的地址，privd 又重启一次引擎（日志里没有
-    # "lost the connection"）。第一次"上联口换了地址"是从 IPv4 换到 IPv6，第二次起都不该有
-    restarts = sum("上联口换了地址，重启引擎" in ln for ln in win)
-    WAN6_SEEN.append(wan6_summary(win, restarts))
-    if any("wan6" in ln and "has lost the connection" in ln for ln in win) or restarts >= 2:
-        msg = (f"发现 86：wan6 第一次起来以后掉过又起来，或者 privd 因为上联口的地址变了又重启了引擎（{restarts} 次），"
-               "日志：\n" + "\n".join(win))
+        msg += "\n内核里的地址：\n" + vm.sh("ip -6 -o addr show dev eth1")
+        msg += "\nnetifd 的 wan6：\n" + vm.sh("ifstatus wan6 | jsonfilter -e '@[\"ipv6-address\"]'")
+    except Exception as e:  # noqa: BLE001 只是线索
+        msg += f"\n读地址失败：{e!r}"
+    if "pcap" in CTRL:
         try:
-            msg += "\n内核里的地址：\n" + vm.sh("ip -6 -o addr show dev eth1")
-            msg += "\nnetifd 的 wan6：\n" + vm.sh("ifstatus wan6 | jsonfilter -e '@[\"ipv6-address\"]'")
+            msg += "\n路由请求、通告和 DHCPv6（宿主机的 UTC 时间）：\n" + "\n".join(
+                ctrl_summary(CTRL["pcap"], vm.wan_mac))
         except Exception as e:  # noqa: BLE001 只是线索
-            msg += f"\n读地址失败：{e!r}"
-        if "pcap" in CTRL:
-            try:
-                msg += "\n路由请求、通告和 DHCPv6（宿主机的 UTC 时间）：\n" + "\n".join(
-                    ctrl_summary(CTRL["pcap"], vm.wan_mac))
-            except Exception as e:  # noqa: BLE001 只是线索
-                msg += f"\n读抓包失败：{e!r}"
-        warnings.warn(msg, stacklevel=1)
+            msg += f"\n读抓包失败：{e!r}"
+    return msg
 
 
 def leave_isp6(vm) -> None:
@@ -428,6 +453,23 @@ def test_ipv6_only_uplink_over_nat64(v6vm):
     # 网段的生存期，路由器的地址和默认路由跟着掉一下）
     con = isp6_console()
     assert "rfc9096: eth0: changed" not in con.run("logread | grep odhcpd", timeout=30)[0]
+
+
+def test_wan6_comes_up_once(v6vm):
+    """发现 86（D145、D146、D147）：只给 IPv6 的上联先按路由通告起来，几秒后拿到 DHCPv6 的租约。拿到时 wan6 不掉，
+    privd 也不因为上联口的地址变了再重启引擎（只有从 IPv4 换到 IPv6 那一次）。紧接着上一项（v6vm 第一次起来），
+    在后面的测试有意让 wan6 掉之前。判定见 wan6_verdict；会话末尾打印事件、地址个数和重启次数（通过时也打印）"""
+    vm = v6vm
+    # 先等拿到租约（上一项结束时多半还没到），再等上联口的地址 15 秒没变过；等不到 bound 也往下走，由判定报出来
+    wait_until(lambda: "bound" in [_event(ln) for ln in wan6_window(vm)], timeout=60, interval=2)
+    uplink_settled(vm)
+    win = wan6_window(vm)
+    WAN6_SEEN.append(wan6_summary(win, wan6_restarts(win)))
+    verdict, why = wan6_verdict(win)
+    if verdict == "warn":
+        warnings.warn(wan6_details(vm, win, why), stacklevel=1)
+    elif verdict == "fail":
+        pytest.fail(wan6_details(vm, win, why))
 
 
 def test_native_ipv6_entry(v6vm):

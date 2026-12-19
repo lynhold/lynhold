@@ -393,7 +393,7 @@ def tpm_nv_indices() -> set[str]:
 UNBLOCKED: list[str] = []
 
 # 发现 86：只给 IPv6 的上联起来以后 odhcp6c 的事件、privd 看到的上联口地址、重启引擎几次（test_vm_ipv6.py 的
-# report_wan6_bounce 写，会话结束时汇总；测试通过时也打印，看得到改了以后实际是怎么走的）
+# test_wan6_comes_up_once 写，会话结束时汇总；测试通过时也打印，看得到实际是怎么走的）
 WAN6_SEEN: list[list[str]] = []
 
 
