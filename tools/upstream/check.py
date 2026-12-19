@@ -712,7 +712,29 @@ def apply_reviews(rep: Report, path: Path, today: dt.date) -> None:
             f.reviewed = f"{e['reason'].strip()}（{e['until']} 前不再报告）"
         else:
             f.expired = f"复查日期 {e['until']} 已过：{e['reason'].strip()}"
-    rep.unused_reviews = sorted(set(by_id) - used)
+    # 跳过的、没有完成的检查报不出它们的条目：那些条目这次不算"用不到"（固件的 CI 只查 openwrt-packages，
+    # 每天的检查不查 openwrt-packages）
+    incomplete = set(rep.skipped) | {c for c, _ in rep.unchecked}
+    rep.unused_reviews = sorted(i for i in set(by_id) - used if not review_checks(i) & incomplete)
+
+
+VULN_CHECKS = {"go-vulns", "rust-vulns", "npm-vulns"}
+
+
+def review_checks(rid: str) -> set[str]:
+    """复查记录里的一个 id 可能是哪些检查报的（按报告里 id 的写法）"""
+    if rid.startswith("openwrt-pkg:"):
+        return {"openwrt-packages"}
+    if rid.startswith("xray:"):
+        return {"xray-vulns"}
+    head = rid.split("@", 1)[0]
+    if "@" in rid and not re.match(r"[A-Z]+-", head):
+        if head in CHECKS:
+            return {head}
+        if head in AWG_FEED.values():
+            return {"amneziawg"}
+        return set(CHECKS)  # 认不出的写法：有检查跳过或没有完成时不列
+    return VULN_CHECKS
 
 
 def render(rep: Report, now: dt.datetime) -> str:

@@ -580,6 +580,34 @@ def test_reviews_suppress_until_their_date(tmp_path):
     assert rep.unchecked and rep.exit_code() == 2
 
 
+def test_reviews_of_skipped_or_unfinished_checks_are_not_called_unused(tmp_path):
+    rev = tmp_path / "reviewed.toml"
+    ids = ["GO-2026-1", "GHSA-aaaa-bbbb-cccc", "GO-2023-1792@github.com/sagernet/cors", "xray:GO-2026-2",
+           "openwrt-pkg:dnsmasq@2.93-r7", "sing-box@1.14.11", "go@1.27.6", "amneziawg-tools@1.0.20270101",
+           "something@1.0"]
+    rev.write_text("".join(f'[[reviewed]]\nid = "{i}"\nreason = "测试"\nuntil = 2027-01-31\n\n' for i in ids))
+    assert check.review_checks("GO-2023-1792@github.com/sagernet/cors") == check.VULN_CHECKS
+    assert check.review_checks("amneziawg-tools@1.0.20270101") == {"amneziawg"}
+    assert check.review_checks("go@1.27.6") == {"go"}
+    assert check.review_checks("kmod-amneziawg@1.0.20270101") == {"amneziawg"}
+    assert check.review_checks("something@1.0") == set(check.CHECKS)
+
+    # 固件的 CI：只查 openwrt-packages，别的检查的条目不列
+    rep = Report(skipped=[c for c in check.CHECKS if c != "openwrt-packages"])
+    check.apply_reviews(rep, rev, NOW.date())
+    assert rep.unused_reviews == ["openwrt-pkg:dnsmasq@2.93-r7"]
+
+    # 每天的检查：不查 openwrt-packages；npm-vulns 没有完成时漏洞编号的条目也不列
+    rep = Report(skipped=["openwrt-packages"], unchecked=[("npm-vulns", "打不开")])
+    check.apply_reviews(rep, rev, NOW.date())
+    assert rep.unused_reviews == ["amneziawg-tools@1.0.20270101", "go@1.27.6", "sing-box@1.14.11", "xray:GO-2026-2"]
+
+    # 全部查完：都列
+    rep = Report()
+    check.apply_reviews(rep, rev, NOW.date())
+    assert rep.unused_reviews == sorted(ids)
+
+
 def fake_repo(tmp_path: Path, engine_go="go1.27.4", sb="1.14.4") -> Path:
     (tmp_path / "sim" / "bin").mkdir(parents=True)
     (tmp_path / "sim" / "build-singbox.sh").write_text(f'VERSION="${{1:-{sb}}}"\n')

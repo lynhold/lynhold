@@ -2047,7 +2047,7 @@ sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁�
   - `rust-vulns`：`Cargo.lock` 里来自 crates.io 的 crate，按 OSV 的 crates.io 漏洞库（即 RustSec）查；不再维护、不健全的通告也列出。
   - `npm-vulns`：管理界面的 `web/package-lock.json`（`npm audit`），编进界面的包和只在编译时用的包分开标。
 - **结果可信**：结果分"需要处理""需要人工复查""没有完成"。数据源打不开、格式认不出、漏洞库 3 天以上没更新、缺引擎文件或 manifest、引擎文件报的版本和锁定的不同，都算没有完成，退出码 2；有需要处理或复查的条目退出码 1；全部查完、什么都没有才是 0。报告开头列出查了什么（模块、crate、软件包的个数，漏洞库的更新时间），没有条目时也看得出查过哪些。漏洞库按 OSV 的区间规则判断（语义化版本的先后，Go 的伪版本、`+incompatible`；`introduced: 0` 排在一切版本前面）；同一个漏洞的 GO-/RUSTSEC- 和 GHSA- 两条只留前一条；版本号认不出时算受影响。
-- **复查记录**：确认暂不处理的条目写进 `tools/upstream/reviewed.toml`：id、原因、复查日期，到期重新报告；已经用不到的条目报告里会列出来。
+- **复查记录**：确认暂不处理的条目写进 `tools/upstream/reviewed.toml`：id、原因、复查日期，到期重新报告；已经用不到的条目报告里会列出来（跳过的、没有完成的检查报不出它们的条目，那些条目这次不列）。
 - **数据源**：proxy.golang.org、osv-vulnerabilities.storage.googleapis.com（OSV 的整库下载：Go 约 13 MB、crates.io 约 4 MB；npm 的整库太大，用 `npm audit`）、downloads.openwrt.org、npm 的软件源。没有用的：OSV 的查询接口和 vuln.go.dev（开发环境的网络不通，整库下载给出同样的数据）；OpenWrt 的安全公告页（openwrt.org/advisory）不解析，开发方订阅 OpenWrt 的安全公告邮件，公告对应的修复会体现为新的小版本或软件源里的新版本。漏洞是按模块判断的，不看代码有没有调用到受影响的函数；需要细看时用 `govulncheck -mode=binary`（要能访问 vuln.go.dev）。
 - **运行**：`tools/upstream/check.py [--engine 引擎文件] [--firmware-manifest manifest] [--json 输出文件]`；引擎文件默认 `sim/bin/mask-tunnel`（`sim/build-singbox.sh` 编的，和固件里的同一份代码、同一套编法）。`.github/workflows/upstream.yml` 每天跑一次（现编引擎，跳过 `openwrt-packages`；CI 欠费期间没有跑过）。`openwrt-packages` 要固件的 manifest，由 `firmware.yml` 的虚拟机任务出完镜像以后跑（`--only openwrt-packages`，只报告：有条目时那一步标失败，任务照常往下走），每次推送固件相关的改动时查一次（2026-12-20 起）。GitHub 在仓库 60 天没有活动时停掉定时的工作流，长时间没有提交时要去 Actions 页面重新打开。测试：`python3 -m pytest tools/upstream`（全部离线：正对照、伪版本、分支、数据源失败、退出码；`UPSTREAM_TEST_ENGINE` 指向编好的引擎时还核对编译信息和 `go version -m` 一致）。
 

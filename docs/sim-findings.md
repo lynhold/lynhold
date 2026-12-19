@@ -2871,14 +2871,23 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 - 虚拟机、WiFi：都没有出镜像，3、4 分钟就失败。25.12.7 的 Image Builder 和工具链下载、按 sha256 核对都通过，接着 `patch_imagebuilder` 停下：上游在 25.12.7 自己改了取 ABI 后缀的写法（发现 66 修好了），补丁只认旧写法和自己的写法，按设计报错。所以 25.12.7 的镜像这一轮一个都没有出：内核模块按新 SDK 重编、四处软件包补丁、镜像里的核对、新加的软件包报告、虚拟机和 WiFi 的测试都没有跑到，上一节"下一轮 CI 看"的几项都还没有验证。已改（见发现 66"上游修好"），随快照 26 再跑。
 - 每天的上游跟踪：最近一次还是 12-20 09:24 报 25.12.7 的那一次，升级以后的第一次在 12-21。
 
-## OpenWrt 换到 25.12.7（2026-12-20，等 CI）
+第二十五轮（快照 26，OpenWrt 25.12.7 的第一次完整构建）：
+
+- 模拟环境：611 个通过、1 个按设计跳过，没有失败，1 小时 34 分。`test_l1_entry[trojan-httpupgrade]` 通过（第二十轮以后跑过模拟环境的三轮都通过）。
+- 构建：日志里有"取 ABI 后缀上游已经修好（发现 66），不改"。25.12.7 的 Image Builder、工具链、SDK、内核源码下载并核对通过；内核模块的缓存没有命中，kmod-tpm-crb、AmneziaWG 用 25.12.7 的 SDK 按内核 6.12.122 重新编，镜像里 vermagic 是 6.12.122。dhcp.sh、wpad、supplicant.uc、dhcpv6.script 四处补丁都打上，原文件的 sha256 和第二十三轮一样（dhcpv6.script 还是 `7b5208d7…`），镜像里的核对都通过；WiFi 国家代码 181 个和 privd 的清单一致；镜像里 mask-tunnel 1.14.10-mask、Xray 26.11.9。测试用的只给 IPv6 的运营商的镜像也在 25.12.7 上编出来（odhcpd 2026.12.14~f2d9ebda-r1）。
+- 虚拟机：122 个通过、7 个跳过（都是按设计跳过的：公开设置用 WiFi 的 2 个、WiFi 测试变体的 5 个），没有警告，1 小时 17 分。IPv6 的九项都通过；`test_wan6_comes_up_once` 的汇总和前两轮一样：`ra-updated` 1 → 2、`bound` 2 → 3、重启引擎 1 次。`test_bootstrap_over_nat64` 通过（发现 91，连着四轮）；订阅自动更新的两项都通过（连续七轮）；固件升级（`test_vm_firmware_upgrade.py`：升级、该拒绝的情况、新系统起不来、写到一半断电、胁迫口令）和引擎升级（`test_vm_upgrade.py`）都通过，用的是 25.12.7-mask.1、.2、.3 三个镜像。`nft_apply` 用镜像里的 nftables 1.1.6 加载通过。
+- 新加的那一步（固件里的 OpenWrt 软件包和软件源比）：189 个软件包（本项目自己的 3 个不查），25.12.7 的 8 个软件源，没有要处理的。报告末尾把引擎、Xray、Rust、npm 那些复查记录都列成"用不到"：它们属于这次跳过的检查，不是真的用不到。改成跳过的、没有完成的检查的条目不列（`tools/upstream/check.py`，加了测试）。
+- WiFi 5 个都通过。
+- 每天的上游跟踪：工作流还是启用的；最近一次还是 12-20 09:24 报 25.12.7 的那一次，升级以后的第一次在 12-21 09:20 UTC 左右。
+
+## OpenWrt 换到 25.12.7（2026-12-20，CI 第二十五轮确认）
 
 - 起因：每天的上游跟踪（D98）2026-12-20 的一次报了 25.12.7（上游 12-19 晚上发布，大约 10 小时后报出来）。这一次只有这一条；12-19 的那几条（sing-box 1.14.10、出口国家库、serde_json）当天已经处理。
 - 对比两版官方 x86-64 的软件包清单和软件源：内核 6.12.112 → 6.12.122（十个稳定版的修复），mbedtls 3.6.7 → 3.6.8，dnsmasq 2.93-r1 → r6，ppp r4 → r5，odhcpd、ca-bundle、busybox、procd、ucode、libubox 等也更新了。odhcp6c、netifd、nftables、firewall4、wireless-regdb、wpad-basic-mbedtls 没有变：dhcpv6.script 的三处补丁（D145–D147）和可选的国家列表不受影响。我们加的内核模块（mt7915e、mt7916 的固件、wireguard、tun、tpm、nft-bridge、nft-fib、mac80211-hwsim）在 6.12.122 下都有；kmod-tpm-crb、AmneziaWG 由 build-kmods.sh 按新的 SDK 重新编（SDK 的 gcc 还是 14.3.0）。
 - 版本只写在 `firmware/build.sh` 一处：build-kmods.sh、isp6/build.sh、sim/sim.sh 的两个镜像路径、test_vm_ipv6.py、许可声明的测试都从那里读。以前 test_vm_ipv6.py 写死了 isp6 镜像的路径：只改 build.sh 的话路径对不上，九项 IPv6 测试会悄悄跳过、整轮照样绿；sim.sh 写死的固件镜像路径会让虚拟机测试开不了机。现在 CI 上 isp6 镜像不在时不跳过、直接报错。
 - 上游跟踪的 `openwrt-packages`（固件里每个软件包和软件源比）以前没有地方跑（每天的 upstream.yml 没有固件），现在由 firmware.yml 的虚拟机任务出完镜像以后跑，只报告。
 - CI 第二十四轮：模拟环境通过；固件在 Image Builder 的补丁那一步停下（上游在 25.12.7 修好了发现 66，补丁认不出新写法），镜像没有出，下面要看的都还没有验证。补丁改成认上游的写法，随快照 26 再跑。教训：换 OpenWrt 版本以后，快照之前先在开发机上下载新的 Image Builder、跑 `patch_imagebuilder` 和 `make manifest`（开发机上能跑，几分钟），不要等 CI 才发现。
-- 下一轮 CI 看：模拟环境和固件都跑（改了 firmware/build.sh）；构建日志里有"取 ABI 后缀上游已经修好"；kmod-tpm-crb、AmneziaWG 按 6.12.122 的 SDK 重新编出来（内核模块的缓存这一轮没有命中）；虚拟机 122 个通过、7 个跳过（少了就是有测试跳过了）；`test_wan6_comes_up_once` 照样通过（测试用的只给 IPv6 的运营商也换了 25.12.7，它的 odhcpd 可能也跟着变了：IPv6 的测试失败时先看运营商这一侧，不动 dhcpv6.script）；新加的那一步的报告。
+- CI 第二十五轮：全部通过（见上面第二十五轮）。上面要看的几项都确认了：构建、内核模块、补丁、镜像里的核对、IPv6 的九项（`test_wan6_comes_up_once` 的走法和 25.12.6 时一样）、WiFi、新加的软件包报告。
 
 ## 引擎换到 sing-box 1.14.10（2026-12-19，实现的人自己跑）
 
