@@ -8,7 +8,7 @@
 只在这样构建的镜像上跑（输出目录和虚拟机的目录跟普通的镜像分开）：
     SETUP_WIFI_PUBLIC=1 SETUP_WIFI_SSID=Public-Setup_nomap SETUP_WIFI_PASSWORD=public-setup-pw \\
       OUT_DIR=firmware/out-public TEST_RELEASE_KEY=1 firmware/build.sh
-    VM_IMAGE=firmware/out-public/openwrt-25.12.6-mask-x86-64-generic-squashfs-combined.img.gz \\
+    VM_IMAGE=$(ls firmware/out-public/openwrt-*-mask-x86-64-generic-squashfs-combined.img.gz) \\
       VM_DIR=firmware/out-public/vm SETUP_WIFI_PUBLIC=1 SETUP_WIFI_SSID=Public-Setup_nomap \\
       python3 -m pytest firmware/qemu/tests/test_vm_setup_wifi_public.py
 """

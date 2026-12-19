@@ -675,3 +675,14 @@ def test_run_rejects_an_xray_that_is_not_the_pinned_or_is_modified(tmp_path, mon
         "go1.27.4", XRAY_MOD_TEXT.replace("\tv0.52.0\th1:n=\n", "\tv0.52.0\th1:n=\n=>\t../net\t(devel)\t\n")))
     rep = check.run(args(), fetch=everything(), now=NOW)
     assert [c for c, _ in rep.unchecked] == ["xray-vulns"] and "被替换的模块" in rep.unchecked[0][1]
+
+
+def test_only_runs_just_the_named_checks():
+    """--only：只做给出的几项，别的都算按参数跳过；和 --skip 一起用是参数错误"""
+    a = check.parse_args(["--only", "openwrt-packages"])
+    assert a.skip == [c for c in check.CHECKS if c != "openwrt-packages"]
+    a = check.parse_args(["--only", "openwrt", "--only", "iploc"])
+    assert sorted(set(check.CHECKS) - set(a.skip)) == ["iploc", "openwrt"]
+    assert check.parse_args(["--skip", "go"]).skip == ["go"]
+    with pytest.raises(SystemExit):
+        check.parse_args(["--only", "openwrt", "--skip", "go"])

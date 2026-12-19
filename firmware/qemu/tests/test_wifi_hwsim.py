@@ -30,7 +30,7 @@ WiFi 上联（§6.8，test_wifi_uplink）：phy2 挪进 upap 命名空间当上�
     WIFI_TEST=1 TEST_RELEASE_KEY=1 SETUP_WIFI_SSID=Setup-Test_nomap SETUP_WIFI_PASSWORD=setup-test-pw firmware/build.sh
     WIFI_TEST=1 TEST_RELEASE_KEY=1 SETUP_WIFI_SSID=Setup-Test_nomap SETUP_WIFI_PASSWORD=setup-test-pw \\
       FIRMWARE_COUNTER=2 OUT_DIR=firmware/out-wifitest-next firmware/build.sh
-    VM_IMAGE=firmware/out-wifitest/openwrt-25.12.6-mask-wifitest-x86-64-generic-squashfs-combined.img.gz \\
+    VM_IMAGE=$(ls firmware/out-wifitest/openwrt-*-mask-wifitest-x86-64-generic-squashfs-combined.img.gz) \\
     VM_DIR=firmware/out-wifitest/vm WIFI_TEST=1 python3 -m pytest firmware/qemu/tests/test_wifi_hwsim.py
 """
 

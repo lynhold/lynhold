@@ -28,6 +28,7 @@
 
 用法：
   tools/upstream/check.py [--engine 引擎文件] [--xray Xray 文件] [--firmware-manifest 固件的 manifest] [--skip 检查项]...
+  tools/upstream/check.py --only openwrt-packages [--firmware-manifest 固件的 manifest]（固件的 CI 编完镜像以后这样跑）
                           [--json 输出文件]
 引擎文件默认 sim/bin/mask-tunnel（sim/build-singbox.sh 编的，和固件里的同一份代码、同一套编法），Xray 文件默认
 sim/bin/xray（sim/build-xray.sh 编的）；manifest 默认找
@@ -854,15 +855,26 @@ def run(args, fetch=http_fetch, now: dt.datetime | None = None, tags=None) -> Re
     return rep
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="上游跟踪和漏洞扫描（D98，开发方内部的工具）")
     ap.add_argument("--engine", help="要扫描的隧道程序（默认 sim/bin/mask-tunnel）")
     ap.add_argument("--xray", help="要扫描的 Xray（默认 sim/bin/xray）")
     ap.add_argument("--firmware-manifest", help="固件的软件包清单（默认 firmware/out-release/ 或 firmware/out/ 下的 *.manifest）")
     ap.add_argument("--skip", action="append", default=[], choices=CHECKS, help="跳过某项检查（可以重复）")
+    ap.add_argument("--only", action="append", default=[], choices=CHECKS,
+                    help="只做某项检查（可以重复，和 --skip 不能一起用；固件的 CI 只查 openwrt-packages）")
     ap.add_argument("--reviewed", default=str(REVIEWED), help="复查记录（默认 tools/upstream/reviewed.toml）")
     ap.add_argument("--json", help="另外把结果写成 JSON")
     args = ap.parse_args(argv)
+    if args.only:
+        if args.skip:
+            ap.error("--only 和 --skip 不能一起用")
+        args.skip = [c for c in CHECKS if c not in args.only]
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     now = dt.datetime.now(dt.timezone.utc)
     rep = run(args, now=now)
     sys.stdout.write(render(rep, now))

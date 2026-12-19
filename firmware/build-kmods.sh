@@ -16,9 +16,12 @@
 #   直接报错停下：那时该删掉这个配方、改用发行版的软件包，或者先看清补丁
 set -euo pipefail
 
-VER="${OWRT_VERSION:-25.12.6}"
-OWRT="${OWRT:-/root/owrt}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# 默认和 firmware/build.sh 同一个 OpenWrt 版本（只写在那里）
+owrt_default=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' "$REPO/firmware/build.sh")
+VER="${OWRT_VERSION:-$owrt_default}"
+[[ -n $VER ]] || { echo "firmware/build.sh 里找不到 OpenWrt 版本" >&2; exit 1; }
+OWRT="${OWRT:-/root/owrt}"
 BASE="https://downloads.openwrt.org/releases/$VER/targets/x86/64"
 SDK_NAME="openwrt-sdk-$VER-x86-64_gcc-14.3.0_musl.Linux-x86_64"
 # 和 SDK 的 tar 包分开放：CI 缓存 $OWRT/*.tar.zst（Image Builder、工具链）时不把 SDK 带进去

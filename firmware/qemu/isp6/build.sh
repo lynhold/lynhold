@@ -13,7 +13,10 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
 OWRT="${OWRT:-/root/owrt}"
-VER=25.12.6
+# 和 firmware/build.sh 同一个 OpenWrt 版本、同一个 Image Builder
+owrt_default=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' "$REPO/firmware/build.sh")
+VER="${OWRT_VERSION:-$owrt_default}"
+[[ -n $VER ]] || { echo "[isp6] firmware/build.sh 里找不到 OpenWrt 版本" >&2; exit 1; }
 IB="$OWRT/openwrt-imagebuilder-$VER-x86-64.Linux-x86_64"
 OUT="${OUT_DIR:-$REPO/firmware/out-isp6}"
 ENGINE_BIN="${ENGINE_BIN:-$OWRT/out/mask-tunnel}"

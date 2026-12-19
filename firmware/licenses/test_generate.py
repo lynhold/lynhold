@@ -610,7 +610,9 @@ def test_ip_country_data_has_its_section_and_attribution(tmp_path):
 # ---------------------------------------------------------------- 这台机器上真的输入
 
 OWRT = Path(os.environ.get("OWRT", "/root/owrt"))
-IB = OWRT / "openwrt-imagebuilder-25.12.6-x86-64.Linux-x86_64"
+# OpenWrt 的版本和 firmware/build.sh 的一样（只写在那里）
+OWRT_VERSION = re.search(r'^VER="\$\{OWRT_VERSION:-(.*)\}"$', (REPO / "firmware/build.sh").read_text(), re.M).group(1)
+IB = OWRT / f"openwrt-imagebuilder-{OWRT_VERSION}-x86-64.Linux-x86_64"
 SINGBOX = OWRT / "out" / "mask-tunnel"
 XRAY = OWRT / "out" / "xray"
 # 最近一次构建的在前：本地的 out*/ 里可能留着按旧的软件包列表构建的镜像
@@ -629,7 +631,7 @@ def real_notices(tmp_path_factory):
         ver = subprocess.run([str(SINGBOX), "version"], capture_output=True, text=True, check=True).stdout
         xver = subprocess.run([str(XRAY), "version"], capture_output=True, text=True, check=True).stdout
         r = subprocess.run([sys.executable, "-I", str(HERE / "generate.py"), "build", "--out", str(f), "--repo",
-                            str(REPO), "--ib", str(IB), "--manifest", str(MANIFESTS[0]), "--openwrt-version", "25.12.6",
+                            str(REPO), "--ib", str(IB), "--manifest", str(MANIFESTS[0]), "--openwrt-version", OWRT_VERSION,
                             "--singbox", str(SINGBOX), "--singbox-version", ver.split()[2], "--xray", str(XRAY),
                             "--xray-version", xver.split()[1], "--revision", "test"],
                            capture_output=True, text=True, check=False)

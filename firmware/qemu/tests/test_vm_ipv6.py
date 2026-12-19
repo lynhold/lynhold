@@ -39,10 +39,15 @@ client_http = simconf.client_http
 ISP6_NET = ipaddress.ip_network("2001:db8:6::/64")
 ISP6_DNS = "2001:db8:6::1"
 NATIVE = "2001:db8:7::10"
+# 不写死 OpenWrt 的版本（以前写死，换了版本、路径对不上时整个模块会悄悄跳过）：和 sim/sim.sh 一样从
+# firmware/build.sh 读，sim.sh 开的就是这个文件
+_OWRT_VER = os.environ.get("OWRT_VERSION") or re.search(
+    r'^VER="\$\{OWRT_VERSION:-(.*)\}"$', (REPO / "firmware/build.sh").read_text(), re.M).group(1)
 ISP6_IMAGE = Path(os.environ.get(
-    "ISP6_IMAGE", REPO / "firmware/out-isp6/openwrt-25.12.6-isp6-x86-64-generic-squashfs-combined.img.gz"))
+    "ISP6_IMAGE", REPO / f"firmware/out-isp6/openwrt-{_OWRT_VER}-isp6-x86-64-generic-squashfs-combined.img.gz"))
 
-pytestmark = pytest.mark.skipif(not ISP6_IMAGE.exists(),
+# CI 上（firmware.yml 每次都出这个镜像）找不到就不跳过：让测试报错，免得这些测试悄悄不跑
+pytestmark = pytest.mark.skipif(not ISP6_IMAGE.exists() and not os.environ.get("CI"),
                                 reason=f"没有只给 IPv6 的运营商的镜像 {ISP6_IMAGE}（firmware/qemu/isp6/build.sh）")
 
 

@@ -16,7 +16,7 @@
 # 固件升级（§14.2、D96）：
 #   FIRMWARE_COUNTER=N：这个固件的发布序号（默认 1，和引擎的序号分开，每次发布加一），写进镜像
 #                      （/usr/share/mask/firmware-counter），设备据此防降级
-#   FIRMWARE_VERSION=V：固件的版本（默认 <OpenWrt 版本>-mask.<FIRMWARE_COUNTER>，例如 25.12.6-mask.1；要是这个格式），
+#   FIRMWARE_VERSION=V：固件的版本（默认 <OpenWrt 版本>-mask.<FIRMWARE_COUNTER>，例如 25.12.7-mask.1；要是这个格式），
 #                      写进 /usr/share/mask/firmware-version；平台（x86-64-generic）写进 /usr/share/mask/firmware-platform。
 #                      三项另外写在输出目录的 firmware.env 里（发布时 privd-release manifest --kind firmware 用）
 #   正式构建（RELEASE=1）还要有正式的固件发布公钥（privd/release-keys/firmware-*.pub，和引擎的分开）
@@ -68,7 +68,9 @@ set -euo pipefail
 umask 022
 export TZ=UTC
 
-VER="${OWRT_VERSION:-25.12.6}"
+# OpenWrt 的版本只写在这一行：firmware/build-kmods.sh、firmware/qemu/isp6/build.sh、firmware.yml 和
+# firmware/licenses/test_generate.py 都从这里读；tools/upstream/check.py 按它报上游的新版本
+VER="${OWRT_VERSION:-25.12.7}"
 OWRT="${OWRT:-/root/owrt}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_VERSION="${RUST_VERSION:-1.97.0}"

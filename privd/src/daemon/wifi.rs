@@ -50,7 +50,7 @@ use std::time::{Duration, Instant};
 /// 回复以后多久才生效
 pub const APPLY_DELAY: Duration = Duration::from_secs(2);
 
-/// 可选的国家和地区（W1，D125）：镜像里无线监管数据库（wireless-regdb 2026.09.03，随 OpenWrt 25.12.6，
+/// 可选的国家和地区（W1，D125）：镜像里无线监管数据库（wireless-regdb 2026.09.03，随 OpenWrt 25.12.6、25.12.7，
 /// `/lib/firmware/regulatory.db`）列出的，不含表示"全世界"的 00。firmware/build.sh 从镜像里读这张表，和这里对不上时
 /// 构建失败
 pub const COUNTRIES: &str = concat!(

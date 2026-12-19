@@ -1011,8 +1011,10 @@ cmd_status() {
 # 自己不配地址、关 IPv6、不开 STP，不发任何帧。虚拟机里 eth0 是 LAN（接手机），
 # eth1 是 WAN（接 ISP）。ISP 路由器给家里局域网发 DHCP（真实环境里光猫做这件事）。
 # ------------------------------------------------------------
+# 固件的 OpenWrt 版本：和 firmware/build.sh 的一样（只写在那里），镜像的文件名里有它
+OWRT_VER="${OWRT_VERSION:-$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' "$REPO_DIR/firmware/build.sh")}"
 # VM_BOOT=efi 时默认用 UEFI 的镜像（vm_start）
-VM_IMAGE="${VM_IMAGE:-$REPO_DIR/firmware/out/openwrt-25.12.6-mask-x86-64-generic-squashfs-combined$([[ ${VM_BOOT:-bios} == efi ]] && echo -efi || true).img.gz}"
+VM_IMAGE="${VM_IMAGE:-$REPO_DIR/firmware/out/openwrt-$OWRT_VER-mask-x86-64-generic-squashfs-combined$([[ ${VM_BOOT:-bios} == efi ]] && echo -efi || true).img.gz}"
 VM_DIR="${VM_DIR:-$REPO_DIR/firmware/out/vm}"
 VM_WAN_FACTORY_MAC=52:54:00:4d:41:01   # 虚拟网卡的"出厂 MAC"，上联口上永远不该出现
 # 客户机内存（MB）。默认 512：和最小的目标设备一样，内存盘（镜像、sysupgrade 拷的备份、第二阶段）的检查按它量过。
@@ -1205,7 +1207,7 @@ vm_start() {
 # 宿主机的内核关了 IPv6，模拟环境的命名空间里做不了，所以放在虚拟机里。只在虚拟机世界（vm-world）里用：
 # on 把路由器上联口的网桥 br-vtap1 从模拟环境的 ISP（ms-router 的 eth0）换到这台虚拟机的 eth0（vtap6l），
 # 它的 eth1（vtap6w）经 br-vtap6w 接模拟环境的 ISP；off 拆掉、接回去。控制台在 $RUN_DIR/isp6.serial
-ISP6_IMAGE="${ISP6_IMAGE:-$REPO_DIR/firmware/out-isp6/openwrt-25.12.6-isp6-x86-64-generic-squashfs-combined.img.gz}"
+ISP6_IMAGE="${ISP6_IMAGE:-$REPO_DIR/firmware/out-isp6/openwrt-$OWRT_VER-isp6-x86-64-generic-squashfs-combined.img.gz}"
 isp6() {
   local dir="$RUN_DIR/isp6"
   [[ -f "$RUN_DIR/isp6vm.pid" ]] && { kill "$(cat "$RUN_DIR/isp6vm.pid")" 2>/dev/null || true; }

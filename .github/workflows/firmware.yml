@@ -239,6 +239,12 @@ jobs:
       - name: 出只给 IPv6 的运营商的镜像（IPv6 上联的测试）
         run: firmware/qemu/isp6/build.sh
 
+      # 上游跟踪（DESIGN.md §14.4，D98）里要固件 manifest 的那一项：每天的 upstream.yml 没有固件，跳过它，在这里查。
+      # 只报告：有需要处理的条目时这一步标失败，任务照常往下走，结果在这一步的输出里
+      - name: 上游跟踪：固件里的 OpenWrt 软件包（只报告）
+        continue-on-error: true
+        run: python3 tools/upstream/check.py --only openwrt-packages --firmware-manifest "$(ls firmware/out/*.manifest | head -1)"
+
       # guard 的规则和 privd 生成的集合脚本在镜像里那一版 nftables（25.12 是 1.1.6）上加载、列出：
       # chroot 进 Image Builder 刚装好的根文件系统用它的 nft（sim.yml 测运行机上的 1.0.9）
       - name: guard：用镜像里的 nft 加载、列出（需要 root）
