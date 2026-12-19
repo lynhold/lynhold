@@ -1287,7 +1287,7 @@ D70 让 sing-box 不持有 CAP_NET_ADMIN：privd 建好属于引擎用户的持�
 
 **验证**：见"I3 第一步的验收"。
 
-## 发现 66：OpenWrt 的软件包索引多了一个标签，25.12.6 的 Image Builder 出不了镜像（构建固件时发现；上游的问题，构建脚本绕开）
+## 发现 66：OpenWrt 的软件包索引多了一个标签，25.12.6 的 Image Builder 出不了镜像（构建固件时发现；上游的问题，构建脚本绕开；上游在 25.12.7 修好）
 
 **现象**：`firmware/build.sh` 在 Image Builder 算软件包清单（`make manifest`）时失败：`ERROR: unable to select packages: openwrt:section (no such package): required by: world[openwrt:section]`。当天早些时候（D126 的验收）同一个 Image Builder 还能出镜像；换成最小的软件包清单也一样失败。
 
@@ -1296,6 +1296,11 @@ D70 让 sing-box 不持有 CAP_NET_ADMIN：privd 建好属于引擎用户的持�
 **改法**：`firmware/build.sh` 解开 Image Builder 以后改这一处（`patch_imagebuilder`）：只取 `openwrt:abiversion=` 后面的值。只改这一行，改过了不再改；Image Builder 里的写法和预期的不一样就停下来，不猜。镜像的内容不受影响（只是 Image Builder 选软件包的方式），镜像里软件包的清单照旧由 `check_*` 核对。上游修好以后这个补丁就不起作用了（找不到旧写法、新写法也没有时会停下来提醒）。
 
 **验证**：改了以后同一个 Image Builder 两次调用（第二次什么都不改），`make manifest` 通过；固件构建见"I3 第一步的验收"。
+
+**上游修好（25.12.7，2026-12-20）**：25.12.7 的 Image Builder 改成先按空格拆开、再取 `openwrt:abiversion=` 开头的那一项（`tr ' ' '\n' | grep '^openwrt:abiversion=' | cut -d= -f2`）。补丁只认旧写法和自己的写法，CI 第二十四轮在这一步停下（上面说的"停下来提醒"，按设计起作用），镜像一个都没有出。现在认上游的这个写法、不改它，构建日志里记一行"上游已经修好"；三种写法都不是还是停。补丁留着：更早的版本（`OWRT_VERSION=25.12.6`，以后跨版本升级的测试要用）还要改。开发机上核对过：
+- 25.12.7 的 Image Builder（按官方 sha256sums 核对过）不打补丁，用固件的软件包清单（去掉 CI 上才编的 kmod-tpm-crb、AmneziaWG）跑 `make manifest` 通过，187 个软件包，带 ABI 后缀的库名都对（如 `libustream-mbedtls20201210`）；
+- 补丁函数在三份 Makefile 上：25.12.7 的原样不动，25.12.6 的只改那一行（再跑一次不重复改），改乱的一份报错；
+- 四处软件包补丁的对象（netifd、hostapd-common、wifi-scripts、odhcp6c）下载下来的文件哈希和第二十三轮构建日志里的一样，原文件没有变。
 
 ## 发现 67：全局模式下切换线路以后，新线路上的节点一直测不了出口（I3 第二步的模拟测试发现；产品的问题，已改）
 
@@ -2860,13 +2865,20 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 - 虚拟机：122 个通过、7 个跳过，没有警告，1 小时 14 分。新测试 `test_wan6_comes_up_once` 通过，汇总和第二十二轮一样的走法（`bound` 这次在 `ra-updated` 以后 11 秒）。`uplink_settled` 不再发警告以后 `test_dns64_when_pref64_goes_away` 照样通过；`test_bootstrap_over_nat64` 通过（发现 91，连着三轮）；订阅自动更新的两项都通过（连续六轮）。dhcpv6.script 原文件的 sha256 没变，三处补丁和镜像里的核对都在。
 - WiFi 5 个都通过。
 
+第二十四轮（快照 25，OpenWrt 25.12.7）：
+
+- 模拟环境：611 个通过、1 个按设计跳过，没有失败，1 小时 36 分。`test_l1_entry[trojan-httpupgrade]` 通过（第二十轮以后跑过模拟环境的两轮都通过）。
+- 虚拟机、WiFi：都没有出镜像，3、4 分钟就失败。25.12.7 的 Image Builder 和工具链下载、按 sha256 核对都通过，接着 `patch_imagebuilder` 停下：上游在 25.12.7 自己改了取 ABI 后缀的写法（发现 66 修好了），补丁只认旧写法和自己的写法，按设计报错。所以 25.12.7 的镜像这一轮一个都没有出：内核模块按新 SDK 重编、四处软件包补丁、镜像里的核对、新加的软件包报告、虚拟机和 WiFi 的测试都没有跑到，上一节"下一轮 CI 看"的几项都还没有验证。已改（见发现 66"上游修好"），随快照 26 再跑。
+- 每天的上游跟踪：最近一次还是 12-20 09:24 报 25.12.7 的那一次，升级以后的第一次在 12-21。
+
 ## OpenWrt 换到 25.12.7（2026-12-20，等 CI）
 
 - 起因：每天的上游跟踪（D98）2026-12-20 的一次报了 25.12.7（上游 12-19 晚上发布，大约 10 小时后报出来）。这一次只有这一条；12-19 的那几条（sing-box 1.14.10、出口国家库、serde_json）当天已经处理。
 - 对比两版官方 x86-64 的软件包清单和软件源：内核 6.12.112 → 6.12.122（十个稳定版的修复），mbedtls 3.6.7 → 3.6.8，dnsmasq 2.93-r1 → r6，ppp r4 → r5，odhcpd、ca-bundle、busybox、procd、ucode、libubox 等也更新了。odhcp6c、netifd、nftables、firewall4、wireless-regdb、wpad-basic-mbedtls 没有变：dhcpv6.script 的三处补丁（D145–D147）和可选的国家列表不受影响。我们加的内核模块（mt7915e、mt7916 的固件、wireguard、tun、tpm、nft-bridge、nft-fib、mac80211-hwsim）在 6.12.122 下都有；kmod-tpm-crb、AmneziaWG 由 build-kmods.sh 按新的 SDK 重新编（SDK 的 gcc 还是 14.3.0）。
 - 版本只写在 `firmware/build.sh` 一处：build-kmods.sh、isp6/build.sh、sim/sim.sh 的两个镜像路径、test_vm_ipv6.py、许可声明的测试都从那里读。以前 test_vm_ipv6.py 写死了 isp6 镜像的路径：只改 build.sh 的话路径对不上，九项 IPv6 测试会悄悄跳过、整轮照样绿；sim.sh 写死的固件镜像路径会让虚拟机测试开不了机。现在 CI 上 isp6 镜像不在时不跳过、直接报错。
 - 上游跟踪的 `openwrt-packages`（固件里每个软件包和软件源比）以前没有地方跑（每天的 upstream.yml 没有固件），现在由 firmware.yml 的虚拟机任务出完镜像以后跑，只报告。
-- 下一轮 CI 看：模拟环境和固件都跑（改了 firmware/build.sh）；虚拟机 122 个通过、7 个跳过（少了就是有测试跳过了）；`test_wan6_comes_up_once` 照样通过（测试用的只给 IPv6 的运营商也换了 25.12.7，它的 odhcpd 可能也跟着变了：IPv6 的测试失败时先看运营商这一侧，不动 dhcpv6.script）；新加的那一步的报告。
+- CI 第二十四轮：模拟环境通过；固件在 Image Builder 的补丁那一步停下（上游在 25.12.7 修好了发现 66，补丁认不出新写法），镜像没有出，下面要看的都还没有验证。补丁改成认上游的写法，随快照 26 再跑。教训：换 OpenWrt 版本以后，快照之前先在开发机上下载新的 Image Builder、跑 `patch_imagebuilder` 和 `make manifest`（开发机上能跑，几分钟），不要等 CI 才发现。
+- 下一轮 CI 看：模拟环境和固件都跑（改了 firmware/build.sh）；构建日志里有"取 ABI 后缀上游已经修好"；kmod-tpm-crb、AmneziaWG 按 6.12.122 的 SDK 重新编出来（内核模块的缓存这一轮没有命中）；虚拟机 122 个通过、7 个跳过（少了就是有测试跳过了）；`test_wan6_comes_up_once` 照样通过（测试用的只给 IPv6 的运营商也换了 25.12.7，它的 odhcpd 可能也跟着变了：IPv6 的测试失败时先看运营商这一侧，不动 dhcpv6.script）；新加的那一步的报告。
 
 ## 引擎换到 sing-box 1.14.10（2026-12-19，实现的人自己跑）
 

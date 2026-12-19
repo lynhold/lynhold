@@ -203,7 +203,9 @@ fetch() {
 # Image Builder 取软件包的 ABI 后缀（GetABISuffix）是把 `apk query --fields tags` 的那一行按 = 切开取第二段。
 # 上游的软件包索引在 Tags 里多了 openwrt:section=…（2026-12-15 发现，发现 66）以后，取出来的是
 # "20201210 openwrt:section"，后半截被当成一个要装的软件包，Image Builder 报 openwrt:section 没有这个软件包。
-# 改成只取 openwrt:abiversion= 后面的值。只改这一处，改过了就不再改；写法和预期的不一样就停
+# 改成只取 openwrt:abiversion= 后面的值。只改这一处，改过了就不再改。
+# 上游从 25.12.7 起自己修好了（按空格拆开再取 openwrt:abiversion=），是那个写法时不改；
+# 更早的版本（OWRT_VERSION=25.12.6，跨版本升级的测试要用）还要改。三种写法都不是就停
 patch_imagebuilder() {
   python3 -I - "$OWRT/$IB_NAME/Makefile" <<'PY' || { log "Image Builder 的 Makefile 和预期的不一样，没有改"; exit 1; }
 import sys
@@ -211,9 +213,12 @@ p = sys.argv[1]
 s = open(p).read()
 old = "| grep openwrt:abiversion | awk -F= '{print $$2; exit}')"
 new = "| grep -o 'openwrt:abiversion=[^ ]*' | head -n 1 | cut -d= -f2)"
+upstream = "| tr ' ' '\\n' | grep '^openwrt:abiversion=' | cut -d= -f2)"
 if old in s:
     open(p, "w").write(s.replace(old, new))
     print("[firmware] Image Builder：取 ABI 后缀只看 openwrt:abiversion（发现 66）", file=sys.stderr)
+elif upstream in s:
+    print("[firmware] Image Builder：取 ABI 后缀上游已经修好（发现 66），不改", file=sys.stderr)
 elif new not in s:
     sys.exit(1)
 PY
