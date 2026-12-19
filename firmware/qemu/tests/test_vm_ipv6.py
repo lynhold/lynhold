@@ -58,6 +58,7 @@ def nat64(v4: str) -> str:
 
 VPSA6 = nat64(simconf.ENTRY[0])
 ENTRY_NAT64 = {(VPSA6, "tcp", 8388), (VPSA6, "udp", 8388)}
+ENTRY_V4 = {(simconf.ENTRY[0], "tcp", 8388), (simconf.ENTRY[0], "udp", 8388)}
 ENTRY_NATIVE = {(NATIVE, "tcp", 8388), (NATIVE, "udp", 8388)}
 V6_NODE = {"id": "vps6", "name": "VPS-6", "addresses": [NATIVE], "port": 8388, "protocol": "shadowsocks",
            "method": "2022-blake3-aes-128-gcm", "password": "Z3b6Hk0n3aRQd9f1VYyWkA=="}
@@ -165,22 +166,37 @@ def v6_capture(bpf: str | None = None):
         proc.wait(timeout=10)
 
 
-def v6_violations(path: Path, mac: str, allowed: set[tuple[str, str, int]]) -> tuple[list[str], set[str]]:
+def v6_violations(path: Path, mac: str, allowed: set[tuple[str, str, int]],
+                  old_ipv4: set[tuple[str, str, int]] = frozenset()) -> tuple[list[str], set[str]]:
     """路由器发出的帧里不该有的（§6.10 "线上的样子"）：IPv4 只有 DHCP 的请求（换网络时 udhcpc 发 release 之前可能先
     问一次 ARP，不算）；IPv6 的源地址只能是 ::、链路本地、
     这台运营商给的网段；ICMPv6 只有路由请求、邻居请求和通告、组播侦听报告；DHCPv6 只发往 547；别的 TCP、UDP 只能去
-    allowed。返回（违规的帧，见过的 TCP、UDP 目的地址）"""
-    from scapy.all import IP, TCP, UDP, ARP, Ether, IPv6, rdpcap
+    allowed。返回（违规的帧，见过的 TCP、UDP 目的地址）。
+    old_ipv4：抓包从旧的 IPv4 地址还在的时候开始时用（发现 99）。换地址的顺序是 udhcpc 发 release、netifd 撤掉地址、
+    新的 udhcpc 从 0.0.0.0 重新请求；这个请求以前，从释放的那个地址发往这些目的地的不算（引擎那时照常用它连入口）。
+    请求以后的、抓包里没有 release 或者没有重新请求的照样算"""
+    from scapy.all import BOOTP, DHCP, IP, TCP, UDP, ARP, Ether, IPv6, rdpcap
     from scapy.layers.inet6 import ICMPv6MLReport2, ICMPv6ND_NA, ICMPv6ND_NS, ICMPv6ND_RS
 
     bad, dsts = [], set()
+    waiting: list[tuple[str, str]] = []  # 换地址以前的：（源地址，帧）
+    released, gone = None, False  # release 的是哪个地址；已经从 0.0.0.0 重新请求了
     for p in rdpcap(str(path)):
         if not p.haslayer(Ether) or p[Ether].src.lower() != mac:
             continue
         if p.haslayer(ARP):
             pass
         elif p.haslayer(IP):
-            if not (p.haslayer(UDP) and (p[UDP].sport, p[UDP].dport) == (68, 67)):
+            l4 = p[TCP] if p.haslayer(TCP) else p[UDP] if p.haslayer(UDP) else None
+            if p.haslayer(UDP) and (l4.sport, l4.dport) == (68, 67):
+                if p.haslayer(DHCP) and ("message-type", 7) in p[DHCP].options:
+                    released = released or p[BOOTP].ciaddr
+                elif released and not gone and p[IP].src == "0.0.0.0":
+                    gone = True
+                    waiting = [(src, f) for src, f in waiting if src != released]
+            elif not gone and l4 and (p[IP].dst, "tcp" if p.haslayer(TCP) else "udp", l4.dport) in old_ipv4:
+                waiting.append((p[IP].src, "IPv4 " + p.summary()))
+            else:
                 bad.append("IPv4 " + p.summary())
         elif p.haslayer(IPv6):
             src = ipaddress.ip_address(p[IPv6].src)
@@ -200,11 +216,11 @@ def v6_violations(path: Path, mac: str, allowed: set[tuple[str, str, int]]) -> t
                 bad.append(p.summary())
         else:
             bad.append(p.summary())
-    return bad, dsts
+    return bad + [f for _, f in waiting], dsts
 
 
-def assert_clean(path: Path, vm, allowed: set) -> set[str]:
-    bad, dsts = v6_violations(path, vm.wan_mac, allowed)
+def assert_clean(path: Path, vm, allowed: set, old_ipv4: set = frozenset()) -> set[str]:
+    bad, dsts = v6_violations(path, vm.wan_mac, allowed, old_ipv4)
     assert not bad, "上联口上不该有的帧：\n" + "\n".join(bad[:20])
     return dsts
 
@@ -445,7 +461,7 @@ def test_ipv6_only_uplink_over_nat64(v6vm):
         assert opened >= 18, f"{opened:.0f} 秒就打开了 IPv6，应该先等 20 秒 IPv4"
         wait_v6(vm)
         assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=60, interval=2)
-    dsts = assert_clean(cap, vm, ENTRY_NAT64)
+    dsts = assert_clean(cap, vm, ENTRY_NAT64, old_ipv4=ENTRY_V4)  # 抓包从 ifup 之前开始，旧地址还在
     assert VPSA6 in dsts, f"入口应该经 NAT64 连：{dsts}"
     sets = vm.sh("nft list set inet guard uplink6_ifaces; nft list set inet guard sb_entry6")
     assert "eth1" in sets and VPSA6 in sets, sets
