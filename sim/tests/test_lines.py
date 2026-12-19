@@ -209,7 +209,7 @@ def test_wireguard_exit_behind_a_proxy_entry():
 
 
 # 另一台网站：路由器自己不连它（健康检查、对时、DNS 都不是它），sim/sim.sh 搭的
-FAR_IP = "93.184.216.50"
+FAR_IP, FAR_HOST = "93.184.216.50", "far.test"
 
 
 def fresh_ports(n: int) -> list[int]:
@@ -219,8 +219,9 @@ def fresh_ports(n: int) -> list[int]:
 
 
 def first_try(ports: list[int], ip: str) -> list[tuple[int, str, str | None]]:
-    """用这些源端口各按 IP 连一次 far.test，每一次都只试一次；返回没通的（端口，目标，结果）。只按 IP：按域名的
-    连接要先解析，不按"流"转发、不用选择器（docs/sim-findings.md 发现 89 以后，交给按连接处理的那条路）。
+    """用这些源端口各连一次 far.test（按 IP、按域名交替），每一次都只试一次；返回没通的（端口，目标，结果）。
+    按 IP 的按"流"转发、用选择器；按域名的要先解析，交给按连接处理的那条路（docs/sim-findings.md 发现 89），
+    经端点自己的协议栈拨号：两条路在引擎刚重启时都要第一次就通。
     只用 IPv4（-4）：c5 这条线路没有 IPv6，手机的 IPv6 连接按设计立刻被拒绝（test_ipv6.py），curl 接着用同一个
     固定的源端口试 IPv4，前一个 IPv6 套接字还占着这个端口，就报 7（"bind failed with errno 98"）。有 IPv6 的
     运行机上（GitHub）按域名连的每一次都会这样。
@@ -228,7 +229,7 @@ def first_try(ports: list[int], ip: str) -> list[tuple[int, str, str | None]]:
     源端口再连这一次：真的手机这时也会换端口，这一次还是"第一次就要通"，算在结果里。绑不上本身和路由器无关"""
     bad = []
     for i, port in enumerate(ports):
-        host = FAR_IP
+        host = FAR_IP if i % 2 == 0 else FAR_HOST
         for p in [port] + fresh_ports(3):
             r = ns("client", "curl", "-4", "-sS", "-m", "3", "--local-port", str(p), f"http://{host}/", timeout=10)
             if r.returncode != 45 and "bind failed with errno 98" not in r.stderr:
@@ -245,7 +246,7 @@ def test_wireguard_new_connections_right_after_engine_restart():
     引擎启动都从 49153 数起，新引擎的头几个连接用上了前一个引擎几秒前刚用过的四元组；对端（VPS-A 上 sing-box 的
     WireGuard 端点，gVisor）还把它们留在 TIME_WAIT 里，60 秒内不回应新的 SYN，连接只有去程。现在 TCP 的选择器在
     49152–65535 里随机地取，不看手机的源端口。
-    重启引擎前后，手机用同一组源端口（49152 以下）各按 IP 连 6 次 far.test：重启以前都要第一次就通；重启以后最多一次不通
+    重启引擎前后，手机用同一组源端口（49152 以下）各连 6 次 far.test（按 IP 的 3 次经选择器）：重启以前都要第一次就通；重启以后最多一次不通
     （随机取的选择器碰上前一个引擎刚用过的那 6 个之一，概率约 0.2%）。原来的引擎在重启以后 6 次都不通"""
     with_wireguard()
     sim("switch-line", "c5")

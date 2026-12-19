@@ -865,9 +865,11 @@ def _phone(vm, phy: str = "phy2") -> None:
 
 
 def _aps(vm) -> dict[str, str]:
-    """根命名空间里的 AP 接口和它们的 MAC（BSSID）"""
-    out = vm.sh("for i in /sys/class/net/*-ap[0-9]; do [ -e $i ] && echo ${i##*/} $(cat $i/address); done; true")
-    return dict(ln.split() for ln in out.splitlines() if ln.strip())
+    """根命名空间里的 AP 接口和它们的 MAC（BSSID）。WiFi 重新加载时 AP 接口随时会删掉、重建：读到一半没了的那个
+    不算（CI 第十五轮：`cat` 的出错信息混进了输出）。串口上标准错误和标准输出在一起，所以只认"接口名 MAC"两项的行"""
+    out = vm.sh("for i in /sys/class/net/*-ap[0-9]; do a=$(cat $i/address 2>/dev/null) && echo ${i##*/} $a; done; true")
+    return dict(f for ln in out.splitlines()
+                if len(f := ln.split()) == 2 and re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", f[1]))
 
 
 def _parse_scans(log: str) -> list[dict]:
