@@ -60,7 +60,7 @@ Other options:
 | `FIRMWARE_COUNTER`, `FIRMWARE_VERSION` | Release number and version of the firmware. A device installs only a higher release number. |
 | `ENGINE_COUNTER` | Release number of the tunnel program in the image |
 | `TEST_RELEASE_KEY=1` | Adds the public test key for updates (for the virtual machine tests only) |
-| `RELEASE=1`, `RELEASE_URL` | Official build: needs the official public keys in `privd/release-keys/` and the update address |
+| `RELEASE=1`, `RELEASE_URL` | Official build: needs the official public keys in `privd/release-keys/`. The update address `RELEASE_URL` is `https://dl.lynhold.com/` unless you give another one |
 
 ## Reproducible builds
 
@@ -75,7 +75,7 @@ Files that differ between builds: `build.log`, and `setup-wifi.txt` when the set
 
 How this was tested: one commit was built twice on one Ubuntu 24.04 computer, both times as root. The second build used a new clone in another directory, a new `$OWRT` directory (a new Image Builder and toolchain, and the kernel modules built again from source), its own `CARGO_HOME` and `GOCACHE`, umask 002, another time zone and another locale. The flashing images, kernel, root file system, package lists, license notices and `source-info/` were identical. The two builds ran a few minutes apart; the kernel modules were rebuilt from source a day after the first build of them and were identical too.
 
-Not tested yet: builds on other Linux distributions, as a user other than root, or on a freshly installed system (the package list under Requirements comes from the build scripts, not from a clean installation), and an official build (`RELEASE=1`), because the official public keys do not exist yet.
+Not tested yet: builds on other Linux distributions, as a user other than root, or on a freshly installed system (the package list under Requirements comes from the build scripts, not from a clean installation), and an official build (`RELEASE=1`), because the server behind the update address `https://dl.lynhold.com/` is not set up yet.
 
 ### Check an official build
 

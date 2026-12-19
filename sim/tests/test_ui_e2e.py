@@ -98,7 +98,33 @@ class Host:
                 dev = ns("router", "cat", "/proc/net/dev").stdout
                 return next((ln.strip() for ln in dev.splitlines() if ln.strip().startswith("tun-out:")), "无 tun-out")
 
+            def counters() -> dict[str, int]:
+                """路由器和手机各网卡收发的包数，加上路由器内核的 IP、ICMP 计数：重试前后对比，看手机的包停在哪一步"""
+                out: dict[str, int] = {}
+                for n in ("router", "client"):
+                    for ln in ns(n, "cat", "/proc/net/dev").stdout.splitlines()[2:]:
+                        name, _, rest = ln.partition(":")
+                        f = rest.split()
+                        if len(f) >= 12:
+                            out[f"{n} {name.strip()} 收"], out[f"{n} {name.strip()} 发"] = int(f[1]), int(f[9])
+                            out[f"{n} {name.strip()} 发丢"] = int(f[11])
+                for ln in ns("router", "nstat", "-az").stdout.splitlines():
+                    f = ln.split()
+                    if len(f) >= 2 and f[0].startswith(("Ip", "Icmp", "TcpExtTCPSynRetrans")) and f[1].isdigit():
+                        out[f"router {f[0]}"] = int(f[1])
+                return out
+
             print("[client_http] tun-out 的计数（重试前）：", tun())
+            before = counters()
+            print("[client_http] 路由器上这个请求的路由：",
+                  ns("router", "ip", "route", "get", WEB, "from", "10.88.1.100", "iif", "seg1").stdout.strip()
+                  or "（查不到）")
+            print("[client_http] 手机的邻居表：", ns("client", "ip", "neigh").stdout.strip())
+            for st_ in ("lockdown", "client_ifaces", "noudp_ifaces", "nov6_ifaces"):
+                got_ = ns("router", "nft", "list", "set", "inet", "guard", st_).stdout
+                print(f"[client_http] guard 的 {st_}：", " ".join(got_.split("elements = ")[1:]).split("}")[0].strip()
+                      if "elements" in got_ else "（空）")
+            print("[client_http] 网桥那一层的 guard：\n" + ns("router", "nft", "list", "table", "bridge", "guard_br").stdout[:3000])
             time.sleep(2)
             # 重试的同时抓路由器上联口：线路的包（OpenConnect 的 TCP、DTLS）有没有发出去、有没有回来
             cap = subprocess.Popen(["ip", "netns", "exec", "ms-router", "timeout", "5", "tcpdump", "-i", "eth0", "-n",
@@ -107,6 +133,12 @@ class Host:
             time.sleep(0.5)
             print(f"[client_http] 2 秒后再试一次：{client_http(timeout=3)}")
             print("[client_http] tun-out 的计数（重试后）：", tun())
+            after = counters()
+            print("[client_http] 重试前后变了的计数：", {k: after[k] - before.get(k, 0) for k in after
+                                                      if after[k] != before.get(k, 0)})
+            ct_ = ns("router", "cat", "/proc/net/nf_conntrack").stdout
+            print("[client_http] 路由器上手机这条连接的连接跟踪：\n" + "\n".join(
+                ln for ln in ct_.splitlines() if "10.88.1.100" in ln and WEB in ln)[:2000])
             print("[client_http] 重试时上联口上的包：\n" + cap.communicate(timeout=15)[0])
         return got
 

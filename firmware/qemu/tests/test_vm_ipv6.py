@@ -101,6 +101,29 @@ def privd_log(vm, n: int = 400) -> str:
     return vm.sh(f"logread | grep privd | tail -{n}")
 
 
+def log_mark(vm) -> str:
+    """在系统日志里记一个记号，之后只看它后面的行"""
+    token = f"masktest-{time.time_ns()}"
+    vm.sh(f"logger -t masktest {token}")
+    return token
+
+
+def privd_log_since(vm, token: str) -> str:
+    return vm.sh(f"logread | sed -n '/{token}/,$p' | grep privd || true")
+
+
+def uplink_settled(vm, quiet: float = 15) -> None:
+    """上联口的地址 `quiet` 秒里没有变过，而且已保护。只给 IPv6 的上联刚接通 6–9 秒后 wan6 会掉一下又马上起来，
+    privd 跟着断网保护一下、重启引擎（docs/sim-findings.md 发现 86）：要比较引擎进程号的测试先等过这一下"""
+    def calm() -> bool:
+        mark = log_mark(vm)
+        time.sleep(quiet)
+        return "上联口的地址" not in privd_log_since(vm, mark)
+
+    assert wait_until(calm, timeout=90, interval=0), privd_log(vm, 40)
+    wait_v6(vm)
+
+
 def nd_v6(vm) -> str:
     return vm.sh("nft list set netdev guard_nd nd_v6")
 
@@ -292,6 +315,8 @@ def test_dns64_when_pref64_goes_away(v6vm):
     这期间照用原来的，引擎不重启"""
     vm = v6vm
     con = isp6_console()
+    uplink_settled(vm)
+    mark = log_mark(vm)
     pid = vm.sh("cat /var/run/privd/engine.pid")
     try:
         with v6_capture() as cap:
@@ -301,7 +326,9 @@ def test_dns64_when_pref64_goes_away(v6vm):
             assert found, privd_log(vm, 40) + "\n---- 运营商这一侧 ----\n" + isp6_dns_state(con)
             assert family(vm) == "ipv6_nat64"
             assert wait_until(lambda: client_http() == simconf.EXIT_MULTI, timeout=30, interval=2)
-        assert vm.sh("cat /var/run/privd/engine.pid") == pid, "前缀没变，引擎不该重启"
+        since = privd_log_since(vm, mark)
+        assert "上联的地址族变了" not in since, since
+        assert vm.sh("cat /var/run/privd/engine.pid") == pid, "前缀没变，引擎不该重启\n" + since
         assert_clean(cap, vm, ENTRY_NAT64 | {(ISP6_DNS, "udp", 53)})
         assert "elements" not in vm.sh("nft list set inet guard portal_probe6")
         assert_log_private(vm)

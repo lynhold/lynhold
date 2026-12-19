@@ -120,12 +120,12 @@ target/debug/privd-release verify --kind firmware --key-hex "$(cat privd/release
 ## 正式构建
 
 ```bash
-RELEASE=1 RELEASE_URL=https://<发布地址>/ firmware/build.sh
+RELEASE=1 firmware/build.sh
 ```
 
 正式构建要求存在引擎和固件的正式公钥和 HTTPS 发布地址，并在编入测试公钥或任何测试特性时失败。
 
-发布地址编进镜像，设备之后只认这个地址，所以要用自己域名下的地址（比如 `https://dl.lynhold.com/`）：以后换存储服务只改 DNS，地址不变。第一次正式构建以前，用候选的服务按设备的要求（`privd/src/parse/release.rs`）试一遍：
+发布地址是 `https://dl.lynhold.com/`（D142，正式构建默认用它，`RELEASE_URL` 可以换）。它编进镜像，设备之后只认这个地址，所以用自己域名下的地址：以后换存储服务只改 DNS，地址不变。第一次正式构建以前，用候选的服务按设备的要求（`privd/src/parse/release.rs`）试一遍：
 
 - 用 HTTP/1.1、带 `Accept-Encoding: identity` 请求一个小的 `.json` 和一个几十 MB 的文件，响应都带 `Content-Length`，不是分块传输。
 - 不跳转到别的主机（同一主机内最多跳转 3 次）。GitHub 发布页的下载链接会跳转到别的主机，不能用。

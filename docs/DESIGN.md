@@ -205,6 +205,7 @@ D17 要求按最严格的审查地区设计。下表的调整已全部采纳（D
 | D139 | 开源，许可证 GPL-3.0-or-later（产品负责人决定，2026-12-17；T15）。（1）仓库里本项目的代码和文档按 GNU 通用公共许可证第 3 版或任何更新的版本发布（SPDX `GPL-3.0-or-later`），版权人写 "Lynhold contributors"，不写个人名字和联系方式；根目录的 `LICENSE` 是 GNU 发布的原文。选"或更新版本"：和 sing-box 的写法一致，也是自由软件基金会推荐的写法。沿用上游许可证的例外：`sim/*.patch`（所改代码的许可证）、`firmware/build.sh` 构建时对几个 OpenWrt 文件的修改（所改文件的许可证，许可声明里列着）、官网字体（OFL 1.1）。固件镜像是许多独立程序的集合，各按各的许可证，不说"固件是 GPL-3.0"。（2）依赖核对（2026-12-17）：privd、privweb 链接的 58 个 Rust crate（MIT、Apache-2.0、ISC、BSD-3-Clause、Zlib、Unicode-3.0、Unlicense、CDLA-Permissive-2.0）和管理页面打包进去的 npm 代码（MIT、Apache-2.0）都和 GPL-3.0 兼容；仓库里直接带着的第三方文件只有官网字体。（3）源代码的提供方式（H5，代替 D94 里留给产品负责人定的部分）：每次发布在固件镜像旁边放这次构建的源码包（`firmware/source-bundle.sh` 输出的 `lynhold-source-<提交>.tar`，新加了 `project/`：构建那个提交的本项目源代码），地址 https://github.com/lynhold/lynhold/releases；固件还经升级服务器（H4 的发布地址）分发时，同一个源码包也放在那里。许可声明第 1 部分（`firmware/licenses/generate.py` 的 `source_part`）写明本项目程序的许可证和源代码地址，加上书面的提供承诺：至少三年里，任何人在 https://github.com/lynhold/lynhold/issues 索取都给完整的源代码，只收实际复制的费用，预装在设备上卖出去的情形也覆盖到。够不够由产品负责人或其法律顾问在发布前审查（同 D94）。（4）名称：许可证不授予 Lynhold 这个名称的使用权（GPL-3.0 第 7 条 (e)），README 请分发修改版的人换个名称；官方发布密钥只签官方构建。（5）GPL-3.0 第 6 条对"用户产品"要提供安装信息：以后卖带固件的设备、做安全启动（S-4）时，设备主人要能装上自己编译的固件（例如登记自己的密钥，或关掉安全启动），R5 和 S-4 照此设计。（6）漏洞报告走 GitHub 的私密漏洞报告（`SECURITY.md`），贡献用 DCO 签名、不签 CLA（`CONTRIBUTING.md`）。 | 2026-12-17 |
 | D140 | 可复现构建（2026-12-17，D139 开源的一部分）。（1）同一个提交、同样的构建参数和工具编出来的刷机镜像、内核、根文件系统、许可声明、软件清单和 `source-info/` 逐字节相同；任何人可以照 `BUILDING.md` 核对官方镜像是不是用公开的源代码编的。（2）时间都用提交的时间（SOURCE_DATE_EPOCH）；Rust 程序用 `--remap-path-prefix` 把仓库和 Cargo 的路径换成 `/src`、`/cargo`，Go 程序用 `-trimpath`，Go 的编译信息（`*-buildinfo.txt`）只写程序名（发现 78）；构建用 umask 022、`TZ=UTC`，暂存的文件去掉组和其他人的写权限（发现 79）。（3）锁定 Rust 的版本（`RUST_VERSION`，默认 1.97.0）：正式构建必须是这个版本，别的构建只提示；Go 照旧锁定在 `GO_TOOLCHAIN`；前端用 Node.js 22 和 `web/package-lock.json`。（4）Image Builder 的软件清单（`*.bom.cdx.json`）：时间换成提交的时间，随机的编号换成由内容决定的 UUID，字段排序。（5）`source-info/build.txt` 记下编进镜像的全部构建参数（固件和引擎的发布序号、发布地址、是不是正式构建、测试公钥、测试变体、公开的设置用 WiFi 的名称和密码）和 Rust、Node.js 的版本，核对的人照着它重编；源码包里有这份文件。要用 git 检出的仓库构建（时间取自提交，源码包 `project/` 里的那份没有提交历史）。（6）每次不一样的只有 `build.log`，以及随机生成设置用 WiFi 时的 `setup-wifi.txt`；Image Builder 给软件包索引签名的密钥每个 `$OWRT` 目录各自生成，不进镜像。试过的范围见 sim-findings 的"可复现构建"：一台 Ubuntu 24.04、root；别的发行版、普通用户、新装的系统、正式构建（`RELEASE=1`，还没有正式公钥）还没试 |
 | D141 | 官网去掉发布通知（产品负责人决定）：右上角的按钮改成"GitHub"，链接到源代码仓库；首屏去掉"Get notified"按钮，只留"How it works"；底部的邮箱表单、提交表单的脚本和生成时的 `--notify` 参数都删掉；时间线的说明只写"No dates yet."。发布通知的接收服务不做了（T22、H7）。页面不再提交表单、不再发请求，CSP 收紧为 `connect-src 'none'`、`form-action 'none'`。设计画板（`site/gen/boards.py`）是当时的记录，照旧保留发布通知的文案 | 2026-12-18 |
+| D142 | 发布地址是 `https://dl.lynhold.com/`（产品负责人决定，2026-12-19；H4）：引擎和固件的发布文件都放在这个地址下，正式构建（`RELEASE=1`）默认编进镜像，设备之后只认它。用自己的域名，以后换存储服务只改 DNS，已经卖出去的设备不受影响。后面的存储服务按 `privd/release-keys/README.md`"正式构建"的要求选，第一次正式构建以前试一遍 | 2026-12-19 |
 
 ## 3. 待定事项
 
@@ -740,6 +741,7 @@ table inet guard {
     oifname @mgmt_ifaces oifname != @uplink_ifaces meta skuid $UID_PRIVWEB tcp sport @mgmt_ports accept
     meta skuid $UID_PRIVWEB drop
     oif "lo" accept
+    oifname "tun-out" fib saddr . oif type != local drop        # 进隧道的源地址也只能是 tun-out 自己的（发现 85）
     oifname "tun-out" accept                                     # 本机其他流量只能进隧道
     oifname @uplink_ifaces meta skuid 0 udp sport 68 udp dport 67 accept   # 向 ISP 路由器续租 DHCP（只有 root）
     oifname @uplink_ifaces meta skuid $UID_SINGBOX    ip daddr . meta l4proto . th dport @sb_entry accept
@@ -2485,7 +2487,7 @@ sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁�
 | H1 | R5 真机验证（含 WiFi 上联的真机测试） | Claude 测试，产品负责人采购 |
 | H2 | 按选定机型写网口配置：一个上联口，其余都是客户端口（D110） | Claude，R5 之后 |
 | H3 | 每台不同的设置用 WiFi（D93） | Claude，写入位置随 R5 定 |
-| H4 | 正式发布密钥和发布地址 | 产品负责人 |
+| H4 | 正式发布密钥和发布地址。密钥已完成（2026-12-17）：引擎的 `privd/release-keys/release-2026a.pub`、固件的 `firmware-2026a.pub`，私钥离线保存；发布地址已定：`https://dl.lynhold.com/`（D142）；它后面的存储服务还没搭（要求见 `privd/release-keys/README.md`"正式构建"） | 产品负责人 |
 | H5 | GPL 源代码的网址和联系方式（D94）。已定（2026-12-17，D139）：发布页和源码包、问题跟踪里索取、书面的提供承诺 | 已完成；审查归产品负责人 |
 | H6 | 独立安全审计（R6） | 产品负责人委托 |
 | H7 | 官网的发布通知服务和域名（T22）。域名已完成：lynhold.com，2026-12-17 上线；发布通知不做了（D141，2026-12-18） | 已完成 |

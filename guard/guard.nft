@@ -225,6 +225,10 @@ table inet guard {
     oifname @uplink6_ifaces meta skuid $UID_XRAY ip6 daddr . meta l4proto . th dport @xr_entry6 accept
     meta skuid $UID_XRAY drop
     oif "lo" accept
+    # 进隧道的包，源地址也必须是 tun-out 自己的地址（docs/sim-findings.md 发现 85）：本机给发到上联口地址的包回的
+    # ICMP 错误、TCP 重置查默认路由会进 tun-out，源地址是上联口的地址。这些包没有用，还把上联口的地址带进隧道；
+    # privd 按 tun-out 发出的包数判断有没有人在用，它们会让断着的线路停止退避
+    oifname "tun-out" fib saddr . oif type != local drop
     oifname "tun-out" accept
     oifname @uplink_ifaces meta skuid 0 udp sport 68 udp dport 67 accept
     # 只给 IPv6 的上联（D115）：路由请求、邻居发现（跳数限制 255）、组播侦听的报告（跳数限制 1，发往链路范围的组播），

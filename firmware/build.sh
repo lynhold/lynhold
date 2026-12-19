@@ -8,8 +8,9 @@
 #
 # 引擎升级（§14.1、D84）：
 #   TEST_RELEASE_KEY=1 firmware/build.sh  # privd 里编进测试用的发布公钥（虚拟机测试用，谁都能用它的私钥签名）
-#   RELEASE=1 RELEASE_URL=https://… firmware/build.sh  # 正式构建：必须有正式的发布公钥（privd/release-keys/release-*.pub）
-#                                  # 和发布地址，不许带测试公钥和任何测试特性，否则失败；输出到 firmware/out-release/
+#   RELEASE=1 firmware/build.sh  # 正式构建：必须有正式的发布公钥（privd/release-keys/release-*.pub），
+#                                # 不许带测试公钥和任何测试特性，否则失败；输出到 firmware/out-release/。
+#                                # 发布地址默认是 https://dl.lynhold.com/（D142），RELEASE_URL=https://… 可以换
 #   ENGINE_COUNTER=N：固件自带引擎的发布序号（默认 1），写进镜像（/usr/share/mask/engine-counter），设备据此防降级
 #
 # 固件升级（§14.2、D96）：
@@ -116,7 +117,10 @@ if [[ -n $SETUP_WIFI_PUBLIC && ( -z ${SETUP_WIFI_SSID:-} || -z ${SETUP_WIFI_PASS
 fi
 if [[ -n $RELEASE ]]; then
   [[ -z $TEST_RELEASE_KEY && -z $WIFI_TEST ]] || { echo "[firmware] 正式构建（RELEASE=1）不能带测试公钥、不能是测试变体" >&2; exit 1; }
-  [[ $RELEASE_URL == https://* ]] || { echo "[firmware] 正式构建要给发布地址 RELEASE_URL=https://…" >&2; exit 1; }
+  # 发布地址编进镜像，设备以后只认它（D142）：正式构建默认用项目自己的地址，免得少写或写错
+  RELEASE_URL="${RELEASE_URL:-https://dl.lynhold.com/}"
+  [[ $RELEASE_URL == https://* ]] || { echo "[firmware] 正式构建的发布地址要是 https://…" >&2; exit 1; }
+  echo "[firmware] 正式构建，发布地址 $RELEASE_URL"
   OUT="${OUT_DIR:-$REPO/firmware/out-release}"
 elif [[ -n $WIFI_TEST ]]; then
   OUT="${OUT_DIR:-$REPO/firmware/out-wifitest}"

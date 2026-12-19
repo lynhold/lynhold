@@ -13,6 +13,7 @@
 import contextlib
 import os
 import random
+import re
 import signal
 import subprocess
 import time
@@ -188,12 +189,13 @@ def test_engine_started_before_the_uplink_has_a_route(uplink_back):
 
 
 @contextlib.contextmanager
-def router_capture(port: int):
-    """在路由器上所有网卡（含 tun-out）抓发往某个端口的 TCP、UDP。退出后 got 是抓到的几行（tcpdump 的文字输出）"""
+def router_capture(port: int, iface: str = "any", flt: str | None = None, where: str = "router"):
+    """在路由器上所有网卡（含 tun-out）抓发往某个端口的 TCP、UDP（`flt` 给了就按它抓，`iface` 只抓一个网卡，
+    `where` 换一个命名空间抓）。退出后 got 是抓到的几行（tcpdump 的文字输出）"""
     got: list[str] = []
     proc = subprocess.Popen(
-        ["ip", "netns", "exec", "ms-router", "tcpdump", "-i", "any", "-n", "-l", "--immediate-mode",
-         f"(tcp or udp) and dst port {port}"],
+        ["ip", "netns", "exec", f"ms-{where}", "tcpdump", "-i", iface, "-n", "-l", "--immediate-mode",
+         flt or f"(tcp or udp) and dst port {port}"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     assert proc.stderr is not None and proc.stdout is not None
@@ -263,6 +265,58 @@ def test_wrong_source_route_is_stopped_at_l3(uplink_back):
     assert_no_leak(cap)
     drops = ns("router", "nft", "list", "chain", "inet", "guard", "output").stdout
     assert "fib saddr . oif type != local drop" in drops, drops
+
+
+def test_reply_to_a_late_packet_stays_out_of_the_tunnel(uplink_back):
+    """进隧道的包，源地址也只能是 tun-out 自己的（发现 85）。入口回来的 UDP 包到得晚了，引擎那个套接字已经关掉，
+    内核回"端口不可达"；这个 ICMP 包查默认路由进 tun-out，源地址是上联口的地址。guard 的 output 链按 fib 查源地址
+    把它丢掉，tun-out 上一个都没有（CI 上它让断着的线路停止了退避：privd 按 tun-out 发出的包数判断有没有人在用）。
+    UdpNoPorts 增加，说明晚到的包确实到了 UDP 这一层、内核要回 ICMP；没有这条规则时 tun-out 上抓得到这个 ICMP。
+
+    做法：以引擎的用户从一个端口给入口发一个 UDP 包再关掉套接字，再从入口那台 VPS 照这条流回一个包：发往 ISP
+    路由器换过的地址和端口，ISP 换回来交给路由器，和真的晚到的回复走一样的路"""
+    sets = ns("router", "nft", "list", "set", "inet", "guard", "sb_entry").stdout
+    m = re.search(r"(\d+\.\d+\.\d+\.\d+) \. udp \. (\d+)", sets)
+    assert m, f"guard 里没有 UDP 入口：{sets}"
+    entry, eport, port = m.group(1), int(m.group(2)), random.randint(38000, 38999)
+    vps = next((n for n in ("vpsa", "vpsb", "vpsc") if f" {entry}/" in ns(n, "ip", "-4", "-o", "addr").stdout), None)
+    assert vps, f"找不到入口 {entry} 在哪台 VPS 上"
+    send = (
+        "import socket\n"
+        "s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
+        f"s.bind(('0.0.0.0', {port})); s.sendto(b'x', ('{entry}', {eport})); s.close()\n"
+    )
+    # ISP 路由器换过的地址和端口：在入口那台 VPS 上看这个包从哪里来（UDP 长度 9：8 字节的头加 1 字节，和引擎自己的包分开）
+    with router_capture(eport, flt=f"udp and dst host {entry} and dst port {eport} and udp[4:2] = 9", where=vps) as seen:
+        r = ns("router", "setpriv", "--reuid=1001", "--regid=1001", "--clear-groups", "python3", "-c", send)
+        assert r.returncode == 0, r.stderr
+    m = next((x for ln in seen if (x := re.search(rf"IP ([\d.]+)\.(\d+) > {re.escape(entry)}\.{eport}:", ln))), None)
+    assert m, f"入口那台 VPS 上没有看到这个包：{seen}"
+    wan, wport = m.group(1), int(m.group(2))
+    # 入口那台 VPS 回的包：原始套接字自己拼 IP 和 UDP 头（入口的端口被服务端占着；UDP 校验和写 0，IPv4 里表示不校验）
+    reply = (
+        "import socket, struct\n"
+        "def csum(b):\n"
+        "    s = sum(struct.unpack('!10H', b)); s = (s >> 16) + (s & 0xffff); s += s >> 16\n"
+        "    return ~s & 0xffff\n"
+        f"udp = struct.pack('!HHHH', {eport}, {wport}, 12, 0) + b'late'\n"
+        f"ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 32, 0, 0, 64, 17, 0, socket.inet_aton('{entry}'),"
+        f" socket.inet_aton('{wan}'))\n"
+        "ip = ip[:10] + struct.pack('!H', csum(ip)) + ip[12:]\n"
+        f"socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW).sendto(ip + udp, ('{wan}', 0))\n"
+    )
+
+    def noports() -> int:
+        out = ns("router", "nstat", "-az", "UdpNoPorts").stdout
+        return int(re.search(r"UdpNoPorts\s+(\d+)", out).group(1))
+
+    before = noports()
+    with router_capture(port, iface="tun-out", flt="icmp") as got:
+        r = ns(vps, "python3", "-c", reply)
+        assert r.returncode == 0, r.stderr
+        time.sleep(1)
+    assert noports() > before, "晚到的包没有到 UDP 这一层，这个测试没有测到东西"
+    assert not got, "本机回的 ICMP 进了 tun-out：\n" + "\n".join(got[:10])
 
 
 def test_uplink_ips_helper_sees_the_sim_address():

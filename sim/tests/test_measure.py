@@ -194,7 +194,8 @@ def test_idle_router_does_not_measure():
     assert measured_with_traffic(lambda: [e[2] for e in exits(a, b)] == [True, True]), exits(a, b)
     # 不再有客户端流量：等 tun-out 安静 12 秒（过了 8 秒的窗口和最后一次写日志），再看 10 秒（期间早该再试了）。
     # 安静要等一阵：前面的连接内核还会重传一阵 FIN、RST（发现 24）；前面的测试用过 WireGuard 时，VPS-A 还有没送出的
-    # 包，每 5 秒重新握手一次（最多 90 秒），路由器上那个端口已经关了，内核回的"端口不可达"也经 tun-out 发出。
+    # 包，每 5 秒重新握手一次（最多 90 秒），路由器上那个端口已经关了，内核回"端口不可达"（这个包以前经 tun-out 发出，
+    # 现在 guard 按源地址丢掉，发现 85）。
     # 窗口里 tun-out 发过包就换一个窗口
     noise = []
     for _ in range(3):
