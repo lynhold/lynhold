@@ -1101,6 +1101,22 @@ impl Daemon {
             Use::On(cur) if cur == nets => self.model(),
             _ => return,
         };
+        // 扫描要几秒，这期间客户端接口可能自己连上了（上游的 AP 回来了）。扫描可能是在 AP 回来以前做的，结果里没有它：
+        // 这时照扫描的结果换掉或者断开，就把刚连上的上联断了，还记着一次失败，几分钟里不再挑它（docs/sim-findings.md 发现 87）。
+        // 连着就留着它
+        if self.wl().active.is_some() {
+            let st = self.wlup_status();
+            let dev = self.cfg.wifi_uplink_dev.clone().unwrap_or_default();
+            if st.connected() && Self::uplink_route_devs().contains(&dev) {
+                let mut w = self.wl();
+                if let Some(p) = w.active.clone() {
+                    log("扫描期间 WiFi 上联连上了，不换网络");
+                    w.connected(&p.ssid);
+                    w.sta = Some(st);
+                    return;
+                }
+            }
+        }
         {
             let mut w = self.wl();
             if pick.is_none() {

@@ -22,7 +22,7 @@ import pytest
 import ui_runner
 
 from conftest import (
-    ENTRY, EXIT_MULTI, EXIT_SINGLE, RUN_DIR, SIM_DIR, SIM_PASSWORD, WEB, assert_no_leak, client_http, ctl, dig, link_mac,
+    ENTRY, EXIT_MULTI, EXIT_SINGLE, RUN_DIR, SIM_DIR, SIM_PASSWORD, WEB, assert_no_leak, clash, client_http, ctl, dig, link_mac,
     ns, pid_alive, privd_status, sim, uplink_capture, wait_until,
 )
 from test_bootstrap import DOH, REALITY_LINK, SS_ENTRY, SUB, SUB_SERVER
@@ -139,6 +139,29 @@ class Host:
             ct_ = ns("router", "cat", "/proc/net/nf_conntrack").stdout
             print("[client_http] 路由器上手机这条连接的连接跟踪：\n" + "\n".join(
                 ln for ln in ct_.splitlines() if "10.88.1.100" in ln and WEB in ln)[:2000])
+            # 第 11 轮：路由器转发了手机的包（IpForwDatagrams 加了），tun-out 收发的计数却一个没变。TUN 的发送计数在引擎读走
+            # 包时才加，所以像是引擎没在读 tun-out。下面几样分清：引擎有没有打开 TUN、tun-out 有没有载波、引擎里有没有手机的
+            # 连接、路由器自己经 tun-out 发的请求通不通
+            pid_ = st.get("engine_pid")
+            if pid_:
+                fds_ = ns("router", "sh", "-c", f"for f in /proc/{pid_}/fd/*; do [ \"$(readlink $f)\" = /dev/net/tun ] && "
+                           f"echo \"$f\" && cat /proc/{pid_}/fdinfo/${{f##*/}}; done; true").stdout.strip()
+                print("[client_http] 引擎打开的 /dev/net/tun：\n" + (fds_ or "（没有）"))
+            print("[client_http] tun-out：", ns("router", "sh", "-c",
+                  "cd /sys/class/net/tun-out && echo carrier=$(cat carrier) operstate=$(cat operstate) "
+                  "tx_queue_len=$(cat tx_queue_len) flags=$(cat flags) tun_flags=$(cat tun_flags 2>/dev/null)").stdout.strip())
+            raw_ = clash("GET", "/connections").stdout
+            try:
+                cs_ = json.loads(raw_).get("connections") or []
+                print(f"[client_http] 引擎里的连接 {len(cs_)} 个，手机的：",
+                      [(c["metadata"].get("network"), c["metadata"].get("destinationIP") or c["metadata"].get("host"),
+                        c.get("chains")) for c in cs_ if c["metadata"].get("sourceIP") == "10.88.1.100"][:10])
+            except (ValueError, AttributeError, KeyError):
+                print("[client_http] 引擎的连接：", raw_[:500])
+            t0_ = tun()
+            r_ = ns("router", "curl", "-sS", "-m", "3", "-o", "/dev/null", "-w", "%{http_code}", f"http://{WEB}/")
+            print(f"[client_http] 路由器自己经 tun-out 请求：{r_.stdout.strip()} {r_.stderr.strip()[:200]}；"
+                  f"tun-out 的计数前后：\n{t0_}\n{tun()}")
             print("[client_http] 重试时上联口上的包：\n" + cap.communicate(timeout=15)[0])
         return got
 

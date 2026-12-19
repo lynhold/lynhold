@@ -10,6 +10,7 @@
 #   aps          能连上的网络，一行一个：<名称><TAB><密码>（开放网络密码为空）。名称对上、密码不对：认证失败
 #   conf         现在要连的网络（sim/net-hook.sh 按 netcfg 的输入写，五行：射频、名称、密码、隐藏、MAC）
 #   ap-down      有这个文件时 status 报同一射频上自己的 WiFi 没在发信标（ap_down=1）
+#   scan-delay   有这个文件时 scan 先等它写的秒数再输出（扫描期间网络回来了，发现 87）
 #
 # status 顺手"连上"：conf 里的网络在 aps 里、密码对时给 wlup0 配地址 10.77.0.2/24，在 uplink 表里加一条经它的默认路由
 # （用 WiFi 上联时 net-hook.sh 撤掉了 eth0 的，数据真的经 wlup0 走）；对不上就撤掉。
@@ -64,6 +65,7 @@ attach)
 radios)
   if [[ -f $D/radios ]]; then cat "$D/radios"; else printf 'radio radio0 2g phy0\nradio radio1 5g phy1\n'; fi ;;
 scan)
+  [[ -f $D/scan-delay ]] && sleep "$(cat "$D/scan-delay")"
   [[ -f $D/scan ]] && cat "$D/scan"
   exit 0 ;;
 status)
