@@ -92,6 +92,8 @@ NEW_OVERLAY_MIN_MB=256
 # firmware/source-bundle.sh --fetch 按它下载
 GRUB_VERSION="2.12-1ubuntu7.3"
 GRUB_SNAPSHOT="https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/g"
+# 快照服务器不能用时（2026-12-31 碰到过一直 5xx）从主软件源下同一个文件，sha256 照样核对。主软件源只留最新的版本，所以先用快照
+GRUB_MIRROR="https://archive.ubuntu.com/ubuntu/pool/main/g"
 GRUB_DEBS=(
   "grub2/grub-common_${GRUB_VERSION}_amd64.deb 464e7c3a9f261b2120a6755fbf753384669c666a5cc7cd571cf836d6da88373f"
   "grub2/grub-pc-bin_${GRUB_VERSION}_amd64.deb 698d80bc51c0c593fbc829758365a0e4bce96819e2c8c754ae77dfe39b0388df"
@@ -186,6 +188,16 @@ IPLOC_ZIP="$OWRT/iploc/iploc-$IPLOC_VERSION.zip"
 
 log() { printf '[firmware] %s\n' "$*" >&2; }
 
+# download 网址 文件：连接被断开、服务器出错时隔 30 秒重来，一共六次。OpenWrt 的服务器偶尔很慢（文件不在 CDN 上、要回源取时，
+# 2026-12-31 工具链下了 17 分钟，中间很久没有数据，也有等了 10 分钟被断开的），所以慢不算错，连续 10 分钟几乎没有数据
+# （不到 1 KB/s）才断开重来。先写进 .part，下完整了才改成正式的名字：下到一半失败时不留下半个文件，否则下一次看见
+# 文件在就不再下载，只会一直报校验不对
+download() {
+  curl -fsS --connect-timeout 30 --speed-limit 1024 --speed-time "${DOWNLOAD_STALL_TIME:-600}" \
+    --retry 5 --retry-delay "${DOWNLOAD_RETRY_DELAY:-30}" --retry-all-errors -o "$2.part" "$1" \
+    && mv "$2.part" "$2"  # 用 &&：在 download … || … 里 set -e 不起作用
+}
+
 # fetch [文件…]：下载 Image Builder 和工具链（不给参数时两个都要），按官方 sha256sums 校验、解开
 fetch() {
   local files=("$@")
@@ -193,9 +205,9 @@ fetch() {
   mkdir -p "$OWRT"
   cd "$OWRT"
   # 换了 OpenWrt 的版本以后，留在 $OWRT 里的 sha256sums 还是上一版的（没有这一版的文件名），要重新下载
-  grep -qsF -- "-$VER-" sha256sums || curl -fsS -O "$BASE/sha256sums"
+  grep -qsF -- "-$VER-" sha256sums || download "$BASE/sha256sums" sha256sums
   for f in "${files[@]}"; do
-    [[ -f "$f" ]] || { log "下载 $f"; curl -fsS -O "$BASE/$f"; }
+    [[ -f "$f" ]] || { log "下载 $f"; download "$BASE/$f" "$f"; }
     grep " \*\?$f\$" sha256sums | sha256sum -c --quiet -
     [[ -d "${f%.tar.zst}" ]] || tar --zstd -xf "$f"
   done
@@ -230,8 +242,7 @@ fetch_ipcountry() {
   mkdir -p "$OWRT/iploc"
   if [[ ! -f $IPLOC_ZIP ]]; then
     log "下载出口国家的离线库（github.com/phuslu/iploc $IPLOC_VERSION，Go 的模块代理）"
-    curl -fsS -o "$IPLOC_ZIP.part" "https://proxy.golang.org/github.com/phuslu/iploc/@v/$IPLOC_VERSION.zip"
-    mv "$IPLOC_ZIP.part" "$IPLOC_ZIP"
+    download "https://proxy.golang.org/github.com/phuslu/iploc/@v/$IPLOC_VERSION.zip" "$IPLOC_ZIP"
   fi
   echo "$IPLOC_SHA256  $IPLOC_ZIP" | sha256sum -c --quiet - \
     || { log "$IPLOC_ZIP 的 SHA-256 和锁定的不一样"; exit 1; }
@@ -791,13 +802,18 @@ PY
 # 时 DHCPv6 的地址排到第 0 个、它变成第 1 个，netifd 当成两个地址，加上"新"的以后删掉"旧"的，内核里这个地址就没了
 # （CI 第二十轮：privd 看到全局地址少了一个，重启引擎）。放在前面以后拿到租约时它还是第 0 个，netifd 只更新生存期。
 # 路由通告的地址之间顺序反过来，每次都一样，不影响
-# 从本次镜像实际安装的 odhcp6c 包里取原文件，只改这三处；对不上（不是正好一行、`bound)` 后面不是先拆后装）时直接报错
+# 第四处（D152，同一个发现）：收到 `started` 不拆。odhcp6c 只在自己起来时发一次，这时 wan6 还没起来，本来就没有东西可拆
+# （netifd 只在接口起着时才理会断开的通知）。但是 odhcp6c 发了 RS 才发 `started`：路由通告马上就到时，`ra-updated` 的脚本
+# 和 `started` 的脚本同时在跑，`started` 的后跑完，就把刚起来的 wan6 拆掉（CI 第三十九轮）
+# 从本次镜像实际安装的 odhcp6c 包里取原文件，只改这四处；对不上（不是正好一行、`bound)` 后面不是先拆后装）时直接报错
 MERGE_OLD='[ "$duplicate" = "0" ] && ADDRESSES="$ADDRESSES $entry"'
 MERGE_NEW='[ "$duplicate" = "0" ] && ADDRESSES="$entry $ADDRESSES"'
 V6ADDR_OLD='proto_add_ipv6_address "$addr" "$mask" "$preferred" "$valid" 1'
 V6ADDR_NEW='proto_add_ipv6_address "$addr" "$mask" "$preferred" "$valid" 0'
 BOUND_TEARDOWN='teardown_interface "$1"'
 BOUND_SETUP='setup_interface "$1"'
+STARTED_OLD='started|stopped|unbound)'
+STARTED_NEW='stopped|unbound)'
 patch_dhcpv6() {
   local st=$1 ver x f out
   ver=$(pkg_version odhcp6c)
@@ -808,22 +824,24 @@ patch_dhcpv6() {
   out="$st/lib/netifd/dhcpv6.script"
   install -d -m 755 "$st/lib/netifd"
   awk -v o="$V6ADDR_OLD" -v n="$V6ADDR_NEW" -v td="$BOUND_TEARDOWN" -v su="$BOUND_SETUP" \
-      -v mo="$MERGE_OLD" -v mn="$MERGE_NEW" '
+      -v mo="$MERGE_OLD" -v mn="$MERGE_NEW" -v so="$STARTED_OLD" -v sn="$STARTED_NEW" '
     { t = $0; sub(/^[ \t]+/, "", t)
       if (b == 2) { b = 0; if (t != su) bad = 1 }
       if (b == 1) { b = 0; if (t == td) { d++; b = 2; next } bad = 1 }
       if (t == "bound)") { nb++; b = 1 }
       if (t == o) { c++; sub(/[^ \t].*$/, ""); $0 = $0 n }
       if (t == mo) { m++; sub(/[^ \t].*$/, ""); $0 = $0 mn }
+      if (t == so) { s++; sub(/[^ \t].*$/, ""); $0 = $0 sn }
       print }
-    END { exit (c == 1 && d == 1 && nb == 1 && m == 1 && !bad ? 0 : 3) }' "$f" > "$out" \
-    || { log "odhcp6c $ver 的 dhcpv6.script 对不上（'$V6ADDR_OLD'、'$MERGE_OLD' 不是各正好一行，或者 'bound)' 后面不是先拆后装），补丁没打上：检查上游的写法"; exit 1; }
+    END { exit (c == 1 && d == 1 && nb == 1 && m == 1 && s == 1 && !bad ? 0 : 3) }' "$f" > "$out" \
+    || { log "odhcp6c $ver 的 dhcpv6.script 对不上（'$V6ADDR_OLD'、'$MERGE_OLD'、'$STARTED_OLD' 不是各正好一行，或者 'bound)' 后面不是先拆后装），补丁没打上：检查上游的写法"; exit 1; }
   chmod 755 "$out"
-  [[ $(diff "$f" "$out" | grep -c '^[<>]') == 5 && $(grep -cF "$V6ADDR_NEW" "$out") == 1 && $(grep -cF "$MERGE_NEW" "$out") == 1 ]] \
-    || { log "dhcpv6.script 的补丁改动不止那三处"; exit 1; }
+  [[ $(diff "$f" "$out" | grep -c '^[<>]') == 7 && $(grep -cF "$V6ADDR_NEW" "$out") == 1 && $(grep -cF "$MERGE_NEW" "$out") == 1
+     && $(grep -cxF $'\t'"$STARTED_NEW" "$out") == 1 ]] \
+    || { log "dhcpv6.script 的补丁改动不止那四处"; exit 1; }
   bound_setup_only "$out" || { log "dhcpv6.script 的补丁打完以后 'bound)' 后面不是只有 setup_interface"; exit 1; }
   rm -rf "$x"
-  log "dhcpv6.script 已打补丁（odhcp6c $ver）：上联口的 IPv6 地址不标记为 offlink；收到 bound 不先拆；路由通告的地址排在前面"
+  log "dhcpv6.script 已打补丁（odhcp6c $ver）：上联口的 IPv6 地址不标记为 offlink；收到 started 不拆、收到 bound 不先拆；路由通告的地址排在前面"
 }
 
 # dhcpv6.script 里 `bound)` 的下一行是 setup_interface、再下一行是 `;;`（不先拆）
@@ -842,9 +860,10 @@ check_dhcpv6() {
   root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
   f="$root/lib/netifd/dhcpv6.script"
   [[ -x $f && $(grep -cF "$V6ADDR_NEW" "$f") == 1 && $(grep -cF "$V6ADDR_OLD" "$f") == 0 &&
-     $(grep -cF "$MERGE_NEW" "$f") == 1 && $(grep -cF "$MERGE_OLD" "$f") == 0 ]] && bound_setup_only "$f" \
+     $(grep -cF "$MERGE_NEW" "$f") == 1 && $(grep -cF "$MERGE_OLD" "$f") == 0 &&
+     $(grep -cxF $'\t'"$STARTED_NEW" "$f") == 1 && $(grep -cF "$STARTED_OLD" "$f") == 0 ]] && bound_setup_only "$f" \
     || { log "镜像里的 /lib/netifd/dhcpv6.script 不是打过补丁的那份"; exit 1; }
-  log "镜像里的 dhcpv6.script：上联口的 IPv6 地址不标记为 offlink；收到 bound 不先拆；路由通告的地址排在前面"
+  log "镜像里的 dhcpv6.script：上联口的 IPv6 地址不标记为 offlink；收到 started 不拆、收到 bound 不先拆；路由通告的地址排在前面"
 }
 
 # 设置用 WiFi：构建时给的，或者随机生成（每次构建不一样）
@@ -897,8 +916,9 @@ fetch_grub() {
   for e in "${GRUB_DEBS[@]}"; do
     path=${e% *} sum=${e#* } f="$GRUB_DIR/deb/${path##*/}"
     if [[ ! -f $f ]]; then
-      curl -fsS -o "$f.part" "$GRUB_SNAPSHOT/$path" || { log "下载不了 $GRUB_SNAPSHOT/$path"; exit 1; }
-      mv "$f.part" "$f"
+      download "$GRUB_SNAPSHOT/$path" "$f" \
+        || { log "下载不了 $GRUB_SNAPSHOT/$path，改用 $GRUB_MIRROR"; download "$GRUB_MIRROR/$path" "$f"; } \
+        || { log "下载不了 $GRUB_MIRROR/$path"; exit 1; }
     fi
     echo "$sum  $f" | sha256sum -c --quiet - || { log "${f##*/} 的 sha256 不对（删掉它再构建）"; exit 1; }
   done

@@ -31,7 +31,7 @@ This page explains how to build the Lynhold firmware image from source and how t
 
 - Go 1.21 or later. The build downloads and uses Go 1.27.5 for the tunnel programs.
 - Node.js 22, for the admin page.
-- Network access to `downloads.openwrt.org`, `cdn.kernel.org` or `sources.openwrt.org`, `github.com`, `snapshot.ubuntu.com`, `proxy.golang.org`, `sum.golang.org`, `index.crates.io`, `static.crates.io` and `registry.npmjs.org`. The build checks every download against a SHA-256 checksum from OpenWrt, Ubuntu, the Go checksum database or a lock file.
+- Network access to `downloads.openwrt.org`, `cdn.kernel.org` or `sources.openwrt.org`, `github.com`, `snapshot.ubuntu.com` (or `archive.ubuntu.com` when it is down), `proxy.golang.org`, `sum.golang.org`, `index.crates.io`, `static.crates.io` and `registry.npmjs.org`. The build checks every download against a SHA-256 checksum from OpenWrt, Ubuntu, the Go checksum database or a lock file.
 
 ## Build
 

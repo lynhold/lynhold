@@ -22,7 +22,9 @@ bound|informed|updated|rebound|ra-updated)
 	done
 	mv "$dir/.$1" "$dir/$1"
 	;;
-started|stopped|unbound)
+# 不管 started（D152）：它的脚本可能晚于 ra-updated 跑完，会删掉刚记下的。上一次的文件在 stopped 时已经删了；没有删掉的
+# （odhcp6c 被强制结束），下一次拿到通告或租约时整份重写
+stopped|unbound)
 	rm -f "$dir/$1"
 	;;
 esac

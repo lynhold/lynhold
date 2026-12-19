@@ -185,6 +185,13 @@ jobs:
       - name: Rust 的 musl 目标
         run: rustup target add x86_64-unknown-linux-musl
 
+      - name: OpenWrt 版本
+        run: |
+          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
+          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
+          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+
+      # 键里只有 OpenWrt 的版本（和 firmware.yml 一样）：build.sh 改了别的地方时不重新下载
       - name: 恢复 OpenWrt 工具链缓存
         id: owrt_tc
         uses: actions/cache/restore@v4
@@ -192,7 +199,7 @@ jobs:
           path: |
             ${{ env.OWRT }}/openwrt-toolchain-*.tar.zst
             ${{ env.OWRT }}/sha256sums
-          key: owrt-toolchain-${{ hashFiles('firmware/build.sh') }}
+          key: owrt-toolchain-${{ env.OWRT_VER }}
 
       - name: 模拟环境用的 privparse（静态链接，D88）
         run: |

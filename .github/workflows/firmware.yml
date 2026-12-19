@@ -178,7 +178,14 @@ jobs:
             sim/bin/awg
           key: ${{ steps.awg.outputs.cache-primary-key }}
 
-      # Image Builder、工具链和固件里的静态 mask-tunnel；下载的东西 build.sh 会按官方 sha256sums 校验
+      - name: OpenWrt 版本
+        run: |
+          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
+          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
+          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+
+      # Image Builder 和工具链，build.sh 会按官方 sha256sums 校验。键里只有 OpenWrt 的版本：以前是 build.sh 的哈希，改一行注释
+      # 就要重新下载，而 OpenWrt 的服务器偶尔很慢（2026-12-31 工具链下了 17 分钟，WiFi 的任务等到第 10 分钟被断开）
       - name: 恢复 OpenWrt 下载缓存
         id: owrt
         uses: actions/cache/restore@v4
@@ -186,19 +193,10 @@ jobs:
           path: |
             ${{ env.OWRT }}/*.tar.zst
             ${{ env.OWRT }}/sha256sums
-            ${{ env.OWRT }}/out/mask-tunnel
-            ${{ env.OWRT }}/out/mask-tunnel-next
-            ${{ env.OWRT }}/out/mask-tunnel-unpatched
-          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/*.patch') }}
+          key: owrt-dl-${{ env.OWRT_VER }}
 
       # 自己编的内核模块（kmod-tpm-crb，D82，firmware/build-kmods.sh）：键里有发行版版本和配方的哈希，
       # 换了发行版或改了配方就重新编（脚本自己还按同样的规则找输出目录，build.sh 再核对内核包）
-      - name: OpenWrt 版本
-        run: |
-          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
-          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
-          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
-
       - name: 恢复内核模块缓存
         id: kmods
         uses: actions/cache/restore@v4
@@ -269,9 +267,6 @@ jobs:
           path: |
             ${{ env.OWRT }}/*.tar.zst
             ${{ env.OWRT }}/sha256sums
-            ${{ env.OWRT }}/out/mask-tunnel
-            ${{ env.OWRT }}/out/mask-tunnel-next
-            ${{ env.OWRT }}/out/mask-tunnel-unpatched
           key: ${{ steps.owrt.outputs.cache-primary-key }}
 
       # 浏览器的测试（firmware/qemu/tests/test_vm_ui.py）：和 sim.yml 一样，用运行机上的 Chrome
@@ -403,22 +398,19 @@ jobs:
           path: sim/bin/headscale
           key: ${{ steps.headscale.outputs.cache-primary-key }}
 
+      - name: OpenWrt 版本
+        run: |
+          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
+          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
+          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+
       - name: 恢复 OpenWrt 下载缓存
         uses: actions/cache/restore@v4
         with:
           path: |
             ${{ env.OWRT }}/*.tar.zst
             ${{ env.OWRT }}/sha256sums
-            ${{ env.OWRT }}/out/mask-tunnel
-            ${{ env.OWRT }}/out/mask-tunnel-next
-            ${{ env.OWRT }}/out/mask-tunnel-unpatched
-          key: owrt-${{ hashFiles('firmware/build.sh', 'sim/build-singbox.sh', 'sim/*.patch') }}
-
-      - name: OpenWrt 版本
-        run: |
-          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
-          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
-          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+          key: owrt-dl-${{ env.OWRT_VER }}
 
       - name: 恢复内核模块缓存
         uses: actions/cache/restore@v4
