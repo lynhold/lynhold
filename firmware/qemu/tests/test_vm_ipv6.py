@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
+import json
 import os
 import shlex
 import signal
@@ -235,8 +236,8 @@ CTRL_BPF = "(icmp6 and (ip6[40] == 133 or ip6[40] == 134)) or udp port 546 or ud
 CTRL: dict[str, Path] = {}
 
 
-def ctrl_summary(path: Path, router_mac: str, limit: int = 60) -> list[str]:
-    """抓到的路由请求、通告和 DHCPv6，从第一个算起 60 秒里的，一行一个：宿主机的 UTC 时间、谁发的、什么报文、
+def ctrl_summary(path: Path, router_mac: str, limit: int = 60, span: float = 60) -> list[str]:
+    """抓到的路由请求、通告和 DHCPv6，从第一个算起 `span` 秒里的，一行一个：宿主机的 UTC 时间、谁发的、什么报文、
     通告的标志和前缀数、DHCPv6 的地址的两个生存期（不打印地址）"""
     import datetime
 
@@ -248,7 +249,7 @@ def ctrl_summary(path: Path, router_mac: str, limit: int = 60) -> list[str]:
     for p in rdpcap(str(path)):
         t = float(p.time)
         t0 = t if t0 is None else t0
-        if t - t0 > 60 or len(out) >= limit:
+        if t - t0 > span or len(out) >= limit:
             break
         who = "路由器" if p.haslayer(Ether) and p[Ether].src.lower() == router_mac.lower() else "运营商"
         when = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3]
@@ -278,7 +279,7 @@ def ctrl_summary(path: Path, router_mac: str, limit: int = 60) -> list[str]:
 
 
 def report_wan6_bounce(vm) -> None:
-    """发现 86（第十八轮查清，已改，等 CI 确认）：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
+    """发现 86（第十八轮查清，D145、D146 改了两处，等 CI 确认）：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
     放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 自己默认的日志级别
     不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK，路由通告和 DHCPv6 报文来自 CTRL 的抓包。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
     up = "Interface 'wan6' is now up"
@@ -599,7 +600,12 @@ def test_bootstrap_over_nat64(vm):
     vm.sh("start-stop-daemon -S -b -x /bin/sh -- /tmp/privd-test.sh")
     vm.wait_privd()
     vm.wait_state("locked", timeout=60)
+    # 发现 86 的线索（和 v6vm 一样）：odhcp6c 的事件进系统日志，宿主机这一侧抓路由请求、通告和 DHCPv6。第十九轮这一项
+    # 失败（引导解析退回了明文 DNS），断言的信息是元组，pytest 截短了，引导解析的报告和 privd 的日志都没留下
+    ctrl_stack = contextlib.ExitStack()
     try:
+        vm.sh(f"printf '%s\\n' {shlex.quote(EVENT_LINE)} > {EVENT_HOOK}")
+        ctrl = ctrl_stack.enter_context(v6_capture(CTRL_BPF))
         isp6("on")
         vm.ctl("wipe", input=PASSWORD)
         assert vm.status()["state"] == "unconfigured"
@@ -626,9 +632,21 @@ def test_bootstrap_over_nat64(vm):
             vm.wait_state("protected", timeout=180)
             assert wait_until(lambda: client_http() == simconf.EXIT_SINGLE, timeout=60, interval=2)
         bad, dsts = v6_violations(cap, vm.wan_mac, allowed)
-        # 手工启动的 privd 的日志收尾重启以后就没了：失败时连同引导解析的报告一起留下
-        assert not bad, ("上联口上不该有的帧：\n" + "\n".join(bad[:20]), r["import"].get("bootstrap"),
-                         vm.sh("tail -40 /tmp/privd-test.log"))
+        # 手工启动的 privd 的日志收尾重启以后就没了：失败时连同引导解析的报告、wan6 的事件、路由通告和 DHCPv6 一起
+        # 留下。信息写成一个字符串（元组会被 pytest 截短）
+        if bad:
+            ctrl_stack.close()
+            try:
+                summary = ctrl_summary(ctrl, vm.wan_mac, limit=80, span=600)
+            except Exception as e:  # noqa: BLE001 只是线索
+                summary = [f"读抓包失败：{e!r}"]
+            pytest.fail("\n".join([
+                "上联口上不该有的帧：", *bad[:20],
+                "引导解析的报告：" + json.dumps(r["import"].get("bootstrap"), ensure_ascii=False),
+                "privd（/tmp/privd-test.log 末尾）：", vm.sh("tail -n 80 /tmp/privd-test.log"),
+                "odhcp6c、netifd：", vm.sh("logread | grep -E 'odhcp6c|netifd' | tail -n 40"),
+                "路由请求、通告和 DHCPv6（宿主机的 UTC 时间）：", *summary,
+            ]))
         assert {doh6, web6, VPSA6} <= dsts, dsts
         rep = r["import"]["bootstrap"]
         assert rep["method"] == "doh" and {x["name"] for x in rep["resolved"]} == {"www.site.test", "vps-a.test"}, rep
@@ -638,6 +656,8 @@ def test_bootstrap_over_nat64(vm):
         assert simconf.ENTRY[0] in addrs and not any(a.startswith("2001:db8:64") for a in addrs), addrs
         assert "elements" not in vm.sh("nft list set inet guard boot_entry6; nft list set inet guard boot_entry")
     finally:
+        ctrl_stack.close()
+        vm.rc(f"rm -f {EVENT_HOOK}")
         isp6("off")
         # 回到镜像里的 privd 和标准配置，后面的模块照常
         vm.reboot()
