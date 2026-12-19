@@ -20,7 +20,7 @@
 | `gen/boards.py` | 生成画布格式的两个画板，用来更新设计画布 |
 | `assets/` | 字体（Inter、JetBrains Mono、Space Grotesk，SIL OFL 许可，许可证在同一目录）、产品渲染图和锚点、脚本、分享预览图、主屏幕图标。`img/mask-render-front.webp` 是首屏用的正面渲染图，从 `mask-render-e-phone2.webp` 按不透明区域裁出来；`-2x` 是同一视角放大两倍重新渲染的（参数在 `gen/hero.py`），给高分屏用 |
 | `render/` | 产品渲染图的 three.js 场景和渲染脚本 |
-| `tools/` | 重新生成分享预览图和主屏幕图标 |
+| `tools/` | 重新生成分享预览图、主屏幕图标和仓库 README 顶部的横幅（`docs/img/lynhold-banner.png`） |
 | `dist/` | 生成的网站（提交进仓库，可以直接部署） |
 
 ## 生成
@@ -33,7 +33,7 @@ python3 site/build.py --url https://lynhold.com
 
 `--url` 是网站的域名，页面会带上 canonical、分享预览图（社交平台要求绝对地址），并生成 `sitemap.xml`。`dist/` 是带着它生成的，不带时这几样都没有。
 
-分享预览图和主屏幕图标用到了文案和渲染图，改了这两样再重新生成（需要 Node.js 和 Playwright 自带的 Chromium）：
+分享预览图、主屏幕图标和 README 的横幅（和分享预览图同一个画面，两倍像素）用到了文案和渲染图，改了这两样再重新生成（需要 Node.js 和 Playwright 自带的 Chromium）：
 
 ```bash
 python3 site/tools/share_images.py

@@ -1,4 +1,5 @@
-"""重新生成官网的分享预览图（assets/og.png，1200×630）和主屏幕图标（assets/apple-touch-icon.png，180×180）。
+"""重新生成官网的分享预览图（assets/og.png，1200×630）、主屏幕图标（assets/apple-touch-icon.png，180×180），
+以及仓库 README 顶部的横幅（docs/img/lynhold-banner.png：和分享预览图同一个画面，两倍像素，高分屏上清楚）。
 
   python3 site/tools/share_images.py
 
@@ -15,6 +16,7 @@ from common import C, ICON  # noqa: E402
 from style_e import AC, INK, SOFT, ACS  # noqa: E402
 
 A = (SITE / "assets").as_uri()
+BANNER = SITE.parent / "docs" / "img" / "lynhold-banner.png"
 FONT = f'@font-face{{font-family:Inter;font-weight:100 900;src:url({A}/fonts/inter-latin-wght-normal.woff2) format("woff2")}}'
 MARK = (f'<svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="{{w}}" stroke-linecap="round" '
         f'stroke-linejoin="round" width="{{s}}" height="{{s}}">{ICON["shieldlock"]}</svg>')
@@ -42,11 +44,14 @@ body{{margin:0;width:180px;height:180px;background:{AC};display:flex;align-items
 
 def main():
     with tempfile.TemporaryDirectory() as d:
-        for html, out, w, h in ((OG, "og.png", 1200, 630), (ICON_HTML, "apple-touch-icon.png", 180, 180)):
-            src = Path(d) / (out + ".html")
+        for html, out, w, h, scale in ((OG, SITE / "assets" / "og.png", 1200, 630, 1),
+                                       (ICON_HTML, SITE / "assets" / "apple-touch-icon.png", 180, 180, 1),
+                                       (OG, BANNER, 1200, 630, 2)):
+            src = Path(d) / (out.name + ".html")
             src.write_text(html)
-            subprocess.run(["node", str(SITE / "tools" / "shot.js"), str(src), str(SITE / "assets" / out), str(w), str(h)], check=True)
-            print(SITE / "assets" / out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["node", str(SITE / "tools" / "shot.js"), str(src), str(out), str(w), str(h), str(scale)], check=True)
+            print(out)
 
 
 if __name__ == "__main__":
