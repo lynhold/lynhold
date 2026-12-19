@@ -230,7 +230,8 @@ def test_the_line_follows_the_mac_not_the_address(sink):
         ns("router", "ip", "neigh", "replace", ip, "lladdr", m, "nud", "permanent", "dev", "seg1", check=True)
     try:
         for n, dev, old, new in (("client", "c0", PHONE, PC), ("wired", "w0", PC, PHONE)):
-            ns(n, "ip", "addr", "flush", "dev", dev, check=True)
+            # 只清 IPv4：手机的 IPv6 地址是 sim.sh 配的，清掉就没有了，后面的测试还要用
+            ns(n, "ip", "-4", "addr", "flush", "dev", dev, check=True)
             ns(n, "ip", "addr", "add", f"{new}/24", "dev", dev, "noprefixroute", check=True)
             ns(n, "ip", "route", "replace", "10.88.1.0/24", "dev", dev, check=True)
             ns(n, "ip", "neigh", "replace", "10.88.1.1", "lladdr", gw, "nud", "permanent", "dev", dev, check=True)
@@ -241,7 +242,7 @@ def test_the_line_follows_the_mac_not_the_address(sink):
         assert (sink("phone"), sink("pc")) == ([EXIT_MULTI], [EXIT_SINGLE])
     finally:
         for n, dev, ip in (("client", "c0", PHONE), ("wired", "w0", PC)):
-            ns(n, "ip", "addr", "flush", "dev", dev)
+            ns(n, "ip", "-4", "addr", "flush", "dev", dev)
             ns(n, "ip", "neigh", "flush", "all", "dev", dev, "nud", "permanent")
             ns(n, "ip", "addr", "add", f"{ip}/24", "dev", dev)
             ns(n, "ip", "route", "replace", "default", "via", "10.88.1.1")

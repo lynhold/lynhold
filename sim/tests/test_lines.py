@@ -279,6 +279,8 @@ def test_unanswered_lookup_leaves_other_traffic_alone():
     """发现 89：最后一跳是三层端点（WireGuard）的线路上，按名字的新连接要先经这条线路解析。上游在读 TUN 的循环里
     同步解析，解析器不回答时所有客户端都停住，最长到 DNS 超时（约 10 秒）。现在按名字的连接在自己的 goroutine 里
     解析：8.8.8.8 不回答时，一个新名字的请求失败；同一段时间里手机按地址的 TCP、UDP 照常，每次都在 2 秒以内。
+    TCP 最多允许一次不通，而且同时的 UDP、马上再连的一次都要通：换线路重启了引擎，随机取的选择器可能碰上前一个引擎刚用过的
+    （发现 28，概率约千分之几），这时只有那一个连接不通。引擎停住时 UDP 和再连的一次也不通
     解析器回来以后，另一个新名字照样经这条线路解析（8.8.8.8 只看到 VPS-A），上联口上只有发往 VPS-A:51820 的 UDP"""
     with_wireguard()
     sim("switch-line", "c5")
@@ -290,16 +292,22 @@ def test_unanswered_lookup_leaves_other_traffic_alone():
                 ["ip", "netns", "exec", "ms-client", "curl", "-4", "-sS", "-m", "20", f"http://{name}/"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(1)
-            slow = []
+            slow, collided = [], []
             end = time.monotonic() + 8
             while time.monotonic() < end:
                 t0 = time.monotonic()
-                tcp, udp = client_http(timeout=2), client_udp(timeout=2)
-                if tcp != EXIT_SINGLE or udp != EXIT_SINGLE:
-                    slow.append((round(t0 - end + 9, 1), tcp, udp, round(time.monotonic() - t0, 1)))
+                tcp = client_http(timeout=2)
+                again = client_http(timeout=2) if tcp is None else tcp
+                udp = client_udp(timeout=2)
+                row = (round(t0 - end + 9, 1), tcp, again, udp, round(time.monotonic() - t0, 1))
+                if again != EXIT_SINGLE or udp != EXIT_SINGLE:
+                    slow.append(row)
+                elif tcp is None:
+                    collided.append(row)
                 time.sleep(0.5)
             out = waiting.communicate(timeout=30)[0]
-        assert not slow, f"解析器不回答时按地址的请求不通（开始后几秒、TCP、UDP、用时）：{slow}"
+        assert not slow and len(collided) <= 1, (
+            f"解析器不回答时按地址的请求不通（开始后几秒、TCP、再连一次、UDP、用时）：{slow}；只有第一次不通的：{collided}")
         assert waiting.returncode != 0, f"8.8.8.8 不回答时 {name} 应该解析不了：{out}"
         mark = (RUN_DIR / "dns-8888.log").stat().st_size
         fresh = f"y{random.randrange(10**9)}.site.test"
