@@ -397,6 +397,31 @@ UNBLOCKED: list[str] = []
 WAN6_SEEN: list[list[str]] = []
 
 
+# 发现 95：清除以后、打开浏览器以前手机的地址怎么变的，和浏览器因此重新打开了几次（test_vm.py 的向导写，会话结束时汇总）
+PHONE_NET_SEEN: list[str] = []
+
+
+def phone_addrs() -> list[str]:
+    """手机现在的地址（作废的、还在查重复的另外标出来：浏览器把这些变化也当成换了网络）"""
+    links = json.loads(simconf.ns("client", "ip", "-j", "addr", "show", "scope", "global", check=True).stdout or "[]")
+    return sorted(a["local"] + "".join(f"（{f}）" for f in ("tentative", "deprecated") if a.get(f))
+                  for ln in links for a in ln.get("addr_info", []))
+
+
+def wait_phone_addrs_settle(quiet: float = 5, timeout: float = 60) -> None:
+    """清除、初始化会给网段换 IPv6 前缀，手机跟着路由通告换地址。Chromium 看到地址变了就中断正在建立的连接
+    （ERR_NETWORK_CHANGED，发现 95）：等手机的地址 quiet 秒没有变化再打开浏览器。等不到也接着走（ui_e2e.js 的 go()
+    遇到这个错误会重新打开）"""
+    t0 = last = time.monotonic()
+    cur = phone_addrs()
+    PHONE_NET_SEEN.append(f"开始 {cur}")
+    while (now := time.monotonic()) - last < quiet and now - t0 < timeout:
+        time.sleep(0.2)
+        if (new := phone_addrs()) != cur:
+            cur, last = new, time.monotonic()
+            PHONE_NET_SEEN.append(f"{last - t0:.1f} 秒 {cur}")
+
+
 def unblock_wan(vm: "VM", st: dict) -> None:
     """前面的测试失败时 netifd 可能停用了 wan（pppd 以选项错误退出，OpenWrt 的 ppp.sh 调 proto_block_restart，autostart
     变 false；之后重新加载也不再起来，docs/sim-findings.md 发现 39 的 A5）。起点函数把它拉回来，免得一项失败连带后面的
@@ -418,6 +443,10 @@ def ensure_dhcp(vm: "VM") -> None:
         # 不在这里等已保护：前面的测试失败在拨号上网、锁定的时候，ISP 这边已经只发 DHCP，解锁以后拨号起不来，
         # 要先把上联口改回 DHCP
         vm.ctl("unlock", input=PASSWORD)
+    elif st["state"] == "unconfigured":
+        # 前面的测试清除以后失败了（CI 第二十八轮：向导没打开，后面 11 项都等不到已保护）：重新配置
+        vm.ctl("init", "passphrase", input=PASSWORD)
+        vm.apply(vm_model())
     m = vm.ctl("model", check=False).get("model")
     if m is None or m.get("uplink_addr", {}).get("eth1", {"mode": "dhcp"})["mode"] != "dhcp":
         r = vm.apply(vm_model(), check=False)
@@ -582,6 +611,9 @@ def pytest_terminal_summary(terminalreporter):
     for rec in WAN6_SEEN:
         for ln in rec:
             terminalreporter.write_line(f"  {ln}")
+    terminalreporter.write_line(f"清除以后打开向导时手机的地址（发现 95）：共 {len(PHONE_NET_SEEN)} 条")
+    for ln in PHONE_NET_SEEN:
+        terminalreporter.write_line(f"  {ln}")
 
 
 @pytest.fixture(scope="session")

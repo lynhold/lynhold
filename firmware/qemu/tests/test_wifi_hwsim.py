@@ -465,7 +465,8 @@ def test_country_channel_and_join(vm):
     r = _wifi_radio(vm, sess, {"radios": [{"name": "radio0", "on": True, "channel": 13, "width": 20}]})
     assert r["ok"], r
     assert wait_until(lambda: vm.sh("uci -q get wireless.radio0.channel") == "13", timeout=20, interval=1)
-    assert wait_until(lambda: "2472 MHz" in vm.sh("iw dev phy0-ap0 info"), timeout=60, interval=2), vm.sh("iw dev")
+    # 换信道时 AP 接口会删掉、重建，中间零点几秒没有这个接口（CI 第二十八轮正好问在这时候）：不要求命令成功
+    assert wait_until(lambda: "2472 MHz" in vm.con.run("iw dev phy0-ap0 info")[0], timeout=60, interval=2), vm.sh("iw dev")
     assert wait_until(lambda: _sta_online(vm), timeout=120, interval=3), vm.sh("ip netns exec sta iw dev sta0 link")
     view()
     assert wait_until(lambda: vm.sh("sed -n 2p /etc/mask/wifi-radio") == "2g 1 13 20", timeout=10, interval=1)

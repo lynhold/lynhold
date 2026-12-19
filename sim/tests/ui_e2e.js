@@ -177,9 +177,26 @@ async function until(fn, timeout = 30000, what = '') {
   }
 }
 
+/** 打开管理界面。手机的地址正好在连接建立时变了（虚拟机里网段的 IPv6 前缀跟着清除、初始化换），Chromium 报
+ * ERR_NETWORK_CHANGED（发现 95）：和用户刷新一下一样，重新打开，记在 notes 里。只认这一种错误 */
+const ERROR_PAGE = 'chrome-error://chromewebdata/';
+async function go(page) {
+  for (let i = 1; ; i++) {
+    try {
+      return await page.goto(BASE + '/');
+    } catch (e) {
+      if (i > 3 || !String(e).includes('net::ERR_NETWORK_CHANGED')) throw e;
+      out.notes.push(`ERR_NETWORK_CHANGED，第 ${i} 次重新打开`);
+      // 等浏览器自己的错误页显示完（framenavigated 记进 out.urls）再打开，不然新的导航会被它打断
+      await until(() => out.urls.includes(ERROR_PAGE), 5000).catch(() => null);
+      out.urls = out.urls.filter((u) => u !== ERROR_PAGE);
+    }
+  }
+}
+
 /** 打开页面、在登录页上选这个流程的语言（登录以后存到设备上），登录，停在总览 */
 async function login(page, lang = LANG) {
-  await page.goto(BASE + '/');
+  await go(page);
   await page.waitForSelector('input[type=password]');
   await page.click(`[data-lang="${lang}"]`);
   await text(page, tt('auth.login_title', {}, lang));
@@ -205,7 +222,7 @@ const marked = (page) => page.evaluate(() => window.__mark === 1);
 
 /** 第 1 步：语言、密码。返回时停在第 2 步（WiFi） */
 async function wizardStart(page) {
-  await page.goto(BASE + '/');
+  await go(page);
   await text(page, tt('wizard.pw_title'));
   await shot(page, 'wizard-1-password');
   const pw = await page.$$('input[type=password]');

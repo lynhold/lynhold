@@ -16,9 +16,9 @@ import time
 import pytest
 
 from conftest import (
-    CLIENT_PORT, DEVICE_KEY_SLOTS, ENGINE_PID, FACTORY_WAN_MAC, PASSWORD, REPO, VM_DIR, assert_no_leak_across_mac,
-    ensure_dhcp, isp_leases, sim_ca, simconf,
-    tpm_inspect, tpm_nv_indices, vm_model,
+    CLIENT_PORT, DEVICE_KEY_SLOTS, ENGINE_PID, FACTORY_WAN_MAC, PASSWORD, PHONE_NET_SEEN, REPO, VM_DIR,
+    assert_no_leak_across_mac, ensure_dhcp, isp_leases, sim_ca, simconf,
+    tpm_inspect, tpm_nv_indices, vm_model, wait_phone_addrs_settle,
 )
 import importlib.util
 
@@ -1136,10 +1136,12 @@ def test_browser_wizard_on_the_real_image(vm):
     ensure_dhcp(vm)
     vm.ctl("wipe", input=PASSWORD)
     assert vm.status()["state"] == "unconfigured"
+    wait_phone_addrs_settle()
     host = VMHost(vm)
     env = {"PASSWORD": PASSWORD, "UI_LANG": "zh", "SUB_DOMAIN": "https://www.site.test/sub/domain",
            "EXIT_SINGLE": simconf.EXIT_SINGLE}
     r = ui_runner.run_flow("vm_wizard", host, env, timeout=900)
+    PHONE_NET_SEEN.extend(n for n in r["notes"] if "ERR_NETWORK_CHANGED" in n)
     assert len(host.caps) == 1
     assert_no_leak(host.caps[0])
     assert r["phone"] == simconf.EXIT_SINGLE and r["exit_ip"] == simconf.EXIT_SINGLE, r
@@ -1186,6 +1188,10 @@ TPM_DRIVER = {"tis": "tpm_tis", "crb": "tpm_crb"}
 def _use_iface(vm, iface: str) -> None:
     if vm.tpm_iface == iface:
         return
+    # 前面的测试失败时可能停在没初始化、口令模式：先回到起点，不然重启以后等不到已保护
+    st = vm.status()
+    if (st["state"], st["unlock_method"]) != ("protected", "device"):
+        _device_mode(vm)
     vm.restart()
     vm.tpm_iface = iface
     vm.boot()
