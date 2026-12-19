@@ -401,25 +401,34 @@ WAN6_SEEN: list[list[str]] = []
 PHONE_NET_SEEN: list[str] = []
 
 
-def phone_addrs() -> list[str]:
-    """手机现在的地址（作废的、还在查重复的另外标出来：浏览器把这些变化也当成换了网络）"""
-    links = json.loads(simconf.ns("client", "ip", "-j", "addr", "show", "scope", "global", check=True).stdout or "[]")
+def parse_addrs(out: str) -> list[str]:
+    """`ip -j addr show scope global` 的输出里的地址，作废的、还在查重复的另外标出来（浏览器把这些变化也当成换了网络）。
+    iproute2 6.1 给每个被 scope 筛掉的地址（例如链路本地的）留一个空的 `{}`，跳过（CI 第二十九轮）"""
     return sorted(a["local"] + "".join(f"（{f}）" for f in ("tentative", "deprecated") if a.get(f))
-                  for ln in links for a in ln.get("addr_info", []))
+                  for ln in json.loads(out or "[]") for a in ln.get("addr_info", []) if "local" in a)
+
+
+def phone_addrs() -> list[str]:
+    """手机现在的地址"""
+    return parse_addrs(simconf.ns("client", "ip", "-j", "addr", "show", "scope", "global", check=True).stdout)
 
 
 def wait_phone_addrs_settle(quiet: float = 5, timeout: float = 60) -> None:
     """清除、初始化会给网段换 IPv6 前缀，手机跟着路由通告换地址。Chromium 看到地址变了就中断正在建立的连接
-    （ERR_NETWORK_CHANGED，发现 95）：等手机的地址 quiet 秒没有变化再打开浏览器。等不到也接着走（ui_e2e.js 的 go()
-    遇到这个错误会重新打开）"""
+    （ERR_NETWORK_CHANGED，发现 95）：等手机的地址 quiet 秒没有变化再打开浏览器。等不到、读不出地址也接着走
+    （ui_e2e.js 的 go() 遇到这个错误会重新打开），读不出的原因记下来：这里只是少碰上一次，不该自己让测试失败"""
     t0 = last = time.monotonic()
-    cur = phone_addrs()
-    PHONE_NET_SEEN.append(f"开始 {cur}")
-    while (now := time.monotonic()) - last < quiet and now - t0 < timeout:
-        time.sleep(0.2)
-        if (new := phone_addrs()) != cur:
-            cur, last = new, time.monotonic()
-            PHONE_NET_SEEN.append(f"{last - t0:.1f} 秒 {cur}")
+    try:
+        cur = phone_addrs()
+        PHONE_NET_SEEN.append(f"开始 {cur}")
+        while (now := time.monotonic()) - last < quiet and now - t0 < timeout:
+            time.sleep(0.2)
+            if (new := phone_addrs()) != cur:
+                cur, last = new, time.monotonic()
+                PHONE_NET_SEEN.append(f"{last - t0:.1f} 秒 {cur}")
+    except Exception as e:  # noqa: BLE001
+        PHONE_NET_SEEN.append(f"读不出手机的地址：{e!r}")
+        time.sleep(quiet)
 
 
 def unblock_wan(vm: "VM", st: dict) -> None:
@@ -443,10 +452,10 @@ def ensure_dhcp(vm: "VM") -> None:
         # 不在这里等已保护：前面的测试失败在拨号上网、锁定的时候，ISP 这边已经只发 DHCP，解锁以后拨号起不来，
         # 要先把上联口改回 DHCP
         vm.ctl("unlock", input=PASSWORD)
-    elif st["state"] == "unconfigured":
-        # 前面的测试清除以后失败了（CI 第二十八轮：向导没打开，后面 11 项都等不到已保护）：重新配置
+    elif st["state"] == "unconfigured" and st["unlock_method"] is None:
+        # 前面的测试清除以后失败了（CI 第二十八轮：向导没打开，后面 11 项都等不到已保护）：重新初始化，下面写配置。
+        # 初始化过、还没写配置时状态也是 unconfigured（调用的人刚 init 过），看解锁方式分得开：不能再初始化一次
         vm.ctl("init", "passphrase", input=PASSWORD)
-        vm.apply(vm_model())
     m = vm.ctl("model", check=False).get("model")
     if m is None or m.get("uplink_addr", {}).get("eth1", {"mode": "dhcp"})["mode"] != "dhcp":
         r = vm.apply(vm_model(), check=False)
