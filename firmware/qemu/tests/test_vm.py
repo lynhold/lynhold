@@ -16,8 +16,8 @@ import time
 import pytest
 
 from conftest import (
-    CLIENT_PORT, DEVICE_KEY_SLOTS, ENGINE_PID, FACTORY_WAN_MAC, PASSWORD, PHONE_NET_SEEN, REPO, VM_DIR,
-    assert_no_leak_across_mac, ensure_dhcp, isp_leases, sim_ca, simconf,
+    CLIENT_PORT, DEVICE_KEY_SLOTS, ENGINE_PID, FACTORY_WAN_MAC, HAS_TPM, PASSWORD, PHONE_NET_SEEN, REPO, VM_DIR,
+    assert_no_leak_across_mac, ensure_dhcp, isp_leases, needs_tpm, sim_ca, simconf,
     tpm_inspect, tpm_nv_indices, vm_model, wait_phone_addrs_settle,
 )
 import importlib.util
@@ -176,9 +176,13 @@ def test_first_boot_state(vm):
     assert vm.status()["state"] == "unconfigured"
     assert_no_identifiers_stored(vm)
     # TPM（第一次开机接的是 TIS 接口）：驱动开机早期就载入、接上了，privd 看得到，设备绑定可用（D81、D82）
-    assert _tpm_driver(vm) == "tpm_tis", vm.sh("dmesg | grep -i tpm | tail")
-    assert vm.rc("[ -c /dev/tpmrm0 ]") == 0
-    assert vm.status()["device_unlock_available"] is True
+    if HAS_TPM:
+        assert _tpm_driver(vm) == "tpm_tis", vm.sh("dmesg | grep -i tpm | tail")
+        assert vm.rc("[ -c /dev/tpmrm0 ]") == 0
+        assert vm.status()["device_unlock_available"] is True
+    else:
+        st = vm.status()
+        assert (st["device_unlock_available"], st["device_unlock_reason"]) == (False, "tpm_absent"), st
     assert vm.seg1_ula() == [], "没有配置时网段上不该有 ULA"
     # 管理界面（privweb）：只在网段 1 的网关地址上听 443 和 80；guard 只对管理网段开这两个端口；privd 不听任何端口
     assert "elements = { 80, 443 }" in vm.sh("nft list set inet guard mgmt_ports")
@@ -307,6 +311,26 @@ def test_dhcp_unicast_renew(vm):
     assert vm.status()["state"] == "protected"
 
 
+def test_switch_ports_are_isolated_by_netifd(vm):
+    """交换芯片上的客户端口靠网桥口的 isolated 不互相直接转发（D153、§4.5）：90-mask 首次开机时按平台文件写进 UCI，netifd 照着设。
+    arm64 的测试平台把 eth0 写成交换芯片上的，首次开机以后就该是隔离的；x86 没有这样的口，这里拿镜像里 90-mask 的那一段
+    给 eth0 跑一遍（只是 UCI 的临时改动，下一项重启以后就没有了）。两种情况下手机都照样经隧道上网"""
+    path = f"/sys/class/net/{CLIENT_PORT}/brport/isolated"
+    if CLIENT_PORT not in vm.sh(". /etc/guard/platform.sh; echo $SWITCH_PORT_DEVS").split():
+        assert vm.sh(f"cat {path}") == "0"
+        assert vm.rc("uci -q show network | grep isolate") != 0
+        vm.sh("sed -n '/^for d in \\$SWITCH_PORT_DEVS/,/^done/p' /rom/etc/uci-defaults/90-mask > /tmp/isolate")
+        assert vm.sh("grep -c isolate= /tmp/isolate") == "1"
+        vm.sh(f"SWITCH_PORT_DEVS={CLIENT_PORT}; . /tmp/isolate; rm /tmp/isolate; /etc/init.d/network reload")
+    assert vm.sh(f"uci get network.port_{CLIENT_PORT}.isolate") == "1"
+    assert wait_until(lambda: vm.rc(f"[ \"$(cat {path})\" = 1 ]") == 0, timeout=20, interval=1), \
+        vm.sh("logread | grep netifd | tail -10")
+    vm.wait_client_port()
+    vm.wait_state("protected", timeout=120)
+    assert wait_until(lambda: client_http() == EXIT_MULTI, timeout=30), vm.status()
+    assert vm.sh(f"cat {path}") == "1"
+
+
 # ---------------- 重启 ----------------
 
 def test_reboot_locked_until_unlock(vm):
@@ -343,6 +367,7 @@ def test_reboot_locked_until_unlock(vm):
     assert wait_until(lambda: vm.seg1_ula() == [ULA_SEG1], timeout=30, interval=1)
 
 
+@needs_tpm
 def test_device_mode_keeps_mac(vm):
     """换成设备绑定模式：记下现在的 MAC（加密保存，存储里查不到明文），重启后自动解锁、MAC 不变；
     换回口令模式就不再保存（D74）。"""
@@ -412,6 +437,7 @@ def test_uplink_mac_renew(vm):
             assert pat not in view and pat not in logs.lower(), f"视图或日志里有 MAC {pat}"
 
 
+@needs_tpm
 def test_uplink_mac_renew_device_mode_is_kept(vm):
     """设备绑定模式下（D130）：新 MAC 核对通过以后才保存（配置里的 uplink_macs 是新的），重启以后还是它"""
     ensure_dhcp(vm)
@@ -528,6 +554,7 @@ def test_devices_and_block_on_the_real_image(vm):
     assert phone not in log and phone.upper() not in log and "Phone-I4" not in log
 
 
+@needs_tpm
 def test_lockdown_survives_cold_boot(vm):
     """紧急断网是用户的意思，断电重启以后还在（H1）：设备绑定模式（开机自动解锁、引擎自己起来）下开着紧急断网
     关机再上电。从上电起手机一直在试，一次都没出去过，上联口上没有手机的包；起来以后还是断着、查不到名字，
@@ -577,6 +604,7 @@ def test_lockdown_survives_cold_boot(vm):
         vm.ctl("rekey", "passphrase", input=[PASSWORD, PASSWORD])
 
 
+@needs_tpm
 def test_engine_up_before_the_uplink_has_an_address(vm):
     """开机时引擎先起来、上联口还没拿到 DHCP 租约（CI 上 KVM 跑得快时就是这个顺序，docs/sim-findings.md
     发现 26）：设备绑定模式（自动解锁）下关机，ISP 的 DHCP 先停着，开机、等引擎起来试了一阵，再给租约。
@@ -1122,6 +1150,7 @@ class VMHost:
             self.cap("stop")
 
 
+@needs_tpm
 def test_browser_wizard_on_the_real_image(vm):
     """真固件上的管理界面（编进 privweb 的前端）：清除以后在手机的浏览器（Chromium）里走一遍首次启动向导——
     密码、WiFi（没有射频，跳过）、订阅链接、同意首次联网、自检——页面上显示出口 IP，手机从出口出去；
@@ -1213,6 +1242,7 @@ def _tpm_driver(vm) -> str:
     return vm.sh("basename $(readlink /sys/class/tpm/tpm0/device/driver)").strip()
 
 
+@needs_tpm
 @TPM_IFACES
 def test_tpm_driver_and_device_key_backend(vm, iface):
     """镜像里有 TPM 驱动（两种接口），开机早期就载入（/etc/modules-boot.d），/dev/tpmrm0 只有 root 能用；
@@ -1236,6 +1266,7 @@ def test_tpm_driver_and_device_key_backend(vm, iface):
     assert out.strip().startswith("用法"), out
 
 
+@needs_tpm
 @TPM_IFACES
 def test_device_key_lives_only_in_the_tpm(vm, iface):
     """设备绑定模式下设备密钥只在 TPM 里：关机以后从外面读出 TPM 里的那把密钥，整块盘（转成原始镜像）里找不到它的
@@ -1280,6 +1311,7 @@ def test_device_key_lives_only_in_the_tpm(vm, iface):
     assert_no_leak(cap)
 
 
+@needs_tpm
 @TPM_IFACES
 def test_rekey_replaces_the_device_key(vm, iface):
     """设备绑定下换口令（rekey）：新的设备密钥放进另一个槽，旧槽删掉（从外面看 TPM）；冷启动照样自动解锁。"""
@@ -1300,6 +1332,7 @@ def test_rekey_replaces_the_device_key(vm, iface):
     assert wait_until(lambda: client_http() == exit_ip, timeout=60)
 
 
+@needs_tpm
 @TPM_IFACES
 def test_fresh_tpm_keeps_the_device_locked(vm, iface):
     """同一块盘、换一块新的 TPM（TPM 被清除、换了主板）：开机停在锁定状态（device_key_missing），不自动解锁，
@@ -1345,6 +1378,7 @@ def test_fresh_tpm_keeps_the_device_locked(vm, iface):
     assert wait_until(lambda: client_http() == exit_ip, timeout=60)
 
 
+@needs_tpm
 @TPM_IFACES
 def test_wipe_destroys_the_device_key(vm, iface):
     """紧急清除先删 TPM 里的设备密钥：清除之前拷走的 keystore 和加密配置放回去，同一块 TPM 也解不开了
@@ -1398,6 +1432,7 @@ def _privd_lines_since(vm, token: str) -> list[str]:
     return out
 
 
+@needs_tpm
 def test_duress_login_in_emergency_destroys_the_device_key(vm):
     """胁迫口令（S-1，D134）在真固件、软件 TPM 上：设备绑定模式、设了胁迫口令，guard 被改动进入紧急状态以后，在登录页
     输入胁迫口令：回复和口令不对一样（401、auth_failed）；之后在后台清除，仍是紧急状态、回到未初始化；日志里和清除有关的
@@ -1442,6 +1477,7 @@ def test_duress_login_in_emergency_destroys_the_device_key(vm):
     assert vm.status()["unlock_method"] == "device"
 
 
+@needs_tpm
 def test_first_boot_with_a_crb_tpm(vm):
     """新盘、接 CRB 接口的 TPM（Intel PTT 那种），第一次开机：tpm_crb 在开机早期载入、接上了 TPM，/dev/tpmrm0
     只有 root 能用，privd 说设备绑定可用（向导会用默认的设备绑定，D77、D82）；开机过程中上联口只有 ARP、DHCP。"""

@@ -1001,6 +1001,30 @@ const FLOWS = {
     await storage(page, '固件升级退回以后');
   },
 
+  /** 只能手动刷写固件的型号（没有备用分区，D153，模拟环境）：系统 → 固件写明此型号不支持在线安装；检查到新版本时列出备份、
+   *  下载、恢复三步，没有安装按钮 */
+  async firmware_manual() {
+    const { page } = await open();
+    await login(page);
+    await tab(page, 'system');
+    await click(page, 'open-firmware');
+    await see(page, 'firmware-version');
+    await text(page, tt('firmware.check_note_manual'));
+    await click(page, 'firmware-check');
+    await see(page, 'firmware-available', 120000);
+    out.new_version = (await page.textContent(sel('firmware-new-version'))).trim();
+    out.security = !!(await page.$(sel('firmware-security')));
+    out.steps = await page.$$eval(sel('firmware-manual') + ' li', (ls) => ls.map((l) => l.textContent.trim()));
+    out.title = (await page.textContent(sel('firmware-manual') + ' p')).trim();
+    out.install = !!(await page.$(sel('firmware-install')));
+    await shot(page, 'firmware-manual');
+    // 安全更新在总览上也提示，点进去是同一页
+    await tab(page, 'overview');
+    out.overview = (await page.textContent('main')).includes(out.new_version);
+    await shot(page, 'overview-manual');
+    await storage(page, '手动刷写的提示');
+  },
+
   /** 没有能用的 TPM（D81）：向导第 1 步说明改用密码解锁、断电以后要输密码，初始化成口令模式；
    *  导入一个节点地址是 IP 的分享链接；系统页里设备绑定是灰的、写明原因 */
   async notpm_wizard() {

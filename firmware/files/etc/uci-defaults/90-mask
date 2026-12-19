@@ -61,6 +61,18 @@ set network.lan.ip6assign='64'
 set network.lan.ip6hint='1'
 UCI
 
+# ---- 交换芯片上的客户端口互相隔离（D153、§4.5；平台写明哪些口是，x86 没有，这里什么都不做） ----
+# 同一个网桥里的两个口，芯片会自己把帧从一个口转到另一个口，不经过 CPU，也就不经过 guard。隔离以后芯片只把帧交给 CPU。
+# netifd 把口加进网桥时就按它设；privd 每次放行有线口以前再核对一遍（privd/src/daemon/ports.rs）
+. /etc/guard/platform.sh
+for d in $SWITCH_PORT_DEVS; do
+	uci -q batch <<UCI
+set network.port_$d=device
+set network.port_$d.name='$d'
+set network.port_$d.isolate='1'
+UCI
+done
+
 # ---- dnsmasq 只做 DHCPv4，DNS 端口关闭；DHCP 下发网关做 DNS（§8.1） ----
 # 设备上不留痕（§1.1 原则 6、§11.1，docs/sim-findings.md 发现 37）：
 # quietdhcp：不往 syslog 记例行的 DHCP（DHCPDISCOVER、OFFER、REQUEST、ACK、RELEASE 每次都写客户端的 MAC，ACK 还写主机名），

@@ -554,6 +554,18 @@ def test_openwrt_packages_compare_the_image_with_the_feeds(tmp_path, monkeypatch
         check.check_openwrt_packages(openwrt_net(), Report(), "25.12.6", "x86/64", man)
 
 
+def test_the_target_comes_from_the_platform_in_the_manifest_name():
+    """每个平台（firmware/platforms/）的 manifest 都查它自己的软件源（D153）"""
+    def t(name):
+        return check.manifest_target(Path(name))
+    assert t("openwrt-25.12.7-mask-x86-64-generic.manifest") == "x86/64"
+    assert t("openwrt-25.12.7-mask-mediatek-filogic-glinet_gl-mt6000.manifest") == "mediatek/filogic"
+    assert t("openwrt-25.12.7-mask-armsr-armv8-generic.manifest") == "armsr/armv8"
+    assert t("manifest.txt") == "x86/64"
+    for p in (check.REPO / "firmware" / "platforms").glob("*.sh"):
+        assert t(f"openwrt-25.12.7-mask-{p.stem}.manifest"), p
+
+
 def test_own_packages_are_read_from_the_feed():
     assert "kmod-tpm-crb" in check.own_packages()
 
@@ -618,8 +630,10 @@ def fake_repo(tmp_path: Path, engine_go="go1.27.4", sb="1.14.4") -> Path:
     (tmp_path / "firmware" / "feed" / "tpm-crb").mkdir(parents=True)
     (tmp_path / "firmware" / "feed" / "tpm-crb" / "Makefile").write_text("define KernelPackage/tpm-crb\nendef\n")
     awg_feed(tmp_path / "firmware" / "feed")
+    (tmp_path / "firmware" / "platforms").mkdir()
+    (tmp_path / "firmware" / "platforms" / "x86-64-generic.sh").write_text("ARCH=x86_64\nOWRT_TARGET=x86/64\n")
     (tmp_path / "firmware" / "build.sh").write_text(
-        'VER="${OWRT_VERSION:-25.12.6}"\nBASE="https://downloads.openwrt.org/releases/$VER/targets/x86/64"\n'
+        'VER="${OWRT_VERSION:-25.12.6}"\n'
         'IPLOC_VERSION="v1.0.20261201"\n')
     (tmp_path / "firmware" / "out" / "a.manifest").write_text("busybox - 1.37.0-r6\nkmod-tpm-crb - 1\n")
     (tmp_path / "Cargo.lock").write_text('[[package]]\nname = "time"\nversion = "0.3.9"\n'

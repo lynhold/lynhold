@@ -162,6 +162,7 @@ a:hover { color: var(--primary-hover); }
 
 /* 提示：注意（警告色）、风险（危险色）写在前面，正文是次要文字；操作的结果另有三种底色 */
 .hint { border-radius: 14px; padding: 12px 16px; display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--border); background: var(--surface); }
+.fwnew .hint { margin-top: 8px; }
 .hint > .ic { width: 18px; height: 18px; margin-top: 2px; color: var(--text3); }
 .hint.notice, .hint.warning, .hint.error { font-size: 13px; line-height: 18px; color: var(--text2); }
 .hint.notice > .ic { color: var(--warning); margin-top: 0; }

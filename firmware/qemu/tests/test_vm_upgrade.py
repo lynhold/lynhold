@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PASSWORD, REPO, ensure_dhcp, sim_ca, simconf, vm_model
+from conftest import PASSWORD, REPO, VM_ARCH, ensure_dhcp, sim_ca, simconf, vm_model
 
 import importlib.util
 
@@ -53,9 +53,9 @@ def publish(binary: Path, counter: int, version: str) -> dict:
 
     shutil.rmtree(RELEASE, ignore_errors=True)
     RELEASE.mkdir(parents=True)
-    name = f"mask-tunnel-{version}-x86_64"
+    name = f"mask-tunnel-{version}-{VM_ARCH}"
     manifest = subprocess.run(
-        [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", "--file",
+        [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", "--arch", VM_ARCH, "--file",
          name, str(binary)], capture_output=True, text=True, check=True).stdout
     (RELEASE / "mask-tunnel.json").write_text(manifest)
     sig = subprocess.run([str(TOOL), "sign", "--key", str(TEST_KEY), str(RELEASE / "mask-tunnel.json")],

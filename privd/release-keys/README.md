@@ -74,7 +74,7 @@
 1. 在构建机上，对已经通过测试的引擎文件生成清单（序号每次发布加一；可选 `--expires-at <Unix 秒>` 设置清单有效期，防冻结攻击）：
 
    ```bash
-   target/debug/privd-release manifest --version 1.14.5-mask --counter 2 --min-privd 0.1.0 --file mask-tunnel-1.14.5-mask-x86_64 mask-tunnel > mask-tunnel.json
+   target/debug/privd-release manifest --version 1.14.5-mask --counter 2 --min-privd 0.1.0 --artifact x86_64=mask-tunnel-1.14.5-mask-x86_64 --artifact aarch64=mask-tunnel-1.14.5-mask-aarch64 > mask-tunnel.json
    ```
 
 2. 把 `mask-tunnel.json` 拷到签名用的电脑上。断网，插上存私钥的 U 盘，签名：
@@ -89,7 +89,7 @@
    target/debug/privd-release verify --key-hex "$(cat privd/release-keys/release-<名称>.pub)" mask-tunnel.json mask-tunnel.json.sig
    ```
 
-将 `mask-tunnel.json`、`mask-tunnel.json.sig` 和引擎文件上传到发布地址的同一个目录，引擎文件使用 `--file` 给出的名称。引擎是 `sim/build-singbox.sh` 编出来的 `mask-tunnel`（D95：本项目改过的 sing-box 不用 sing-box 这个名字；`mask-tunnel version` 第一行的版本要和 `--version` 一样，设备安装时核对）。架构默认取构建机的架构（只在 Linux 上；在别的系统上生成清单时必须用 `--arch` 指定），其他架构用 `--arch` 指定。发布主机须直接提供文件并带 `Content-Length`；跳转到其他主机的下载链接会被设备拒绝。
+将 `mask-tunnel.json`、`mask-tunnel.json.sig` 和引擎文件上传到发布地址的同一个目录，两个引擎文件用上面的名称。几个平台共用一个发布地址和一份清单，设备按自己的架构取文件：少写一个架构，那个架构的设备就装不了这个版本。引擎是 `sim/build-singbox.sh` 编出来的 `mask-tunnel`（D95：本项目改过的 sing-box 不用 sing-box 这个名字；`mask-tunnel version` 第一行的版本要和 `--version` 一样，设备安装时核对）。只发布一个架构时也可以写 `--arch <架构> --file <名称> <引擎文件>`（不写 `--arch` 时取构建机的架构，只在 Linux 上）。发布主机须直接提供文件并带 `Content-Length`；跳转到其他主机的下载链接会被设备拒绝。
 
 ## 发布一个固件版本
 
@@ -106,6 +106,12 @@ target/debug/privd-release manifest --kind firmware --version 25.12.6-mask.2 --c
 ```bash
 target/debug/privd-release verify --kind firmware --key-hex "$(cat privd/release-keys/firmware-<名称>.pub)" firmware.json firmware.json.sig
 ```
+
+- 不是 x86-64 的平台（D153）各有一份清单，文件名是 `firmware-<平台>.json`（平台、版本、序号、镜像的文件名在 `firmware.env` 里）。没有备用分区的平台（Flint 2）只写刷写镜像一个文件 `--image sysupgrade=<FIRMWARE_SYSUPGRADE>`，设备只提示有新版本，由用户手动刷写：
+
+  ```bash
+  target/debug/privd-release manifest --kind firmware --version 25.12.6-mask.2 --counter 2 --platform mediatek-filogic-glinet_gl-mt6000 --image sysupgrade=openwrt-25.12.6-mask-mediatek-filogic-glinet_gl-mt6000-squashfs-sysupgrade.bin > firmware-mediatek-filogic-glinet_gl-mt6000.json
+  ```
 
 - 安全更新加 `--security`（界面上标"安全更新"，D97）；`--expires-at <Unix 秒>` 同引擎。
 - 将 `firmware.json`、`firmware.json.sig`、内核和根文件系统上传到发布地址（和引擎的发布同一个目录），文件名和清单里的一样。BIOS 和 UEFI 启动的设备下载的是同样两个文件。

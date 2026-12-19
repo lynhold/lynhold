@@ -6,6 +6,9 @@
 //!                          [--expires-at UNIX] --file 文件名 <引擎文件>
 //!                                                        打印引擎清单（大小、SHA-256 按引擎文件算）。不给 --arch 时
 //!                                                        取本机架构，只在 Linux 上；别的系统上必须给
+//!   privd-release manifest … --min-privd X --artifact x86_64=<引擎文件> --artifact aarch64=<引擎文件>
+//!                                                        一份清单写几个架构（D153：几个平台共用一个发布地址），代替
+//!                                                        --arch、--file；文件名取引擎文件的文件名
 //!   privd-release manifest --kind firmware --version V --counter N --platform P [--security] [--expires-at UNIX]
 //!                          --image kernel=<内核> --image rootfs=<根文件系统>（§14.5：第 2 版的固件清单）
 //!                                                        打印固件清单（文件名取镜像的文件名，大小、SHA-256 按镜像算）
@@ -27,6 +30,7 @@ fn usage() -> ExitCode {
         "用法：privd-release keygen <私钥.pk8>\n\
          \x20      privd-release pubkey <私钥.pk8>\n\
          \x20      privd-release manifest [--kind engine] --version V --counter N --min-privd X [--arch A] [--security] [--expires-at UNIX] --file 文件名 <引擎文件>\n\
+         \x20      privd-release manifest [--kind engine] --version V --counter N --min-privd X [--security] [--expires-at UNIX] --artifact x86_64=<引擎文件> --artifact aarch64=<引擎文件>\n\
          \x20      privd-release manifest --kind firmware --version V --counter N --platform P [--security] [--expires-at UNIX] --image kernel=<内核> --image rootfs=<根文件系统>\n\
          \x20      privd-release sign [--kind engine|firmware] --key <私钥.pk8> <清单>\n\
          \x20      privd-release verify [--kind engine|firmware] --key-hex <公钥> <清单> <签名>"
@@ -56,6 +60,26 @@ fn digest(path: &str) -> Result<(u64, String), String> {
         }
     }
     Ok((size, release::hex(ctx.finish().as_ref())))
+}
+
+/// `名字=文件` 的列表 → 清单的 `artifacts`（文件名取路径的最后一段）。同一个名字写两次、两项用同一个文件名都不行：
+/// 发布目录里只有一层，后一个会盖掉前一个
+fn artifacts(specs: &[String]) -> Result<serde_json::Value, String> {
+    let mut out = serde_json::Map::new();
+    let mut names = std::collections::BTreeSet::new();
+    for spec in specs {
+        let Some((key, path)) = spec.split_once('=') else { return Err(format!("{spec}：要写成 名字=文件")) };
+        let file = std::path::Path::new(path).file_name().map(|f| f.to_string_lossy().into_owned());
+        let Some(file) = file else { return Err(format!("{spec}：没有文件名")) };
+        if !names.insert(file.clone()) {
+            return Err(format!("{file}：两项用了同一个文件名"));
+        }
+        let (size, sha) = digest(path)?;
+        if out.insert(key.into(), serde_json::json!({ "file": file, "sha256": sha, "size": size })).is_some() {
+            return Err(format!("{key} 写了两次"));
+        }
+    }
+    Ok(out.into())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,6 +112,7 @@ fn main() -> ExitCode {
         None => false,
     };
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let values = |name: &str| args.windows(2).filter(|w| w[0] == name).map(|w| w[1].clone()).collect::<Vec<String>>();
     let last = args.last().cloned().unwrap_or_default();
     match args.first().map(String::as_str) {
         Some("keygen") if args.len() == 2 => {
@@ -129,40 +154,46 @@ fn main() -> ExitCode {
             };
             let mut m = match kind {
                 Kind::Engine => {
-                    let (Some(min), Some(file)) = (flag("--min-privd"), flag("--file")) else { return usage() };
-                    // 不给 --arch 时取本机架构，只在 Linux 上：别的系统（比如签名用的 Mac）的架构不一定是设备的
-                    let arch = match flag("--arch") {
-                        Some(a) => a,
-                        None if cfg!(target_os = "linux") => std::env::consts::ARCH.to_string(),
-                        None => return fail("不在 Linux 上时要用 --arch 写明引擎的架构（x86_64 或 aarch64）"),
-                    };
-                    let (size, sha) = match digest(&last) {
-                        Ok(v) => v,
-                        Err(e) => return fail(e),
+                    let Some(min) = flag("--min-privd") else { return usage() };
+                    let several = values("--artifact");
+                    let artifacts = if several.is_empty() {
+                        let Some(file) = flag("--file") else { return usage() };
+                        // 不给 --arch 时取本机架构，只在 Linux 上：别的系统（比如签名用的 Mac）的架构不一定是设备的
+                        let arch = match flag("--arch") {
+                            Some(a) => a,
+                            None if cfg!(target_os = "linux") => std::env::consts::ARCH.to_string(),
+                            None => return fail("不在 Linux 上时要用 --arch 写明引擎的架构（x86_64 或 aarch64）"),
+                        };
+                        match digest(&last) {
+                            Ok((size, sha)) => {
+                                serde_json::json!({ arch: { "file": file, "sha256": sha, "size": size } })
+                            }
+                            Err(e) => return fail(e),
+                        }
+                    } else {
+                        if flag("--arch").is_some() || flag("--file").is_some() {
+                            return usage();
+                        }
+                        match artifacts(&several) {
+                            Ok(a) => a,
+                            Err(e) => return fail(e),
+                        }
                     };
                     serde_json::json!({
                         "format": release::FORMAT, "engine": release::ENGINE, "version": version, "counter": counter,
-                        "min_privd": min, "artifacts": { arch: { "file": file, "sha256": sha, "size": size } }
+                        "min_privd": min, "artifacts": artifacts
                     })
                 }
                 Kind::Firmware => {
                     let Some(platform) = flag("--platform") else { return usage() };
-                    let mut artifacts = serde_json::Map::new();
-                    let images: Vec<&String> = args.windows(2).filter(|w| w[0] == "--image").map(|w| &w[1]).collect();
+                    let images = values("--image");
                     if images.is_empty() {
                         return usage();
                     }
-                    for spec in images {
-                        let Some((variant, path)) = spec.split_once('=') else { return usage() };
-                        let file = std::path::Path::new(path).file_name().map(|f| f.to_string_lossy().into_owned());
-                        let Some(file) = file else { return usage() };
-                        let (size, sha) = match digest(path) {
-                            Ok(v) => v,
-                            Err(e) => return fail(e),
-                        };
-                        artifacts
-                            .insert(variant.into(), serde_json::json!({ "file": file, "sha256": sha, "size": size }));
-                    }
+                    let artifacts = match artifacts(&images) {
+                        Ok(a) => a,
+                        Err(e) => return fail(e),
+                    };
                     serde_json::json!({
                         "format": release::FIRMWARE_FORMAT, "kind": release::FIRMWARE_KIND, "version": version,
                         "counter": counter, "platform": platform, "security": security, "artifacts": artifacts

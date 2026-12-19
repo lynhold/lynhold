@@ -634,6 +634,14 @@ def own_packages() -> set[str]:
     return out
 
 
+def manifest_target(manifest: Path) -> str:
+    """这份 manifest 是哪个平台的固件的（D153）：文件名里有平台的名字，OpenWrt 的 target 在 firmware/platforms/<名字>.sh 里。
+    从固件里取出来的 manifest（文件名里没有平台）算主平台的"""
+    plats = sorted((REPO / "firmware" / "platforms").glob("*.sh"), key=lambda p: -len(p.stem))
+    f = next((p for p in plats if p.stem in manifest.name), REPO / "firmware" / "platforms" / "x86-64-generic.sh")
+    return pinned(f, r"(?m)^OWRT_TARGET=([a-z0-9_-]+/[a-z0-9_-]+)$", "固件的目标平台")
+
+
 def check_openwrt_packages(fetch, rep: Report, pin: str, target: str, manifest: Path) -> None:
     man = {}
     for line in manifest.read_text().splitlines():
@@ -866,8 +874,7 @@ def run(args, fetch=http_fetch, now: dt.datetime | None = None, tags=None) -> Re
             m = found[-1]
         if not m.is_file():
             raise SourceError(f"没有 {m}")
-        target = pin("tg", "firmware/build.sh", r'BASE="[^"]*/targets/([a-z0-9_-]+/[a-z0-9_-]+)"', "固件的目标平台")
-        check_openwrt_packages(fetch, rep, ow(), target, m)
+        check_openwrt_packages(fetch, rep, ow(), manifest_target(m), m)
 
     attempt("openwrt-packages", packages)
     attempt("iploc", lambda: check_iploc(fetch, rep, ipv()))

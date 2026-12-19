@@ -20,6 +20,7 @@ use crate::guard;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -328,6 +329,31 @@ fn master(dev: &str) -> Option<String> {
     Some(link.file_name()?.to_string_lossy().into_owned())
 }
 
+/// 接在交换芯片上的口（Flint 2 的 lan1–lan5，D153、§4.5）有没有设成网桥的 isolated。`sys` 是 /sys/class/net。
+/// 芯片默认在同一个网桥的口之间直接转发，帧不到 CPU，guard 看不到；两个口都是 isolated 时芯片只让它们通 CPU。
+/// `declared`：平台写明它在交换芯片上（--switch-ports），这时不看内核怎么说；平台没写的，内核给出 phys_switch_id 的也算。
+/// None：不在交换芯片上（普通网卡读 phys_switch_id 出错）
+fn switch_isolated(sys: &Path, dev: &str, declared: bool) -> Option<bool> {
+    let id = std::fs::read_to_string(sys.join(dev).join("phys_switch_id")).unwrap_or_default();
+    if !declared && id.trim().is_empty() {
+        return None;
+    }
+    Some(std::fs::read_to_string(sys.join(dev).join("brport/isolated")).is_ok_and(|v| v.trim() == "1"))
+}
+
+/// 保证接在交换芯片上的口是 isolated（netifd 在口进网桥时已经设过，这里核对、补上）。
+/// Ok(true)：补上了；Ok(false)：不用补
+fn ensure_switch_isolated(sys: &Path, dev: &str, declared: bool) -> Result<bool, String> {
+    if switch_isolated(sys, dev, declared) != Some(false) {
+        return Ok(false);
+    }
+    std::fs::write(sys.join(dev).join("brport/isolated"), "1").map_err(|e| e.to_string())?;
+    match switch_isolated(sys, dev, declared) {
+        Some(true) => Ok(true),
+        _ => Err("写了以后读回来还不是 1".into()),
+    }
+}
+
 /// 是网段网桥：seg 加数字
 fn is_segment_bridge(name: &str) -> bool {
     name.strip_prefix("seg").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
@@ -396,6 +422,21 @@ impl Daemon {
         }
         if !carrier(dev) || !master(dev).is_some_and(|m| is_segment_bridge(&m)) {
             return Err(PortState::Idle);
+        }
+        // 交换芯片上的口（D153）：芯片自己转发的帧不经过 guard，只隔离在两个集合外面没有用。设不上就把口关掉
+        let declared = self.cfg.switch_ports.iter().any(|d| d == dev);
+        match ensure_switch_isolated(Path::new("/sys/class/net"), dev, declared) {
+            Ok(false) => {}
+            Ok(true) => log(format!("有线口 {dev} 在交换芯片上，原来没有设成互相隔离，已经补上")),
+            Err(e) => {
+                // 读写之间口被拿出了网桥：不是设不上，下一轮再看
+                if !master(dev).is_some_and(|m| is_segment_bridge(&m)) {
+                    return Err(PortState::Idle);
+                }
+                let down = sys::run("ip", &["link", "set", "dev", dev, "down"]);
+                log(format!("有线口 {dev} 在交换芯片上，设不成互相隔离（{e}），关掉这个口：{}", if down.is_ok() { "已关" } else { "没关成" }));
+                return Err(PortState::Idle);
+            }
         }
         Ok(())
     }
@@ -679,6 +720,48 @@ mod tests {
             }
         }
         assert_eq!(p.last().map(|i| (i.code, i.k)), Some((0x06, 0)));
+    }
+
+    #[test]
+    fn switch_ports_are_kept_isolated() {
+        let sys = std::env::temp_dir().join(format!("privd-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sys);
+        let port = |name: &str, id: Option<&str>, isolated: Option<&str>| {
+            std::fs::create_dir_all(sys.join(name).join("brport")).unwrap();
+            if let Some(id) = id {
+                std::fs::write(sys.join(name).join("phys_switch_id"), id).unwrap();
+            }
+            if let Some(v) = isolated {
+                std::fs::write(sys.join(name).join("brport/isolated"), v).unwrap();
+            }
+        };
+        // 普通网卡：没有 phys_switch_id（真的内核上是读出错），或者是空的。不碰它
+        port("eth0", None, Some("0\n"));
+        port("eth2", Some("\n"), Some("0\n"));
+        for dev in ["eth0", "eth2"] {
+            assert_eq!(switch_isolated(&sys, dev, false), None);
+            assert_eq!(ensure_switch_isolated(&sys, dev, false), Ok(false));
+            assert_eq!(std::fs::read_to_string(sys.join(dev).join("brport/isolated")).unwrap(), "0\n");
+        }
+        // 交换芯片上的口：已经隔离的不动，没隔离的补上
+        port("lan1", Some("00000000\n"), Some("1\n"));
+        assert_eq!(switch_isolated(&sys, "lan1", false), Some(true));
+        assert_eq!(ensure_switch_isolated(&sys, "lan1", false), Ok(false));
+        port("lan2", Some("00000000\n"), Some("0\n"));
+        assert_eq!(ensure_switch_isolated(&sys, "lan2", false), Ok(true));
+        assert_eq!(switch_isolated(&sys, "lan2", false), Some(true));
+        // 平台写明在交换芯片上的：内核没有给出 phys_switch_id 也要隔离
+        port("lan4", None, Some("0\n"));
+        assert_eq!(switch_isolated(&sys, "lan4", true), Some(false));
+        assert_eq!(ensure_switch_isolated(&sys, "lan4", true), Ok(true));
+        assert_eq!(switch_isolated(&sys, "lan4", true), Some(true));
+        // 补不上（内核没有这一项、写不进去）：报错，由调用的人关掉这个口
+        std::fs::create_dir_all(sys.join("lan3")).unwrap();
+        std::fs::write(sys.join("lan3/phys_switch_id"), "00000000\n").unwrap();
+        assert_eq!(switch_isolated(&sys, "lan3", false), Some(false));
+        assert!(ensure_switch_isolated(&sys, "lan3", false).is_err());
+        assert!(ensure_switch_isolated(&sys, "lan5", true).is_err());
+        std::fs::remove_dir_all(&sys).unwrap();
     }
 
     #[test]

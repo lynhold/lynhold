@@ -80,6 +80,8 @@ AUDIT_MS="${AUDIT_MS:-1000}"
 # 检测旁听多久、看到别的路由器以后多久重新检测：设备上是 8 秒和 60 秒，这里缩短。旁听不能短于 4 秒左右：
 # dnsmasq（很多家用路由器、光猫也是）给地址之前先 ping 一下这个地址，最多等 3 秒，OFFER 要这么久才来
 PORT_DEVS="eth0 lan1"
+# 当成接在交换芯片上的客户端口（D153：要互相隔离）。平时没有，test_wired.py 里有一项带着它启动 privd
+SIM_SWITCH_PORTS="${SIM_SWITCH_PORTS:-}"
 # WiFi 上联的客户端接口（§6.8）：模拟环境没有射频，平台脚本是桩（sim/wlup-hook.sh），状态在 $RUN_DIR/wlup。
 # 平时没有这个网卡，测试自己建。SIM_NET_HOOK=1 时 privd 另带网络配置的平台脚本（桩 sim/net-hook.sh，WiFi 上联的
 # 几行交给 wlup-hook.sh "连上"）：只有 WiFi 上联的测试这样启动 privd，别的测试照旧不带（模拟环境的拨号没有 ppp 网卡，
@@ -218,8 +220,9 @@ ensure_users() {
   done
 }
 
+# 在 ns1 里建：6.8 一类的内核在执行命令的命名空间里查重名，这台机器自己有网卡叫 eth0 时就建不了（File exists）
 veth() { # veth <ns1> <if1> <ns2> <if2>
-  ip link add "$2" netns "$1" type veth peer name "$4" netns "$3"
+  ip -n "$1" link add "$2" type veth peer name "$4" netns "$3"
 }
 
 random_mac() { # 本地管理、单播的随机 MAC（§6.2）
@@ -878,7 +881,7 @@ start_privd() {
     --privportal-uid "$UID_PRIVPORTAL" --portal-window-secs "$PORTAL_WINDOW_SECS" \
     --default-echo-url "http://93.184.216.34/" \
     --web-uid "$UID_PRIVWEB" --auth-delay-ms "$AUTH_DELAY_MS" \
-    --port-devs "$PORT_DEVS" --port-check-ms "$PORT_CHECK_MS" --port-recheck-secs "$PORT_RECHECK_SECS" \
+    --port-devs "$PORT_DEVS" ${SIM_SWITCH_PORTS:+--switch-ports "$SIM_SWITCH_PORTS"} --port-check-ms "$PORT_CHECK_MS" --port-recheck-secs "$PORT_RECHECK_SECS" \
     --wifi-uplink-dev "$WIFI_UPLINK_DEV" --wlup-hook "$PARSE_DIR/wlup-hook" "${net_args[@]}" \
     --session-idle-secs "$SESSION_IDLE_SECS" --session-max-secs "$SESSION_MAX_SECS" \
     --wifi-hook "$PARSE_DIR/wifi-hook" --wifi-confirm-secs "$WIFI_CONFIRM_SECS" \
@@ -1028,6 +1031,9 @@ VM_WAN_FACTORY_MAC=52:54:00:4d:41:01   # 虚拟网卡的"出厂 MAC"，上联口
 VM_MEM="${VM_MEM:-512}"
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
+# arm64 的 UEFI（qemu-efi-aarch64）
+AAVMF_CODE="${AAVMF_CODE:-/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd}"
+AAVMF_VARS="${AAVMF_VARS:-/usr/share/AAVMF/AAVMF_VARS.fd}"
 
 # gunzip_sparse <in.gz> <out>：解压成稀疏文件。OpenWrt 自己的 combined 镜像末尾有元数据，gunzip 会警告
 # trailing garbage 并返回 2，也算成功。在 || 后面调用（set -e 在里面不起作用，才能看两边的返回值）
@@ -1137,6 +1143,8 @@ isp_pppoe() {
 #   接口（D82）。同一块 TPM 换个接口接，里面的东西不变。不给时看环境变量 VM_TPM_DEVICE（tpm-tis、tpm-crb）
 #   环境变量 VM_BOOT=efi：用 UEFI（OVMF）开机，配 squashfs-combined-efi 镜像；UEFI 的变量存在 $VM_DIR/efivars.fd，
 #   fresh 时重置。默认 bios
+#   环境变量 VM_ARCH=aarch64（默认 x86_64）：arm64 的镜像（PLATFORM=armsr-armv8-generic firmware/build.sh，D153），
+#   QEMU 的 virt 机器、UEFI 启动、没有 TPM（镜像的内核没有它的驱动）。在 x86-64 上是纯软件模拟
 #   环境变量 VM_DISK_BUS=virtio|sata|nvme|usb、VM_NIC=virtio|e1000e：盘的接口和网卡的型号，默认都是 virtio。真机上是
 #   后面几种（firmware/qemu/tests/test_vm_hardware.py），换成 PCIe 的主板（q35）
 vm_start() {
@@ -1148,6 +1156,12 @@ vm_start() {
     *) log "TPM 接口只有 tis、crb：$3"; return 1 ;;
   esac
   [[ -f "$VM_IMAGE" ]] || { log "找不到镜像：$VM_IMAGE（先运行 firmware/build.sh）"; exit 1; }
+  local arch=${VM_ARCH:-x86_64} boot=${VM_BOOT:-bios} ovmf_code=$OVMF_CODE ovmf_vars=$OVMF_VARS
+  case $arch in
+    x86_64) ;;
+    aarch64) tpm=notpm boot=efi ovmf_code=$AAVMF_CODE ovmf_vars=$AAVMF_VARS ;;
+    *) log "VM_ARCH 只有 x86_64、aarch64：$arch"; return 1 ;;
+  esac
   mkdir -p "$VM_DIR"
   # 换成绝对路径：qemu-img 按差分盘所在的目录解析后备文件的相对路径（VM_DIR=firmware/out-wifitest/vm 会变成
   # firmware/out-wifitest/vm/firmware/out-wifitest/vm/base.img）
@@ -1170,13 +1184,13 @@ vm_start() {
     [[ $tpm == tpm ]] && tpm=newtpm
   fi
   local boot_args=()
-  case ${VM_BOOT:-bios} in
+  case $boot in
     bios) ;;
     efi)
-      [[ -f "$VM_DIR/efivars.fd" ]] || cp "$OVMF_VARS" "$VM_DIR/efivars.fd"
-      boot_args=(-drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE"
+      [[ -f "$VM_DIR/efivars.fd" ]] || cp "$ovmf_vars" "$VM_DIR/efivars.fd"
+      boot_args=(-drive if=pflash,format=raw,readonly=on,file="$ovmf_code"
                  -drive if=pflash,format=raw,file="$VM_DIR/efivars.fd") ;;
-    *) log "VM_BOOT 只有 bios、efi：$VM_BOOT"; return 1 ;;
+    *) log "VM_BOOT 只有 bios、efi：$boot"; return 1 ;;
   esac
   local nic=virtio-net-pci machine=() disk_if=none disk_dev=()
   case ${VM_NIC:-virtio} in
@@ -1203,6 +1217,7 @@ with open(sys.argv[1], "wb") as f:
                 -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=disk0,bootindex=0) ;;
     *) log "VM_DISK_BUS 只有 virtio、sata、nvme、usb：$VM_DISK_BUS"; return 1 ;;
   esac
+  [[ $arch != aarch64 ]] || machine=(-machine virt,gic-version=3 -cpu cortex-a53)
   local tpm_args=()
   if [[ $tpm != notpm ]]; then
     [[ $tpm == newtpm ]] && rm -rf "$VM_DIR/tpm"
@@ -1223,10 +1238,10 @@ with open(sys.argv[1], "wb") as f:
   printf '\n===== power on %s =====\n' "$(date +%T)" >> "$RUN_DIR/vm-serial.log"
   # 有 KVM 就用；没有就退回纯软件模拟，这时只给一个核：多核的软件模拟偶尔会在开机时卡死
   local accel=(-accel tcg -smp 1)
-  [[ -w /dev/kvm ]] && accel=(-accel kvm -smp 2)
+  [[ -w /dev/kvm && $arch == "$(uname -m)" ]] && accel=(-accel kvm -smp 2)
   # -no-reboot：客户机重启时 QEMU 退出，不热重启（纯软件模拟下热重启以后 GRUB 的计时会错乱，见
   # firmware/qemu/tests/conftest.py 的 restart）。sysupgrade 写完新固件以后的重启就是这样结束的，测试接着冷启动（keep）
-  spawn ms-router vm qemu-system-x86_64 "${accel[@]}" "${machine[@]}" -m "$VM_MEM" -display none -no-reboot \
+  spawn ms-router vm "qemu-system-$arch" "${accel[@]}" "${machine[@]}" -m "$VM_MEM" -display none -no-reboot \
     "${boot_args[@]}" -drive file="$VM_DIR/disk.qcow2",format=qcow2,if=$disk_if,id=disk0 "${disk_dev[@]}" \
     -netdev tap,id=lan,ifname=vtap0,script=no,downscript=no -device "$nic",netdev=lan,mac=52:54:00:4d:41:00 \
     -netdev tap,id=wan,ifname=vtap1,script=no,downscript=no -device "$nic",netdev=wan,mac=$VM_WAN_FACTORY_MAC \

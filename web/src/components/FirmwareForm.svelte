@@ -2,10 +2,12 @@
   // 固件升级（§14.2、D96）：当前版本；用户点"检查更新"才经隧道问发布服务器；可用版本、大小、安全更新的标记（D97）；
   // 点"安装"先弹出确认（设备重启、所有设备断网约 3 分钟、请勿断电、保留和恢复默认的数据），确认以后才下载、检查、
   // 写入。进度只显示 privd 在状态里报的那几步；写入开始以后设备重启，页面显示重启的说明，等设备重新上线。
-  // 可用的新版本来自状态的 updates（每天的检查和"检查更新"写同一份，D97）。固件更新只手动安装（D97）
+  // 可用的新版本来自状态的 updates（每天的检查和"检查更新"写同一份，D97）。固件更新只手动安装（D97）。
+  // 没有备用分区的型号（fw.manual，D153）不能在这里安装：说明怎么备份、手动刷写、恢复
   import { post } from '../lib/api';
   import { app, refresh } from '../lib/app.svelte';
   import { agoText, codeText, t } from '../lib/i18n.svelte';
+  import { modelName } from '../lib/models';
   import Hint from './Hint.svelte';
 
   const STEPS = ['downloading', 'verifying', 'checking', 'installing'];
@@ -104,20 +106,29 @@
       <p class="sm">{t('firmware.reason')}{codeText(up.error)}</p></Hint>
   {/if}
   {#if !running && !rebooting}
-    <p class="sm mut">{t('firmware.check_note')}</p>
+    <p class="sm mut" data-test="firmware-check-note">{fw?.manual ? t('firmware.check_note_manual') : t('firmware.check_note')}</p>
     <button class="btn wide" type="button" onclick={check} disabled={checking} data-test="firmware-check">
       {#if checking}<span class="spin"></span> {t('firmware.checking')}{:else}{t('firmware.check')}{/if}
     </button>
     {#if checked && !available}<p class="sm" data-test="firmware-latest">{t('firmware.latest')}</p>{/if}
     {#if last && !checking}<p class="sm mut" data-test="firmware-last-check">{last.error ? t('update.last_failed', { ago: agoText(last.ago_secs), why: codeText(last.error) }) : t('update.last_ok', { ago: agoText(last.ago_secs) })}</p>{/if}
     {#if available}
-      <div data-test="firmware-available">
+      <div class="fwnew" data-test="firmware-available">
         <div class="row"><span>{t('firmware.available')}</span>
           <span class="rl">{#if available.security}<span class="chip warn" data-test="firmware-security">{t('firmware.security')}</span>{/if}
             <span class="mono" data-test="firmware-new-version">{available.version}</span></span></div>
         <div class="row"><span>{t('firmware.size')}</span><span>{mb(available.size)}</span></div>
         {#if available.security}<p class="sm">{t('firmware.security_note')}</p>{/if}
-        {#if confirming}
+        {#if fw?.manual}
+          <div data-test="firmware-manual">
+            <Hint level="info"><p class="strong">{t('firmware.manual_title', { version: available.version })}</p>
+              <ol class="list sm">
+                <li>{t('firmware.manual_backup', { system: t('tab.system'), backup: t('system.backup') })}</li>
+                <li>{t('firmware.manual_download', { model: modelName(fw.platform) })}</li>
+                <li>{t('firmware.manual_restore', { restore: t('backup.wizard_link') })}</li>
+              </ol></Hint>
+          </div>
+        {:else if confirming}
           <div data-test="firmware-confirm">
             <Hint level="info"><p class="strong">{t('firmware.confirm_title', { version: available.version })}</p>
               <ul class="list sm">

@@ -6,6 +6,12 @@
 
 运行（需要 root、qemu-system-x86_64、先跑过 firmware/build.sh）：
     sudo python3 -m pytest firmware/qemu/tests -v
+
+arm64 的固件（D153；要 qemu-system-aarch64、qemu-efi-aarch64，在 x86-64 上是纯软件模拟，很慢）：
+    PLATFORM=armsr-armv8-generic TEST_RELEASE_KEY=1 firmware/build.sh
+    VM_ARCH=aarch64 VM_DIR=firmware/out-armsr-armv8-generic/vm \\
+      VM_IMAGE=$(ls firmware/out-armsr-armv8-generic/openwrt-*-squashfs-combined-efi.img.gz) \\
+      python3 -m pytest firmware/qemu/tests/test_vm.py
 """
 
 from __future__ import annotations
@@ -40,6 +46,10 @@ RUN_DIR = simconf.RUN_DIR
 PASSWORD = "vm-admin-password"
 FACTORY_WAN_MAC = "52:54:00:4d:41:01"  # sim.sh 里给虚拟网卡的"出厂 MAC"
 ENGINE_PID = "/var/run/privd/engine.pid"
+# 虚拟机的架构（sim.sh 的 vm_start 读同一个环境变量）。arm64 的虚拟机（D153）没有 TPM：标了 needs_tpm 的不跑
+VM_ARCH = os.environ.get("VM_ARCH", "x86_64")
+HAS_TPM = VM_ARCH == "x86_64"
+needs_tpm = pytest.mark.skipif(not HAS_TPM, reason="arm64 的虚拟机没有 TPM，不能用设备绑定（D153）")
 # 虚拟机的有线客户端口（firmware/build.sh 的 CLIENT_PORT_DEVS）：sim.sh vm-world 把它的另一头（vtap0）和手机 ms-client
 # 接在 ms-router 里的同一个网桥 br-vtap0 上，相当于一台交换机
 CLIENT_PORT = "eth0"

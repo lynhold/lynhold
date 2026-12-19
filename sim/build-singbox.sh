@@ -32,7 +32,9 @@
 # 补丁打不上（哪怕只是要模糊匹配）就编译失败，不会悄悄编出一个没打补丁的引擎。
 #
 # 用法：sim/build-singbox.sh [上游 sing-box 的版本，默认 1.14.13]
-# 环境变量：OUT 输出路径（默认 sim/bin/mask-tunnel）；CGO_ENABLED=0 编译完全静态的版本（给 OpenWrt 用）
+# 环境变量：OUT 输出路径（默认 sim/bin/mask-tunnel）；CGO_ENABLED=0 编译完全静态的版本（给 OpenWrt 用）；
+#   GOARCH=arm64 RUN=qemu-aarch64-static 在 x86-64 上编 arm64 的（固件用，D153）：RUN 是运行编好的程序的命令，
+#   选择器的测试和"自称 mask-tunnel"的核对照样用那个架构的程序跑
 #
 # 另外两个只给引擎升级的测试用（§14.1、D84；测试里签名、发布它们）：
 # - $OUT-next：同一份代码，版本写成 <版本>-mask.next（"新版本"）。只是重新链接，很快
@@ -118,7 +120,8 @@ if ((${#want[@]})); then
   diff -u go.mod.orig sing-box/go.mod || true
 fi
 # 选择器的测试（sing-tun-flow-nat-ports.patch 带的，DESIGN.md §14.1）：在打过补丁的 sing-tun 里跑，不过就停
-(cd sing-tun && go test -count=1 -run 'TestSelectors' .)
+RUN="${RUN:-}"
+(cd sing-tun && go test ${RUN:+-exec "$RUN"} -count=1 -run 'TestSelectors' .)
 OUT="${OUT:-$SIM_DIR/bin/mask-tunnel}"
 build() {  # build <版本号> <输出>
   go build -trimpath -tags "$TAGS" -ldflags "-s -w -checklinkname=0 -X github.com/sagernet/sing-box/constant.Version=$1" \
@@ -133,6 +136,6 @@ apply sing-box "$RESOLVE_PATCH"
 # 三个都自称 mask-tunnel（sing-box-name.patch 打上了；privd 只认这个开头，D95）
 for b in "$OUT" "$OUT-next" "$OUT-unpatched"; do
   # 输出整个读进来再看第一行（pipefail 下 `| head -1` 会让程序碰上 SIGPIPE、整条管道算失败）
-  [[ $("$b" version) == "mask-tunnel version "* ]] || { echo "$b 报的名字不是 mask-tunnel" >&2; exit 1; }
+  [[ $($RUN "$b" version) == "mask-tunnel version "* ]] || { echo "$b 报的名字不是 mask-tunnel" >&2; exit 1; }
 done
-"$OUT" version | sed -n 1p  # sed 读完全部输入（head -1 先退出时程序会碰上 SIGPIPE，pipefail 下算失败）
+$RUN "$OUT" version | sed -n 1p  # sed 读完全部输入（head -1 先退出时程序会碰上 SIGPIPE，pipefail 下算失败）

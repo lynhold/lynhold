@@ -1,0 +1,58 @@
+# 模拟环境和控制面的自动测试，在 arm64 上跑（D153）：步骤就是 sim.yml 的那一份，换成 arm64 的运行机。
+# 单独一个工作流：x86-64 那一轮的结果不受它影响。
+name: sim-arm64
+
+on:
+  push:
+    paths:
+      - "guard/**"
+      - "sim/**"
+      - "privd/**"
+      - "privweb/**"
+      - "web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rustfmt.toml"
+      - "rust-toolchain.toml"
+      - "firmware/build.sh"
+      - ".github/workflows/sim.yml"
+      - ".github/workflows/sim-arm64.yml"
+  pull_request:
+    paths:
+      - "guard/**"
+      - "sim/**"
+      - "privd/**"
+      - "privweb/**"
+      - "web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rustfmt.toml"
+      - "rust-toolchain.toml"
+      - "firmware/build.sh"
+      - ".github/workflows/sim.yml"
+      - ".github/workflows/sim-arm64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # 先把运行机的情况打印出来：要装什么、有没有虚拟化，出问题时从这里看起
+  runner:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: 运行机的情况
+        run: |
+          uname -a; nproc; free -m; df -h /
+          grep -m1 -E '^CPU (part|implementer)' /proc/cpuinfo; grep -m1 Features /proc/cpuinfo
+          ls -l /dev/kvm /dev/net/tun || true
+          for c in rustup cargo go node npm google-chrome chromium jq musl-gcc gcc qemu-system-aarch64; do
+            printf '%s: %s\n' "$c" "$(command -v "$c" || echo 没有)"
+          done
+          sysctl net.ipv6.conf.all.disable_ipv6
+
+  sim:
+    uses: ./.github/workflows/sim.yml
+    with:
+      runner: ubuntu-24.04-arm

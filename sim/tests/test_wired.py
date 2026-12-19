@@ -358,11 +358,12 @@ def test_router_silent_during_detection_is_caught_by_static_rules(wired):
     rogue_mac = link_mac("wired", "w0")
     with capture("client", "c0") as at_phone:
         send_from_wired("both" if HAVE_V6 else "dhcp", count=6)
+        # 隔离 RECHECK 秒以后就转入重新检测：先看状态，再停抓包、看帧
+        p = wait_port("held", timeout=3)
+        assert PORT not in open_ports()
     leaked = dhcp_or_ra(from_mac(at_phone, rogue_mac))
     assert not leaked, [f.summary() for f in leaked]
-    p = wait_port("held", timeout=3)
     assert p["signal"] in ("dhcp_server", "router_advert"), p
-    assert PORT not in open_ports()
     # 它不再出声：重新检测后放开
     wait_port("open", timeout=RECHECK + CHECK + 6)
 
@@ -397,6 +398,30 @@ def test_quarantined_while_privd_is_not_running(wired):
 
 
 # ---------------- 审计 ----------------
+
+def test_switch_port_is_isolated_before_it_opens(wired):
+    """平台写明接在交换芯片上的口（D153）：netifd 没有设成互相隔离时 privd 先补上再放开，放开以后被改掉也补回来；
+    隔离只在这些口之间，电脑和手机、和网关照常通，照常经隧道上网。口平时（不在交换芯片上）不设"""
+    isolated = lambda: ns("router", "cat", f"/sys/class/net/{PORT}/brport/isolated").stdout.strip()
+    as_pc()
+    assert isolated() == "0"
+    subprocess.run(["kill", "-9", (RUN_DIR / "privd.pid").read_text().strip()], check=True)
+    try:
+        sim("start-privd", env={**os.environ, "SIM_SWITCH_PORTS": PORT})
+        wait_port("open", timeout=CHECK + 8)
+        assert isolated() == "1"
+        assert ns("wired", "ping", "-c2", "-W1", PHONE).returncode == 0
+        assert ns("wired", "ping", "-c1", "-W1", "10.88.1.1").returncode == 0
+        ns("router", "ip", "link", "set", "dev", PORT, "type", "bridge_slave", "isolated", "off", check=True)
+        assert wait_until(lambda: isolated() == "1", timeout=5), "放开的口不再隔离，privd 没有补上"
+        assert port()["state"] == "open"
+    finally:
+        subprocess.run(["kill", "-9", (RUN_DIR / "privd.pid").read_text().strip()], check=True)
+        ns("router", "ip", "link", "set", "dev", PORT, "type", "bridge_slave", "isolated", "off", check=True)
+        sim("start-privd")
+    wait_port("open", timeout=CHECK + 8)
+    assert isolated() == "0"
+
 
 def test_audit_guards_the_bridge_table(wired):
     """有人绕过 privd 把隔离中的口加进放开的集合：审计改回来。二层表被删掉：按 guard 被改动处理，断网"""

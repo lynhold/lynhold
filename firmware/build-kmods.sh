@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # 发行版里没有、镜像又需要的内核模块软件包（DESIGN.md §14、D82）：用 OpenWrt 官方 SDK 对着发行版那个内核编。
 # 现在有：kmod-tpm-crb（firmware/feed/tpm-crb）、kmod-amneziawg 和它的配置程序 amneziawg-tools
-# （firmware/feed/amneziawg*，D137）。
+# （firmware/feed/amneziawg*，D137）。编哪几个模块由平台定（firmware/platforms/ 的 PLATFORM_KMODS，D153）。
 #
 #   firmware/build-kmods.sh        # 编好的 .apk 放在 $OWRT/kmods/<发行版>-<配方哈希>/，最后一行输出这个目录
+#
+#   PLATFORM=<名字>（默认 x86-64-generic）：给哪个平台编。不是 x86-64 的平台，$OWRT 默认是 /root/owrt/<target>
 #
 # 由 firmware/build.sh 调用。需要：能访问 downloads.openwrt.org（SDK）和 cdn.kernel.org 或 sources.openwrt.org
 # （内核源码），以及 SDK 的构建依赖（rsync 等）。
@@ -21,20 +23,25 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 owrt_default=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' "$REPO/firmware/build.sh")
 VER="${OWRT_VERSION:-$owrt_default}"
 [[ -n $VER ]] || { echo "firmware/build.sh 里找不到 OpenWrt 版本" >&2; exit 1; }
-OWRT="${OWRT:-/root/owrt}"
-BASE="https://downloads.openwrt.org/releases/$VER/targets/x86/64"
-SDK_NAME="openwrt-sdk-$VER-x86-64_gcc-14.3.0_musl.Linux-x86_64"
+PLATFORM="${PLATFORM:-x86-64-generic}"
+# shellcheck source=/dev/null
+. "$REPO/firmware/platforms/$PLATFORM.sh"
+OWRT_TAG="${OWRT_TARGET/\//-}"
+OWRT="${OWRT:-/root/owrt$([[ $PLATFORM == x86-64-generic ]] || echo "/$OWRT_TAG")}"
+BASE="https://downloads.openwrt.org/releases/$VER/targets/$OWRT_TARGET"
+SDK_NAME="openwrt-sdk-$VER-${OWRT_TAG}_gcc-14.3.0_musl.Linux-x86_64"
 # 和 SDK 的 tar 包分开放：CI 缓存 $OWRT/*.tar.zst（Image Builder、工具链）时不把 SDK 带进去
 SDK_DIR="$OWRT/sdk"
-KMODS="tpm-crb amneziawg"
+KMODS="$PLATFORM_KMODS"
 # 不是内核模块的软件包
 PKGS="amneziawg-tools"
 
 log() { printf '[kmods] %s\n' "$*" >&2; }
 
-# 配方的哈希：feed 里的所有文件和本脚本
+# 配方的哈希：feed 里的所有文件、本脚本和这个平台要编的模块
 recipe_hash() {
-  (cd "$REPO" && find firmware/feed firmware/build-kmods.sh -type f -print0 | sort -z | xargs -0 sha256sum) \
+  (cd "$REPO" && find firmware/feed firmware/build-kmods.sh -type f -print0 | sort -z | xargs -0 sha256sum
+    echo "$OWRT_TARGET $KMODS") \
     | sha256sum | cut -c1-16
 }
 
@@ -63,6 +70,8 @@ fetch_kernel_source() {
   kver=$(sed -n 's/^LINUX_VERSION-6\.12 = //p' "$sdk/target/linux/generic/kernel-6.12")
   [[ -n $kver ]] || { log "SDK 里找不到内核版本（target/linux/generic/kernel-6.12）"; exit 1; }
   KVER="6.12$kver"
+  # 只有 kmod-tpm-crb 的配方要内核源码（取 tpm_crb.c、tpm.h）；别的模块只要 SDK 里编好的内核目录
+  [[ " $KMODS " == *" tpm-crb "* ]] || return 0
   hash=$(sed -n "s/^LINUX_KERNEL_HASH-$KVER = //p" "$sdk/target/linux/generic/kernel-6.12")
   f="linux-$KVER.tar.xz"
   if [[ ! -f $SDK_DIR/$f ]] || ! echo "$hash  $SDK_DIR/$f" | sha256sum -c --quiet - 2>/dev/null; then
@@ -78,12 +87,13 @@ fetch_kernel_source() {
 # 发行版的内核没有打开 CRB（打开了就该用发行版的软件包），OpenWrt 的补丁也不碰 TPM 驱动
 check_kernel() {
   local sdk=$1 kdir
-  kdir=$(ls -d "$sdk"/build_dir/target-x86_64_musl/linux-x86_64/linux-"$KVER")
+  [[ " $KMODS " == *" tpm-crb "* ]] || return 0
+  kdir=$(ls -d "$sdk/build_dir/target-${PKG_ARCH}_musl/$KERNEL_DIR/linux-$KVER")
   grep -qx '# CONFIG_TCG_CRB is not set' "$kdir/.config" \
     || { log "发行版的内核已经配置了 CONFIG_TCG_CRB：删掉 firmware/feed/tpm-crb，改用发行版的 kmod-tpm-crb"; exit 1; }
   grep -qx 'CONFIG_TCG_TPM=m' "$kdir/.config" || { log "发行版的 TPM 核心不是模块（CONFIG_TCG_TPM），检查 kmod-tpm"; exit 1; }
   if grep -rlE '^\+\+\+ .*drivers/char/tpm/|^\+\+\+ .*include/linux/tpm' "$sdk"/target/linux/generic/*-6.12 \
-      "$sdk"/target/linux/x86/patches-6.12 2>/dev/null; then
+      "$sdk/target/linux/${OWRT_TARGET%/*}/patches-6.12" 2>/dev/null; then
     log "OpenWrt 的内核补丁改了 TPM 驱动（上面列出的文件）：tpm_crb.c 要按补丁后的源码编，先看清再改配方"
     exit 1
   fi
@@ -138,10 +148,10 @@ main() {
   local tmp="$OUT.tmp" apkb="$sdk/staging_dir/host/bin/apk" dep=""
   rm -rf "$tmp" && mkdir -p "$tmp"
   for k in $KMODS; do
-    cp "$sdk"/bin/targets/x86/64/packages/kmod-"$k"-[0-9]*.apk "$tmp/"
+    cp "$sdk/bin/targets/$OWRT_TARGET"/packages/kmod-"$k"-[0-9]*.apk "$tmp/"
   done
   for p in $PKGS; do
-    cp "$sdk"/bin/packages/x86_64/mask/"$p"-[0-9]*.apk "$tmp/"
+    cp "$sdk/bin/packages/$PKG_ARCH"/mask/"$p"-[0-9]*.apk "$tmp/"
   done
   # 记下对着哪个内核包编的（软件包的依赖里写着 kernel=版本~哈希）
   dep=$("$apkb" adbdump "$tmp"/kmod-*.apk 2>/dev/null | sed -n 's/^ *- \(kernel=[^ ]*\)$/\1/p' | sort -u)

@@ -95,7 +95,7 @@ jobs:
             sim/bin/mask-tunnel
             sim/bin/mask-tunnel-next
             sim/bin/mask-tunnel-unpatched
-          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
+          key: singbox-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: 编译隧道程序（mask-tunnel）
         if: steps.singbox.outputs.cache-hit != 'true'
@@ -120,7 +120,7 @@ jobs:
           path: |
             sim/bin/xray
             sim/bin/xray-old
-          key: xray-${{ runner.os }}-${{ hashFiles('sim/build-xray.sh') }}
+          key: xray-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-xray.sh') }}
 
       - name: 编译 Xray
         if: steps.xray.outputs.cache-hit != 'true'
@@ -141,7 +141,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: sim/bin/headscale
-          key: headscale-${{ runner.os }}-${{ hashFiles('sim/build-headscale.sh') }}
+          key: headscale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-headscale.sh') }}
 
       - name: 编译 Headscale
         if: steps.headscale.outputs.cache-hit != 'true'
@@ -163,7 +163,7 @@ jobs:
           path: |
             sim/bin/amneziawg-go
             sim/bin/awg
-          key: awg-${{ runner.os }}-${{ hashFiles('sim/build-awg.sh') }}
+          key: awg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-awg.sh') }}
 
       - name: 编译 AmneziaWG
         if: steps.awg.outputs.cache-hit != 'true'
@@ -202,7 +202,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.OWRT }}/kmods
-          key: kmods-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh') }}
+          key: kmods-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh', 'firmware/platforms/x86-64-generic.sh') }}
 
       - name: 缓存 Rust 编译结果
         uses: actions/cache@v4
@@ -211,7 +211,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-musl-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-musl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
 
       # 管理界面的前端（firmware/build.sh 先编译它，再编进 privweb）
       - uses: actions/setup-node@v4
@@ -350,7 +350,7 @@ jobs:
             sim/bin/mask-tunnel
             sim/bin/mask-tunnel-next
             sim/bin/mask-tunnel-unpatched
-          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
+          key: singbox-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: 编译隧道程序（mask-tunnel）
         if: steps.singbox.outputs.cache-hit != 'true'
@@ -364,7 +364,7 @@ jobs:
           path: |
             sim/bin/xray
             sim/bin/xray-old
-          key: xray-${{ runner.os }}-${{ hashFiles('sim/build-xray.sh') }}
+          key: xray-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-xray.sh') }}
 
       - name: 编译 Xray
         if: steps.xray.outputs.cache-hit != 'true'
@@ -385,7 +385,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: sim/bin/headscale
-          key: headscale-${{ runner.os }}-${{ hashFiles('sim/build-headscale.sh') }}
+          key: headscale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-headscale.sh') }}
 
       - name: 编译 Headscale
         if: steps.headscale.outputs.cache-hit != 'true'
@@ -416,7 +416,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.OWRT }}/kmods
-          key: kmods-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh') }}
+          key: kmods-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh', 'firmware/platforms/x86-64-generic.sh') }}
 
       - name: 恢复 Rust 编译结果
         uses: actions/cache/restore@v4
@@ -425,7 +425,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-musl-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-musl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
 
       - uses: actions/setup-node@v4
         with:
@@ -468,4 +468,97 @@ jobs:
             /run/masksim/*.log
             /run/masksim/*.pcap
             firmware/out-wifitest/build.log
+          if-no-files-found: ignore
+
+  # arm64（D153）：出 GL.iNet Flint 2 的镜像。没有这台机器，这里只到 build.sh 自己的检查为止（镜像内容、许可声明、驱动、
+  # 程序能不能在 arm64 上运行）；软件在 arm64 上的行为由 sim-arm64.yml 测。OpenWrt 的工具只能在 x86-64 上运行，
+  # 所以用 x86-64 的运行机交叉编译，编出的 arm64 程序由 qemu-aarch64-static 运行
+  arm64-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OWRT: /home/runner/owrt
+      PLATFORM: mediatek-filogic-glinet_gl-mt6000
+      OWRT_TAG: mediatek-filogic
+      TEST_RELEASE_KEY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 腾出磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /usr/local/share/boost /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af > /dev/null 2>&1 || true
+          df -h /
+
+      - name: 系统软件包
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-user-static zstd gawk file rsync unzip
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Rust 的 musl 目标
+        run: rustup target add aarch64-unknown-linux-musl
+
+      - name: OpenWrt 版本
+        run: |
+          v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
+          test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
+          echo "OWRT_VER=$v" >> "$GITHUB_ENV"
+
+      - name: 恢复 OpenWrt 下载缓存
+        id: owrt
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/${{ env.OWRT_TAG }}/*.tar.zst
+            ${{ env.OWRT }}/${{ env.OWRT_TAG }}/sha256sums
+          key: owrt-dl-${{ env.OWRT_TAG }}-${{ env.OWRT_VER }}
+
+      - name: 恢复内核模块缓存
+        id: kmods
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.OWRT }}/${{ env.OWRT_TAG }}/kmods
+          key: kmods-${{ env.OWRT_TAG }}-${{ env.OWRT_VER }}-${{ hashFiles('firmware/feed/**', 'firmware/build-kmods.sh', 'firmware/platforms/mediatek-filogic-glinet_gl-mt6000.sh') }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 出 Flint 2 的镜像
+        run: firmware/build.sh
+
+      - name: 保存内核模块缓存
+        if: steps.kmods.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.OWRT }}/${{ env.OWRT_TAG }}/kmods
+          key: ${{ steps.kmods.outputs.cache-primary-key }}
+
+      - name: 保存 OpenWrt 下载缓存
+        if: steps.owrt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.OWRT }}/${{ env.OWRT_TAG }}/*.tar.zst
+            ${{ env.OWRT }}/${{ env.OWRT_TAG }}/sha256sums
+          key: ${{ steps.owrt.outputs.cache-primary-key }}
+
+      - name: 上游跟踪：固件里的 OpenWrt 软件包（只报告）
+        continue-on-error: true
+        run: python3 tools/upstream/check.py --only openwrt-packages --firmware-manifest "$(ls "firmware/out-$PLATFORM"/*.manifest | head -1)"
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-arm64-logs
+          path: firmware/out-mediatek-filogic-glinet_gl-mt6000/build.log
           if-no-files-found: ignore

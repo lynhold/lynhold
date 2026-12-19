@@ -79,8 +79,9 @@ cargo build
 
 privparse 在 privd 建的沙箱里运行（D88，`privd/src/sandbox/`），沙箱的根目录里只有它自己，所以模拟环境用静态链接的
 privparse（输出到 `target/sim/privparse`，`sim.sh` 默认用它；比 `privd/src/` 的源码旧、或者不是静态链接的时候
-`sim.sh` 提醒）。和固件一样编成 musl：要 Rust 的 `x86_64-unknown-linux-musl` 目标和 OpenWrt 的工具链（`$OWRT`，默认
-`/root/owrt`；没有时 `firmware/build.sh fetch-toolchain` 下载、校验）；带默认特性（测试钩子），按 release 编。
+`sim.sh` 提醒）。和固件一样编成 musl，按本机的架构：要 Rust 的 `<架构>-unknown-linux-musl` 目标，和编 C 代码的编译器：
+x86-64 上是 OpenWrt 的工具链（`$OWRT`，默认 `/root/owrt`；没有时 `firmware/build.sh fetch-toolchain` 下载、校验），
+arm64 上是 `musl-gcc`（Ubuntu 的 `musl-tools`；OpenWrt 的工具链只能在 x86-64 上运行）。带默认特性（测试钩子），按 release 编。
 不用静态的 glibc：它比 musl 多用几个系统调用，在设备的白名单下被沙箱终止。
 
 ```bash

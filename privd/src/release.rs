@@ -42,6 +42,8 @@ pub const FIRMWARE_FORMAT: u32 = 2;
 /// 固件清单里的两个文件
 pub const ARTIFACT_KERNEL: &str = "kernel";
 pub const ARTIFACT_ROOTFS: &str = "rootfs";
+/// 没有备用分区的平台（Flint 2，D153）唯一的文件：OpenWrt 的 sysupgrade 镜像，用户手动刷写
+pub const ARTIFACT_SYSUPGRADE: &str = "sysupgrade";
 /// 内核最大字节数（现在的 x86 内核约 6 MB）
 pub const MAX_FIRMWARE_KERNEL: u64 = 32 * 1024 * 1024;
 /// 根文件系统（squashfs，按 4 KiB 取整）最大字节数：现在约 40 MB；根分区 512 MB，可写分区至少要 256 MB
@@ -148,7 +150,8 @@ pub struct FirmwareManifest {
     /// 可选的有效期截止时间（Unix 秒，和引擎清单一样）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
-    /// `ARTIFACT_KERNEL`、`ARTIFACT_ROOTFS` → 文件（正好这两个）
+    /// `ARTIFACT_KERNEL`、`ARTIFACT_ROOTFS` → 文件（正好这两个）；没有备用分区的平台（D153）正好是 `ARTIFACT_SYSUPGRADE`
+    /// 一个，用户自己下载、手动刷写，设备只提示
     pub artifacts: BTreeMap<String, Artifact>,
 }
 
@@ -176,7 +179,9 @@ pub fn firmware_version_ok(v: &str) -> bool {
 
 /// 平台名：小写字母、数字和 -，最长 64（x86-64-generic）
 pub fn platform_ok(p: &str) -> bool {
-    !p.is_empty() && p.len() <= 64 && p.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    !p.is_empty()
+        && p.len() <= 64
+        && p.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-_".contains(&c))
 }
 
 fn file_ok(f: &str) -> bool {
@@ -269,6 +274,10 @@ pub fn parse_firmware_manifest(manifest: &[u8]) -> Result<FirmwareManifest, &'st
     {
         return Err("release_manifest_invalid");
     }
+    if m.manual() {
+        let ok = m.artifacts.len() == 1 && artifact_ok(&m.artifacts[ARTIFACT_SYSUPGRADE], MAX_FIRMWARE_ROOTFS);
+        return if ok { Ok(m) } else { Err("release_manifest_invalid") };
+    }
     let ok = m.artifacts.len() == 2
         && m.artifacts.get(ARTIFACT_KERNEL).is_some_and(|a| artifact_ok(a, MAX_FIRMWARE_KERNEL))
         && m.artifacts
@@ -292,7 +301,12 @@ pub fn verify_firmware_manifest(
 }
 
 impl FirmwareManifest {
-    /// 内核（`parse_firmware_manifest` 查过一定有）
+    /// 是不是只能手动刷写的（没有备用分区的平台，D153）：这时没有内核和根文件系统两个文件
+    pub fn manual(&self) -> bool {
+        self.artifacts.contains_key(ARTIFACT_SYSUPGRADE)
+    }
+
+    /// 内核（`manual` 为假时 `parse_firmware_manifest` 查过一定有）
     pub fn kernel(&self) -> &Artifact {
         &self.artifacts[ARTIFACT_KERNEL]
     }
@@ -304,7 +318,7 @@ impl FirmwareManifest {
 
     /// 要下载的字节数
     pub fn download_size(&self) -> u64 {
-        self.kernel().size + self.rootfs().size
+        self.artifacts.values().map(|a| a.size).sum()
     }
 }
 
@@ -752,6 +766,18 @@ mod tests {
         let mut v = firmware(2, "x86-64-generic", 4096);
         v["artifacts"] = serde_json::json!({});
         assert_eq!(check(&v), Err("release_manifest_invalid"));
+        // 只能手动刷写的平台（D153）：正好一个 sysupgrade 镜像，不能和在线安装的文件混在一起，大小一样有上限
+        let image =
+            |size: u64| serde_json::json!({ "file": "x-sysupgrade.bin", "sha256": "c".repeat(64), "size": size });
+        let mut v = firmware(2, "mediatek-filogic-glinet_gl-mt6000", 4096);
+        v["artifacts"] = serde_json::json!({ "sysupgrade": image(40_000_001) });
+        assert!(check(&v).is_ok_and(|m| m.manual()));
+        v["artifacts"] = serde_json::json!({ "sysupgrade": image(MAX_FIRMWARE_ROOTFS + 1) });
+        assert_eq!(check(&v), Err("release_manifest_invalid"));
+        let mut v = firmware(2, "x86-64-generic", 4096);
+        assert!(check(&v).is_ok_and(|m| !m.manual()));
+        v["artifacts"]["sysupgrade"] = image(10);
+        assert_eq!(check(&v), Err("release_manifest_invalid"));
         // 第 1 版的清单原样（整盘的镜像，按启动方式分）
         let mut v = firmware(2, "x86-64-generic", 4096);
         v["format"] = 1.into();
@@ -817,7 +843,19 @@ mod tests {
         ] {
             assert!(!firmware_version_ok(bad), "{bad}");
         }
-        assert!(platform_ok("x86-64-generic") && !platform_ok("x86_64") && !platform_ok("X86"));
+        for bad in ["", "X86", "x86/64", "x86 64", ".."] {
+            assert!(!platform_ok(bad), "{bad}");
+        }
+        // firmware/platforms/ 里的每个平台都要认（发现 107：名字里的下划线原来不认，Flint 2 读不出自己的固件版本）
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../firmware/platforms");
+        let names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.unwrap().file_name().to_string_lossy().strip_suffix(".sh").map(String::from))
+            .collect();
+        assert!(names.len() >= 3, "{names:?}");
+        for n in &names {
+            assert!(platform_ok(n), "{n}");
+        }
     }
 
     #[test]

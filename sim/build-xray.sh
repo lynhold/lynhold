@@ -18,7 +18,8 @@
 # 核对导入时换算成 finalmask 以后和旧服务端互通。固件不带它。
 #
 # 用法：sim/build-xray.sh
-# 环境变量：OUT 输出路径（默认 sim/bin/xray）；OLD_OUT（默认 $OUT-old，空字符串表示不编旧版本）
+# 环境变量：OUT 输出路径（默认 sim/bin/xray）；OLD_OUT（默认 $OUT-old，空字符串表示不编旧版本）；
+#   GOARCH=arm64 RUN=qemu-aarch64-static OLD_OUT="" 在 x86-64 上编 arm64 的（固件用，D153）：RUN 是运行编好的程序的命令
 # 依赖：Go 1.21 以上（用来下载锁定的工具链）、能访问 Go 模块代理。
 set -euo pipefail
 
@@ -42,7 +43,7 @@ export GOTOOLCHAIN="$GO_TOOLCHAIN" GOFLAGS=-mod=mod GOPATH="${GOPATH:-$(go env G
 check_version() {  # check_version <程序> <报的版本>
   # 报的版本必须是要的那个（第一行 "Xray <版本> (...)"；整段读进来再取，pipefail 下 head 会让程序碰上 SIGPIPE）
   local v
-  v=$("$1" version)
+  v=$(${RUN:-} "$1" version)
   [[ ${v%%$'\n'*} == "Xray $2 "* ]] || { echo "$1 报的版本不是 $2：${v%%$'\n'*}" >&2; exit 1; }
   echo "${v%%$'\n'*}"
 }

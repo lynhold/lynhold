@@ -100,13 +100,16 @@ The full list, including import details and the reason shown for each skipped en
 
 The planned main platform is an x86-64 mini PC with a WiFi 6 card (MediaTek MT7915 or MT7916) and TPM 2.0, running OpenWrt 25.12. The production unit has not been chosen yet. The firmware currently runs in QEMU, where WiFi uses the simulated `mac80211_hwsim` radio.
 
+Experimental: an image for the GL.iNet Flint 2 (GL-MT6000, 64-bit ARM) can be built from source. It has not been tested on the device yet. The Flint 2 has no TPM, so the administrator password is needed after every power cut. Devices on its LAN ports cannot reach each other, and new firmware is announced on the admin page but has to be flashed manually on this model.
+
 ## Known limitations
 
 - Client IPv6 and the throughput of two-hop lines have not been measured yet.
 - WiFi has been tested only with simulated radios.
+- The Flint 2 image is experimental and untested on the device.
 - When Hysteria (version 1) is the first hop, a request sometimes gets no answer after switching lines. The cause is not known yet.
 - A group either selects automatically or stays on one node. Failover by priority and rotation come later.
-- Later versions: separate lines per WiFi network, several upstream connections with failover, Tor, more interface languages, a second hardware platform.
+- Later versions: separate lines per WiFi network, several upstream connections with failover, Tor, more interface languages.
 
 The release checklist, with every test run and open item, is in [docs/v0.1-release.md](docs/v0.1-release.md) (in Chinese).
 

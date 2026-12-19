@@ -41,12 +41,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// 发布目录里的文件名（和引擎的发布文件放在同一个发布地址下）
+/// 主平台（x86-64-generic）的清单。别的平台各有一份（`manifest_file`），放在同一个发布地址下
 pub const MANIFEST_FILE: &str = "firmware.json";
-pub const SIGNATURE_FILE: &str = "firmware.json.sig";
+const MAIN_PLATFORM: &str = "x86-64-generic";
 /// 镜像里写着本固件的版本、发布序号、平台（firmware/build.sh），`--firmware-info` 给的目录里
 pub const INFO_VERSION: &str = "firmware-version";
 pub const INFO_COUNTER: &str = "firmware-counter";
 pub const INFO_PLATFORM: &str = "firmware-platform";
+/// 有这个文件：这个平台没有备用分区，固件只能手动刷写（firmware/build.sh 按平台的 LAYOUT 写，D153）
+pub const INFO_MANUAL: &str = "firmware-manual";
 /// 这次做的备份（内存盘里，和下载的文件在一起）
 const BACKUP_FILE: &str = "backup.tgz";
 /// 日志里的"谁在做"
@@ -88,6 +91,9 @@ pub struct FirmwareStatus {
     pub version: String,
     pub counter: u64,
     pub platform: String,
+    /// 不能在线安装固件、有新版本时要手动刷写（没有备用分区的平台，D153）：界面只提示
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
 }
 
 /// 一次安装的进度和结果；或者重启以后"刚升级过"（done）、"没升级成、回到了原来的系统"（failed、firmware_rolled_back）
@@ -177,7 +183,24 @@ pub fn read_info(dir: &Path) -> Option<FirmwareStatus> {
     let version = read(INFO_VERSION).filter(|v| release::firmware_version_ok(v))?;
     let counter = read(INFO_COUNTER)?.parse::<u64>().ok().filter(|c| *c > 0)?;
     let platform = read(INFO_PLATFORM).filter(|p| release::platform_ok(p))?;
-    Some(FirmwareStatus { version, counter, platform })
+    Some(FirmwareStatus { version, counter, platform, manual: dir.join(INFO_MANUAL).exists() })
+}
+
+/// 这个平台的固件清单的文件名：主平台是 firmware.json，别的平台是 firmware-<平台>.json（平台名的字符见 `platform_ok`）
+fn manifest_file(platform: &str) -> String {
+    if platform == MAIN_PLATFORM {
+        MANIFEST_FILE.into()
+    } else {
+        format!("firmware-{platform}.json")
+    }
+}
+
+/// 清单是不是给这台设备的：平台、序号的规则（release.rs），还有装的办法要对得上
+fn check_fits(m: &FirmwareManifest, info: &FirmwareStatus, highest: u64) -> Result<(), &'static str> {
+    if m.manual() != info.manual {
+        return Err("firmware_platform_mismatch");
+    }
+    release::check_firmware(m, &info.platform, highest)
 }
 
 /// 两个根分区（§14.5）：引导分区、根分区、内核参数里的 mask.slot 都齐了才有。没有就不能升级固件（日志里说原因）
@@ -383,7 +406,7 @@ impl Daemon {
     /// 这台设备能不能升级固件：有 sysupgrade（列出、打包要保留的文件）、镜像里的固件信息、两个根分区，有固件的公钥
     fn firmware_ready(&self) -> Result<(PathBuf, FirmwareStatus, Arc<Slots>), TxnError> {
         let (Some(bin), Some(info), Some(slots)) =
-            (self.cfg.sysupgrade.clone(), self.firmware.clone(), self.slots.clone())
+            (self.cfg.sysupgrade.clone(), self.firmware.clone().filter(|i| !i.manual), self.slots.clone())
         else {
             return Err(TxnError::new("firmware_upgrade_unavailable"));
         };
@@ -393,12 +416,20 @@ impl Daemon {
         Ok((bin, info, slots))
     }
 
-    /// 能不能升级固件（每天的检查要不要查固件，updates.rs）
+    /// 能不能检查有没有新固件：能在线安装的，或者只能手动刷写的（D153，检查到了只提示）
+    fn firmware_checkable(&self) -> Result<FirmwareStatus, TxnError> {
+        let Some(info) = self.firmware.clone().filter(|i| i.manual) else {
+            return self.firmware_ready().map(|(_, info, _)| info);
+        };
+        if release::trusted_firmware_keys().is_empty() {
+            return Err(TxnError::new("firmware_key_missing"));
+        }
+        Ok(info)
+    }
+
+    /// 每天的检查要不要查固件（updates.rs）
     pub(super) fn firmware_possible(&self) -> bool {
-        self.cfg.sysupgrade.is_some()
-            && self.firmware.is_some()
-            && self.slots.is_some()
-            && !release::trusted_firmware_keys().is_empty()
+        self.firmware_checkable().is_ok()
     }
 
     /// 装过的最高固件序号：保留的文件和镜像里的序号中大的那个
@@ -634,10 +665,11 @@ impl Daemon {
     }
 
     /// 拉固件清单和签名、验签、核对有效期
-    fn fetch_firmware_manifest(&self) -> Result<FirmwareManifest, TxnError> {
+    fn fetch_firmware_manifest(&self, info: &FirmwareStatus) -> Result<FirmwareManifest, TxnError> {
         use super::upgrade::SMALL_DEADLINE;
-        let mb = self.fetch_release(WHAT, MANIFEST_FILE, release::MAX_MANIFEST as u64, SMALL_DEADLINE)?;
-        let sig = self.fetch_release(WHAT, SIGNATURE_FILE, release::MAX_SIGNATURE as u64, SMALL_DEADLINE)?;
+        let file = manifest_file(&info.platform);
+        let mb = self.fetch_release(WHAT, &file, release::MAX_MANIFEST as u64, SMALL_DEADLINE)?;
+        let sig = self.fetch_release(WHAT, &format!("{file}.sig"), release::MAX_SIGNATURE as u64, SMALL_DEADLINE)?;
         let m = release::verify_firmware_manifest(&mb, &sig, &release::trusted_firmware_keys()).map_err(|e| {
             log(format!("{WHAT}：清单没有通过（{e}）"));
             TxnError::new(e)
@@ -660,7 +692,7 @@ impl Daemon {
     /// 检查有没有新固件（用户点"检查更新"）。None：已经是最新的
     pub fn firmware_check(&self) -> Result<Option<FirmwareAvailable>, TxnError> {
         self.require_unlocked()?;
-        let (_, info, _) = self.firmware_ready()?;
+        let info = self.firmware_checkable()?;
         // 紧急状态下不检查（§14.2）：出口本来都挡着，明说原因，不报成下载失败
         if self.lock().emergency {
             return Err(TxnError::new("emergency"));
@@ -668,8 +700,8 @@ impl Daemon {
         if let Some(code) = self.firmware_busy() {
             return Err(TxnError::new(code));
         }
-        let r = self.fetch_firmware_manifest().and_then(|m| {
-            match release::check_firmware(&m, &info.platform, self.firmware_highest(&info)) {
+        let r = self.fetch_firmware_manifest(&info).and_then(|m| {
+            match check_fits(&m, &info, self.firmware_highest(&info)) {
                 Ok(()) => Ok(Some(FirmwareAvailable {
                     size: m.download_size(),
                     version: m.version,
@@ -966,11 +998,11 @@ impl Daemon {
         }
         self.firmware_state_ok()?;
         // 1. 重新拉清单：用户看到的那个版本；平台、序号的规则再查一遍；环境块允许安装（不用先下载才知道）
-        let m = self.fetch_firmware_manifest().map_err(|e| e.code)?;
+        let m = self.fetch_firmware_manifest(&info).map_err(|e| e.code)?;
         if m.version != version || m.counter != counter {
             return Err("release_changed".into());
         }
-        release::check_firmware(&m, &info.platform, self.firmware_highest(&info)).map_err(|e| {
+        check_fits(&m, &info, self.firmware_highest(&info)).map_err(|e| {
             log(format!("{WHAT}：清单（{}，序号 {}，平台 {}）没有通过：{e}", m.version, m.counter, m.platform));
             e.to_string()
         })?;
@@ -1193,14 +1225,47 @@ mod tests {
         fs::write(dir.join(INFO_PLATFORM), "x86-64-generic\n").unwrap();
         assert_eq!(
             read_info(&dir),
-            Some(FirmwareStatus { version: "25.12.6-mask.4".into(), counter: 4, platform: "x86-64-generic".into() })
+            Some(FirmwareStatus { version: "25.12.6-mask.4".into(), counter: 4, platform: "x86-64-generic".into(), manual: false })
         );
+        fs::write(dir.join(INFO_MANUAL), "").unwrap();
+        assert!(read_info(&dir).unwrap().manual);
         fs::write(dir.join(INFO_COUNTER), "0\n").unwrap();
         assert_eq!(read_info(&dir), None);
         fs::write(dir.join(INFO_COUNTER), "4\n").unwrap();
         fs::write(dir.join(INFO_PLATFORM), "x86 64\n").unwrap();
         assert_eq!(read_info(&dir), None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_platform_has_its_own_manifest() {
+        assert_eq!(manifest_file("x86-64-generic"), "firmware.json");
+        let flint = "mediatek-filogic-glinet_gl-mt6000";
+        assert!(release::platform_ok(flint));
+        assert_eq!(manifest_file(flint), "firmware-mediatek-filogic-glinet_gl-mt6000.json");
+        // 只能手动刷写的设备只认写着 sysupgrade 镜像的清单，能在线安装的设备只认内核加根文件系统的
+        let file = |n: &str, size: u64| serde_json::json!({ "file": n, "sha256": "c".repeat(64), "size": size });
+        let manifest = |artifacts: serde_json::Value| {
+            let m = serde_json::json!({
+                "format": 2, "kind": "firmware", "version": "25.12.6-mask.5", "counter": 5, "platform": flint,
+                "security": true, "artifacts": artifacts
+            });
+            release::parse_firmware_manifest(m.to_string().as_bytes()).unwrap()
+        };
+        let by_hand = manifest(serde_json::json!({ "sysupgrade": file("s.bin", 40_000_000) }));
+        let online = manifest(serde_json::json!({ "kernel": file("k", 6_000_000), "rootfs": file("r", 40_345_600) }));
+        assert_eq!((by_hand.manual(), by_hand.download_size()), (true, 40_000_000));
+        let info = |manual| FirmwareStatus {
+            version: "25.12.6-mask.4".into(),
+            counter: 4,
+            platform: flint.into(),
+            manual,
+        };
+        assert_eq!(check_fits(&by_hand, &info(true), 4), Ok(()));
+        assert_eq!(check_fits(&online, &info(false), 4), Ok(()));
+        assert_eq!(check_fits(&by_hand, &info(false), 4), Err("firmware_platform_mismatch"));
+        assert_eq!(check_fits(&online, &info(true), 4), Err("firmware_platform_mismatch"));
+        assert_eq!(check_fits(&by_hand, &info(true), 5), Err("release_not_newer"));
     }
 
     #[test]

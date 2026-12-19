@@ -35,7 +35,7 @@ start_service() {
 		--privparse /usr/sbin/privparse \
 		--net-hook /usr/libexec/mask/netcfg \
 		--uplink-devs "$UPLINK_DEVS" \
-		--port-devs "$PORT_DEVS" \
+		--port-devs "$PORT_DEVS" --switch-ports "${SWITCH_PORT_DEVS:-}" \
 		--wifi-uplink-dev "${WIFI_UPLINK_DEV:-}" --wlup-hook /usr/libexec/mask/wlup \
 		--upstream-dns-dir /var/run/mask/upstream-dns \
 		--web-uid 1007 \

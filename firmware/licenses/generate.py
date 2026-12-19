@@ -18,7 +18,7 @@
   （sim/<模块名>-*.patch）。
 - Xray（D124，上游 Xray-core 原样编的，MPL-2.0）：和隧道程序一样按 `go version -m` 列出主模块和编进去的模块，
   许可证文件取自 Go 模块缓存；模块不能被替换（原样的上游）。
-- Rust：`cargo tree -e normal`，和固件构建一样的目标（x86_64-unknown-linux-musl）和特性，privd、privweb 各一次再合起来；
+- Rust：`cargo tree -e normal`，和固件构建一样的目标（--target，默认 x86_64-unknown-linux-musl）和特性，privd、privweb 各一次再合起来；
   只算普通依赖（build-dependencies、dev-dependencies 不算，它们不进二进制），过程宏照样算（它们生成的代码编进了二进制）；
   工作区自己的包（UNLICENSED）不算。另有静态链接进来的 Rust 标准库（工具链自带的 COPYRIGHT-library）、musl 和 LLVM libunwind。
 - 管理界面：web/node_modules/.mask/bundled-packages.json（vite.config.ts 的插件在编译时记下每个输出文件里有哪些包），
@@ -55,7 +55,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGET = "x86_64-unknown-linux-musl"
+TARGET = "x86_64-unknown-linux-musl"  # --target 换别的（D153）
 
 
 class Fail(Exception):
@@ -893,15 +893,15 @@ def source_part(info: dict) -> list[str]:
         f"  v{info['xray']}) as published by its authors, the build script (sim/build-xray.sh, which also names",
         f"  the modules taken at newer versions), the Go toolchain version ({info['xray_go']}) and the list of Go",
         "  modules with their checksums;",
-        "- kmod-tpm-crb: the package recipe of this project (firmware/feed/tpm-crb) and the exact Linux",
-        f"  kernel source ({info['kernel']}) and OpenWrt SDK it is built with;",
+        *(["- kmod-tpm-crb: the package recipe of this project (firmware/feed/tpm-crb) and the exact Linux",
+           f"  kernel source ({info['kernel']}) and OpenWrt SDK it is built with;"] if info["tpm_crb"] else []),
         "- kmod-amneziawg and amneziawg-tools: the package recipes of this project (firmware/feed/amneziawg,",
         "  firmware/feed/amneziawg-tools), the upstream source at the pinned commits and the OpenWrt SDK they",
         "  are built with;",
         f"- the OpenWrt {info['openwrt']} packages, used unmodified: the OpenWrt release, its source revision",
         "  and the revisions of the package feeds, with download addresses and checksums.",
         "",
-        (f"This firmware: OpenWrt {info['openwrt']} ({info['openwrt_revision']}), x86-64; "
+        (f"This firmware: OpenWrt {info['openwrt']} ({info['openwrt_revision']}), {TARGET.split('-')[0].replace('_', '-')}; "
          f"source revision {info['revision']}."),
     ]
 
@@ -944,7 +944,7 @@ def generate(data: dict, texts_dir: Path, *, manifest: list[tuple[str, str]], in
     info = {"singbox_upstream": re.sub(r"-mask(\..*)?$", "", singbox_version), "go": buildinfo["go"],
             "xray": xray_version, "xray_go": xray_buildinfo["go"],
             "kernel": f"Linux {kernel}", "openwrt": openwrt_version, "openwrt_revision": openwrt_revision,
-            "revision": revision}
+            "revision": revision, "tpm_crb": any(name == "kmod-tpm-crb" for name, _ in manifest)}
     text = n.render(header, source_part(info))
     # OpenWrt 软件包的表（给 source-bundle.sh）：名字、版本、许可证、源码在软件源里的位置、上游的地址
     rows = sorted((c for s in n.sections if s.key in ("openwrt", "own") for c in s.comps if c.origin),
@@ -977,6 +977,8 @@ def musl_version(sysroot: Path) -> str:
 
 
 def collect_and_generate(a: argparse.Namespace) -> tuple[str, str]:
+    global TARGET
+    TARGET = a.target
     repo, ib = Path(a.repo).resolve(), Path(a.ib).resolve()
     data = json.loads((HERE / "data.json").read_text())
     apk = ib / "staging_dir" / "host" / "bin" / "apk"
@@ -1074,6 +1076,7 @@ def main(argv: list[str]) -> int:
     b.add_argument("--features", default="", help="privd 编译时加的特性（和 cargo build 一样）")
     b.add_argument("--ipcountry-version", default="", help="出口国家的离线库取自 github.com/phuslu/iploc 的哪个版本"
                    "（D127，例如 v1.0.20261201）；不给就没有数据那一节")
+    b.add_argument("--target", default=TARGET, help="Rust 的目标（firmware/build.sh 的 RUST_TARGET）")
     b.add_argument("--grub-version", default="", help="刷机镜像引导分区里的 GRUB（Ubuntu 的二进制包）的版本，"
                    "例如 2.12-1ubuntu7.3（firmware/build.sh 的 GRUB_VERSION）")
     b.add_argument("--revision", default="", help="源代码的版本（默认 git rev-parse HEAD）")

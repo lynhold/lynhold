@@ -354,9 +354,9 @@ mod tests {
         // 不改测试进程自己的环境（别的测试线程在读）：看从外面带进来的 HOME 有没有漏过去
         // 也看 ENGINE_ENV 里的都在（Tailscale 只经 DERP 中继、默认网卡的表），别的没有
         let script = "cat; echo \"[$HOME][$PATH][$TS_DEBUG_ALWAYS_USE_DERP][$TS_DEBUG_NEVER_DIRECT_UDP]\
-                      [$SING_TUN_DEFAULT_ROUTE_TABLE]\"; env | wc -l";
+                      [$SING_TUN_DEFAULT_ROUTE_TABLE]\"; env | grep -v '^SHLVL=' | wc -l";
         match sh(script, Duration::from_secs(10)) {
-            // 5 个是 ENGINE_ENV，第 6 个是 sh 自己设的 PWD
+            // 5 个是 ENGINE_ENV，第 6 个是 sh 自己设的 PWD（busybox 的 sh 还设 SHLVL，dash 不设：不数它）
             Ran::Exited { stdout, .. } => {
                 assert_eq!(stdout, "[][/usr/sbin:/usr/bin:/sbin:/bin][true][true][100]\n6\n")
             }

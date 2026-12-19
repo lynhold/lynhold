@@ -13,6 +13,7 @@
 
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -58,7 +59,7 @@ def publish(binary: Path, counter: int, version: str | None = None, *, key: Path
     shutil.rmtree(RELEASE, ignore_errors=True)
     RELEASE.mkdir(parents=True)
     version = version or engine_version(binary)
-    name = f"mask-tunnel-{version}-x86_64"
+    name = f"mask-tunnel-{version}-{platform.machine()}"
     exp = ["--expires-at", str(expires_at)] if expires_at is not None else []
     manifest = subprocess.run(
         [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", min_privd, *exp,
@@ -226,7 +227,7 @@ def test_check_and_install_through_the_tunnel(clean):
     with uplink_capture() as cap:
         r = check()
         assert r["ok"] and r["engine_check"]["available"] == {
-            "version": m["version"], "counter": BASELINE + 1, "size": m["artifacts"]["x86_64"]["size"],
+            "version": m["version"], "counter": BASELINE + 1, "size": m["artifacts"][platform.machine()]["size"],
             "security": False}, r
         assert install(m)["ok"]
         u = wait_upgrade()

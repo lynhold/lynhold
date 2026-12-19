@@ -177,6 +177,8 @@ pub struct Config {
     /// 这个平台上的全部物理网口（固件里来自 /etc/guard/platform.sh 的 PORT_DEVS，和 guard 的 platform.nft 一样）。
     /// 其中挂在网段网桥下、不是上联口的是有线客户端口，要先过隔离检测（ports.rs，§7.3，D107）
     pub port_devs: Vec<String>,
+    /// 其中接在交换芯片上的（D153、§4.5）：放开以前必须设成互相隔离，芯片才不会绕过 guard 在它们之间转发
+    pub switch_ports: Vec<String>,
     /// WiFi 上联的客户端接口（§6.8，D111；固件里来自 platform.sh 的 WIFI_UPLINK_DEV，有两个以上射频的平台才有）。
     /// 它不在 port_devs 里：开机以后才出现，由热插拔挂上网卡层的链；审计发现它在而没挂上时经 wlup_hook 补挂
     pub wifi_uplink_dev: Option<String>,
@@ -3259,7 +3261,14 @@ impl Daemon {
         if let Some(t) = tables.iter().find(|t| !need.contains(&t.as_str())) {
             return Err(format!("guard_unknown_table: {t}"));
         }
-        let snap = sys::guard_snapshot(&need)?;
+        // 两次读之间有表被删掉：照样报缺了哪张表，不报 nft 的原话（界面按 guard_missing 说明原因）
+        let snap = match sys::guard_snapshot(&need) {
+            Ok(s) => s,
+            Err(e) => {
+                let now = sys::nft_tables()?;
+                return Err(need.iter().find(|t| !now.iter().any(|x| x == *t)).map_or(e, |t| format!("guard_missing: {t}")));
+            }
+        };
         {
             let mut base = self.guard_baseline.lock().unwrap_or_else(|e| e.into_inner());
             match *base {

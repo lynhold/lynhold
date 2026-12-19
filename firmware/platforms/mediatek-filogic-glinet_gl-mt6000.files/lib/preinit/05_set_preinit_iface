@@ -1,0 +1,3 @@
+# 覆盖 OpenWrt 的同名文件（target/linux/mediatek/base-files，DESIGN.md §4.5）：它在开机最早期把 eth0（交换芯片接 CPU
+# 的那个接口）打开，给 failsafe 的网络用。那时 guard 还没有加载，这里也不用 failsafe（lib/preinit/00_preinit.conf），
+# 所以什么都不打开：网口都由 netifd 在 guard 之后打开。

@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# 出 x86-64 的 OpenWrt 镜像（DESIGN.md §14、D71），用官方 Image Builder。
+# 出 OpenWrt 镜像（DESIGN.md §14、D71、D153），用官方 Image Builder。默认是 x86-64 小主机，PLATFORM=… 换别的平台。
 #
 #   firmware/build.sh            # 输出到 firmware/out/
 #   WIFI_TEST=1 firmware/build.sh  # 测试用的变体，输出到 firmware/out-wifitest/：多带一个模拟射频的内核模块
 #                                  # （mac80211_hwsim），虚拟机里测 WiFi，另加 firmware/files-wifitest/ 里的文件
 #                                  # （见下面的 PACKAGES）。正式镜像里都没有
+#
+# 平台（D153）：PLATFORM=<名字> 读 firmware/platforms/<名字>.sh，默认 x86-64-generic。输出的文件名、设备上的
+#   firmware-platform 都用这个名字。不是 x86-64 的平台，下载的东西放在 $OWRT/<target>/ 下面，输出在 firmware/out-<名字>/。
+#     mediatek-filogic-glinet_gl-mt6000  GL.iNet Flint 2（§4.5）。实验：没有在真机上测过
+#     armsr-armv8-generic                arm64 虚拟机，只用来测 arm64 的固件，不发布
+#   arm64 的平台也在 x86-64 的机器上交叉编译（OpenWrt 的工具只有 x86-64 的）。构建时要运行编好的程序来核对，
+#   所以还要 qemu-aarch64-static（Ubuntu 的 qemu-user-static）
 #
 # 引擎升级（§14.1、D84）：
 #   TEST_RELEASE_KEY=1 firmware/build.sh  # privd 里编进测试用的发布公钥（虚拟机测试用，谁都能用它的私钥签名）
@@ -73,6 +80,42 @@ export TZ=UTC
 VER="${OWRT_VERSION:-25.12.7}"
 OWRT="${OWRT:-/root/owrt}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# 平台（见上）。firmware/platforms/<名字>.sh 里的变量：
+#   ARCH             设备的架构（x86_64、aarch64）：Rust、Go 的目标，引擎发布清单里的名字
+#   OWRT_TARGET      OpenWrt 的 target/subtarget；PROFILE 是 Image Builder 的 profile
+#   PKG_ARCH         OpenWrt 的软件包架构；KERNEL_DIR 是 build_dir 里内核那个目录的名字
+#   UPLINK_DEVS、CLIENT_PORT_DEVS、WIFI_UPLINK_DEV  网口的角色（见下面"上联口和客户端口"）
+#   SWITCH_PORT_DEVS 客户端口里接在同一个交换芯片上的：设成互相隔离，芯片才不会绕过 guard 在它们之间转发（§4.5）
+#   PLATFORM_PACKAGES、PLATFORM_WIFI_PACKAGES  这个平台多装（前面带 - 的是去掉）的软件包
+#   PLATFORM_KMODS   要自己编的内核模块（firmware/build-kmods.sh 读）
+#   LAYOUT           ab：两个根分区、自己组装刷机镜像（D135）；stock：照 OpenWrt 的镜像和分区
+#   TEST_ONLY        不空时不许用于正式构建
+# 只给这个平台的文件（放进镜像，可以覆盖 firmware/files/ 和 OpenWrt 的）在 firmware/platforms/<名字>.files/
+PLATFORM="${PLATFORM:-x86-64-generic}"
+[[ $PLATFORM =~ ^[a-z0-9][A-Za-z0-9_-]*$ && -f $REPO/firmware/platforms/$PLATFORM.sh ]] \
+  || { echo "[firmware] 没有这个平台：$PLATFORM（firmware/platforms/ 里有：$(cd "$REPO/firmware/platforms" && echo *.sh)）" >&2; exit 1; }
+TEST_ONLY="" SWITCH_PORT_DEVS=""
+# shellcheck source=/dev/null
+. "$REPO/firmware/platforms/$PLATFORM.sh"
+for d in $SWITCH_PORT_DEVS; do
+  [[ " $CLIENT_PORT_DEVS " == *" $d "* ]] || { echo "[firmware] $PLATFORM：SWITCH_PORT_DEVS 里的 $d 不是客户端口" >&2; exit 1; }
+done
+RUST_TARGET="$ARCH-unknown-linux-musl"
+case "$ARCH" in
+  x86_64) GOARCH=amd64 ;;
+  aarch64) GOARCH=arm64 ;;
+  *) echo "[firmware] 不支持的架构：$ARCH" >&2; exit 1 ;;
+esac
+# OpenWrt 文件名里的 target（x86-64、mediatek-filogic）
+OWRT_TAG="${OWRT_TARGET/\//-}"
+# x86-64 的东西直接放在 $OWRT 里（一直是这样），别的平台各放一个子目录：sha256sums、编好的引擎、内核模块都不混
+[[ $PLATFORM == x86-64-generic ]] || OWRT="$OWRT/$OWRT_TAG"
+# 在构建的机器上运行设备架构的程序（核对编出来的东西）：同一个架构时直接运行
+RUN=""
+if [[ $(uname -m) != "$ARCH" ]]; then
+  RUN="qemu-$ARCH-static"
+  command -v "$RUN" > /dev/null || { echo "[firmware] 要 $RUN（Ubuntu 的 qemu-user-static）来运行 $ARCH 的程序" >&2; exit 1; }
+fi
 RUST_VERSION="${RUST_VERSION:-1.97.0}"
 WIFI_TEST="${WIFI_TEST:-}"
 TEST_RELEASE_KEY="${TEST_RELEASE_KEY:-}"
@@ -81,7 +124,7 @@ RELEASE_URL="${RELEASE_URL:-}"
 ENGINE_COUNTER="${ENGINE_COUNTER:-1}"
 FIRMWARE_COUNTER="${FIRMWARE_COUNTER:-1}"
 # 镜像对应的平台（OpenWrt 的 target、subtarget、profile）：设备只装和自己一样的
-FIRMWARE_PLATFORM="x86-64-generic"
+FIRMWARE_PLATFORM="$PLATFORM"
 # 引导分区的大小（MB，见上）
 KERNEL_PARTSIZE=128
 # 新系统的可写分区（根分区 512 MB 减去 squashfs）至少这么大（MB）：privd 装固件以前按它核对要保留的数据放不放得下
@@ -119,17 +162,19 @@ if [[ -n $SETUP_WIFI_PUBLIC && ( -z ${SETUP_WIFI_SSID:-} || -z ${SETUP_WIFI_PASS
   echo "[firmware] SETUP_WIFI_PUBLIC=1 要同时明确给出 SETUP_WIFI_SSID 和 SETUP_WIFI_PASSWORD（公开写明的那一组；随机生成的谈不上公开）" >&2
   exit 1
 fi
+OUT_SUFFIX=$([[ $PLATFORM == x86-64-generic ]] || echo "-$PLATFORM")
 if [[ -n $RELEASE ]]; then
+  [[ -z $TEST_ONLY ]] || { echo "[firmware] $PLATFORM 只用于测试，不能正式构建" >&2; exit 1; }
   [[ -z $TEST_RELEASE_KEY && -z $WIFI_TEST ]] || { echo "[firmware] 正式构建（RELEASE=1）不能带测试公钥、不能是测试变体" >&2; exit 1; }
   # 发布地址编进镜像，设备以后只认它（D142）：正式构建默认用项目自己的地址，免得少写或写错
   RELEASE_URL="${RELEASE_URL:-https://dl.lynhold.com/}"
   [[ $RELEASE_URL == https://* ]] || { echo "[firmware] 正式构建的发布地址要是 https://…" >&2; exit 1; }
   echo "[firmware] 正式构建，发布地址 $RELEASE_URL"
-  OUT="${OUT_DIR:-$REPO/firmware/out-release}"
+  OUT="${OUT_DIR:-$REPO/firmware/out-release$OUT_SUFFIX}"
 elif [[ -n $WIFI_TEST ]]; then
-  OUT="${OUT_DIR:-$REPO/firmware/out-wifitest}"
+  OUT="${OUT_DIR:-$REPO/firmware/out-wifitest$OUT_SUFFIX}"
 else
-  OUT="${OUT_DIR:-$REPO/firmware/out}"
+  OUT="${OUT_DIR:-$REPO/firmware/out$OUT_SUFFIX}"
 fi
 # OUT_DIR 可以是相对路径（相对于运行这个脚本时的目录）：换成绝对路径，后面会 cd 到 Image Builder 的目录里再用它
 [[ $OUT == /* ]] || OUT="$PWD/$OUT"
@@ -138,19 +183,19 @@ fi
 FIRMWARE_VERSION="${FIRMWARE_VERSION:-$VER-mask.$FIRMWARE_COUNTER}"
 [[ $FIRMWARE_VERSION =~ ^[0-9][0-9A-Za-z.-]*-mask\.[0-9]+$ ]] \
   || { echo "[firmware] FIRMWARE_VERSION 要是 <OpenWrt 版本>-mask.<n>：$FIRMWARE_VERSION" >&2; exit 1; }
-BASE="https://downloads.openwrt.org/releases/$VER/targets/x86/64"
-IB_NAME="openwrt-imagebuilder-$VER-x86-64.Linux-x86_64"
-TC_NAME="openwrt-toolchain-$VER-x86-64_gcc-14.3.0_musl.Linux-x86_64"
+BASE="https://downloads.openwrt.org/releases/$VER/targets/$OWRT_TARGET"
+IB_NAME="openwrt-imagebuilder-$VER-$OWRT_TAG.Linux-x86_64"
+TC_NAME="openwrt-toolchain-$VER-${OWRT_TAG}_gcc-14.3.0_musl.Linux-x86_64"
+TC_DIR="$OWRT/$TC_NAME/toolchain-${PKG_ARCH}_gcc-14.3.0_musl"
+# 镜像的根文件系统（Image Builder 出完镜像以后在这里）
+ROOT_DIR="$OWRT/$IB_NAME/build_dir/target-${PKG_ARCH}_musl/root-${OWRT_TARGET%/*}"
 
-# 上联口和客户端口（x86 的默认：eth0 是 LAN，eth1 是 WAN）。PORT_DEVS 是全部物理网口：网卡层的链挂在它们上面，
+# 上联口和客户端口（UPLINK_DEVS、CLIENT_PORT_DEVS，在平台的文件里）。PORT_DEVS 是全部物理网口：网卡层的链挂在它们上面，
 # 二层表把其中不是上联口的当有线客户端口，隔离检测通过以前不让它们进网桥（§7.3、§7.4，D107）。
-# 内核 6.12 的网卡层链挂不上不存在的网卡（整个 guard 加载失败），所以只写一定有的口；R5 选定型号后按它的网口写
-UPLINK_DEVS="eth1"
-CLIENT_PORT_DEVS="eth0"
+# 内核 6.12 的网卡层链挂不上不存在的网卡（整个 guard 加载失败），所以只写一定有的口
 PORT_DEVS="$UPLINK_DEVS $CLIENT_PORT_DEVS"
-# WiFi 上联（§6.8，D111）的客户端接口名：有两个以上射频的平台才有（x86 的主平台是双射频的 MT7916）。
+# WiFi 上联（§6.8，D111）的客户端接口名（WIFI_UPLINK_DEV，在平台的文件里）：有两个以上射频的平台才有。
 # 不在 PORT_DEVS 里：开机时它不存在，网卡层的链出现时由热插拔挂上（/etc/hotplug.d/net/20-mask-wlup）
-WIFI_UPLINK_DEV="wlup0"
 
 # 在默认软件包上：加完整版 ip、TUN、nft 网桥表、nft NAT（DNS 重定向，原来是 fw4 带进来的）；去掉 fw4（guard 接管，§7.1）；
 # PPPoE（默认就有）留着（D75）；上联口的 DHCPv6 客户端 odhcp6c 留着：只给 IPv6 的上联（U3，§6.10）由 privd 按需建 wan6，
@@ -158,12 +203,10 @@ WIFI_UPLINK_DEV="wlup0"
 PACKAGES="ip-full kmod-tun kmod-nft-bridge kmod-nft-nat -firewall4 -kmod-nft-offload"
 # guard 在三层查上联口的包的源地址是不是出口网卡上的地址（fib，docs/sim-findings.md 发现 26）
 PACKAGES="$PACKAGES kmod-nft-fib"
-# 设备绑定模式的设备密钥在 TPM 2.0 里（D81）：TPM 核心，TIS 接口（独立 TPM 芯片、QEMU 的 tpm-tis）和
-# CRB 接口（Intel PTT 一类的固件 TPM、QEMU 的 tpm-crb）的驱动。发行版没有 kmod-tpm-crb：
-# firmware/build-kmods.sh 用官方 SDK 对着发行版的内核编（D82），放进 Image Builder 的本地软件包目录
-PACKAGES="$PACKAGES kmod-tpm kmod-tpm-tis kmod-tpm-crb"
-# WiFi（§6.5）：hostapd（WPA3-SAE）和主平台的网卡驱动（MT7915/MT7916，D71）
-PACKAGES="$PACKAGES wpad-basic-mbedtls kmod-mt7915e kmod-mt7916-firmware"
+# 平台自己的（x86：TPM 的驱动，D81、D82）
+PACKAGES="$PACKAGES${PLATFORM_PACKAGES:+ $PLATFORM_PACKAGES}"
+# WiFi（§6.5）：hostapd（WPA3-SAE）和平台的网卡驱动
+PACKAGES="$PACKAGES wpad-basic-mbedtls${PLATFORM_WIFI_PACKAGES:+ $PLATFORM_WIFI_PACKAGES}"
 # 内核里的 WireGuard 和 AmneziaWG（D137，§9）：privd 建 mwgK 接口时内核按接口类型载入模块，wg/awg 写配置。
 # kmod-amneziawg、amneziawg-tools 发行版没有，firmware/build-kmods.sh 用官方 SDK 编（和 kmod-tpm-crb 一样）
 PACKAGES="$PACKAGES kmod-wireguard wireguard-tools kmod-amneziawg amneziawg-tools"
@@ -182,8 +225,8 @@ DISABLED_SERVICES="sysntpd"
 # 出口国家的离线库（D127）：IP2Location LITE 的国家库（CC BY-SA 4.0），取 Go 模块 github.com/phuslu/iploc 的模块包
 # （它每月按新的 IP2Location LITE 重新发布，版本号是日期），经 Go 的模块代理下载，版本和模块包的 SHA-256 锁在这里。
 # 新版本由 D98 的上游检查提示（tools/upstream/check.py 的 iploc），发版前换这两行
-IPLOC_VERSION="v1.0.20261215"
-IPLOC_SHA256="26dc9ff51902d5f0021ffcae74e3e1c63b0367fe3f79eccf9464feeb2e1262d5"
+IPLOC_VERSION="v1.0.20270101"
+IPLOC_SHA256="9ef97822971d6da1b16686ce1e487e3e128b9c4469cb35148fce879777f80449"
 IPLOC_ZIP="$OWRT/iploc/iploc-$IPLOC_VERSION.zip"
 
 log() { printf '[firmware] %s\n' "$*" >&2; }
@@ -262,7 +305,7 @@ build_web() {
 }
 
 build_bins() {
-  local tc="$OWRT/$TC_NAME/toolchain-x86_64_gcc-14.3.0_musl"
+  local tc="$TC_DIR"
   log "交叉编译 privd、privparse、privweb（musl 静态链接）"
   # privd 单独编译、不带默认特性（测试用的设备密钥后端、测试公钥、测试钩子都是默认特性，D81、D84）；
   # 工作区根目录上 --no-default-features 不起作用。虚拟机测试的镜像只加测试公钥（TEST_RELEASE_KEY=1）
@@ -276,7 +319,7 @@ build_bins() {
   local rustc_have
   rustc_have=$(cd "$REPO" && rustc --version | cut -d' ' -f2)
   if [[ $rustc_have != "$RUST_VERSION" ]]; then
-    local hint="rustup toolchain install $RUST_VERSION --target x86_64-unknown-linux-musl，再用 RUSTUP_TOOLCHAIN=$RUST_VERSION 运行"
+    local hint="rustup toolchain install $RUST_VERSION --target $RUST_TARGET，再用 RUSTUP_TOOLCHAIN=$RUST_VERSION 运行"
     [[ -n $RELEASE ]] && { log "正式构建要用 Rust $RUST_VERSION 编译，这里是 $rustc_have（$hint）"; exit 1; }
     log "注意：这里的 Rust 是 $rustc_have，官方构建用 $RUST_VERSION，编出来的 privd、privweb 和官方的不一样（$hint）"
   fi
@@ -290,14 +333,15 @@ build_bins() {
   done
   (cd "$REPO" && unset RUSTFLAGS && export STAGING_DIR="$tc/.." \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${remap[*]}")" \
-    CC_x86_64_unknown_linux_musl="$tc/bin/x86_64-openwrt-linux-musl-gcc" \
-    AR_x86_64_unknown_linux_musl="$tc/bin/x86_64-openwrt-linux-musl-ar" &&
-    cargo build --release --target x86_64-unknown-linux-musl --bins -p privd --no-default-features "${features[@]}" &&
-    cargo build --release --target x86_64-unknown-linux-musl --bins -p privweb --no-default-features)
+    "CC_${ARCH}_unknown_linux_musl=$tc/bin/$ARCH-openwrt-linux-musl-gcc" \
+    "AR_${ARCH}_unknown_linux_musl=$tc/bin/$ARCH-openwrt-linux-musl-ar" &&
+    { [[ -z $RUN ]] || export "CARGO_TARGET_$(tr a-z A-Z <<< "$ARCH")_UNKNOWN_LINUX_MUSL_LINKER=$tc/bin/$ARCH-openwrt-linux-musl-gcc"; } &&
+    cargo build --release --target "$RUST_TARGET" --bins -p privd --no-default-features "${features[@]}" &&
+    cargo build --release --target "$RUST_TARGET" --bins -p privweb --no-default-features)
   # 设备上的 privd 不能带测试用的设备密钥后端（D81）和测试钩子；测试公钥只在明确要的时候带；正式构建要有正式公钥。
   # 静态链接，运行机上就能问它是怎么编译的
   local info want_key
-  info=$("$REPO/target/x86_64-unknown-linux-musl/release/privd" build-info)
+  info=$($RUN "$REPO/target/$RUST_TARGET/release/privd" build-info)
   want_key=$([[ -n $TEST_RELEASE_KEY ]] && echo on || echo off)
   if ! grep -qx 'insecure-test-backend=off' <<< "$info" || ! grep -qx 'test-hooks=off' <<< "$info" \
       || ! grep -qx 'test-clock=off' <<< "$info" || ! grep -qx "test-release-key=$want_key" <<< "$info"; then
@@ -330,7 +374,7 @@ build_bins() {
       || "$REPO/sim/build-singbox.sh" -nt "$ENGINE_BIN" ]]; then
     log "编译静态版的隧道程序（mask-tunnel）"
     mkdir -p "$OWRT/out"
-    CGO_ENABLED=0 OUT="$ENGINE_BIN" bash "$REPO/sim/build-singbox.sh"
+    GOARCH=$GOARCH RUN=$RUN CGO_ENABLED=0 OUT="$ENGINE_BIN" bash "$REPO/sim/build-singbox.sh"
   fi
   # 每次构建都核对（沿用 $OWRT/out 里编好的也一样）：固件自带的引擎带着 privd 要求的编译标签
   check_engine_tags "$ENGINE_BIN" "$info"
@@ -338,7 +382,7 @@ build_bins() {
   if [[ ! -x "$XRAY_BIN" || "$REPO/sim/build-xray.sh" -nt "$XRAY_BIN" ]]; then
     log "编译静态版的 Xray"
     mkdir -p "$OWRT/out"
-    OUT="$XRAY_BIN" OLD_OUT="" bash "$REPO/sim/build-xray.sh"
+    GOARCH=$GOARCH RUN=$RUN OUT="$XRAY_BIN" OLD_OUT="" bash "$REPO/sim/build-xray.sh"
   fi
   [[ -n $(xray_version) ]] || { log "$XRAY_BIN version 的第一行不是 \"Xray <版本> ...\""; exit 1; }
 }
@@ -349,7 +393,7 @@ check_engine_tags() {
   local bin=$1 need tags out t missing=()
   need=$(sed -n 's/^engine-required-tags=//p' <<< "$2")
   [[ -n $need ]] || { log "privd build-info 没有给出引擎必需的编译标签（engine-required-tags=）"; exit 1; }
-  out=$("$bin" version) || { log "$bin version 运行失败"; exit 1; }
+  out=$($RUN "$bin" version) || { log "$bin version 运行失败"; exit 1; }
   tags=$(sed -n 's/^Tags: *//p' <<< "$out" | head -1)
   [[ -n $tags ]] || { log "$bin 的 version 输出里没有编译标签（Tags 一行）"; exit 1; }
   for t in ${need//,/ }; do
@@ -383,7 +427,7 @@ check_kernel_sandbox() {
 # 用本机的密钥签名）。先删掉以前放进去的（配方改了以后版本号可能不变，也可能变）
 add_kmods() {
   local ib="$OWRT/$IB_NAME" dir kernel_apk want f got
-  dir=$(OWRT="$OWRT" OWRT_VERSION="$VER" bash "$REPO/firmware/build-kmods.sh" | tail -1)
+  dir=$(OWRT="$OWRT" OWRT_VERSION="$VER" PLATFORM="$PLATFORM" bash "$REPO/firmware/build-kmods.sh" | tail -1)
   KMODS_DIR=$dir
   kernel_apk=$(cd "$ib/packages" && ls kernel-*.apk)
   [[ $(wc -w <<< "$kernel_apk") == 1 ]] || { log "Image Builder 里的内核包不是一个：$kernel_apk"; exit 1; }
@@ -401,15 +445,17 @@ add_kmods() {
 # 两个配置程序都在
 check_kmods() {
   local root kv a b c p
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   kv=$(cd "$root/lib/modules" && ls)
-  a=$(strings "$root/lib/modules/$kv/tpm_crb.ko" | grep '^vermagic=')
-  b=$(strings "$root/lib/modules/$kv/tpm.ko" | grep '^vermagic=')
-  [[ -n $a && $a == "$b" ]] || { log "tpm_crb.ko 的 vermagic（$a）和发行版的 tpm.ko（$b）不一样"; exit 1; }
+  if [[ " $PLATFORM_KMODS " == *" tpm-crb "* ]]; then
+    a=$(strings "$root/lib/modules/$kv/tpm_crb.ko" | grep '^vermagic=')
+    b=$(strings "$root/lib/modules/$kv/tpm.ko" | grep '^vermagic=')
+    [[ -n $a && $a == "$b" ]] || { log "tpm_crb.ko 的 vermagic（$a）和发行版的 tpm.ko（$b）不一样"; exit 1; }
+  fi
   c=$(strings "$root/lib/modules/$kv/amneziawg.ko" | grep '^vermagic=')
   b=$(strings "$root/lib/modules/$kv/wireguard.ko" | grep '^vermagic=')
   [[ -n $c && $c == "$b" ]] || { log "amneziawg.ko 的 vermagic（$c）和发行版的 wireguard.ko（$b）不一样"; exit 1; }
-  for p in kmod-tpm-crb kmod-wireguard wireguard-tools kmod-amneziawg amneziawg-tools; do
+  for p in $(for k in $PLATFORM_KMODS; do echo "kmod-$k"; done) kmod-wireguard wireguard-tools amneziawg-tools; do
     grep -q "^$p " "$OUT"/*.manifest || { log "镜像里没有 $p"; exit 1; }
   done
   # amneziawg 不在开机时载入（D137 (1)：第一次建这种接口时内核按需载入）。privd 启动时会卸载它，开机以后的 lsmod
@@ -419,7 +465,7 @@ check_kmods() {
   for p in usr/bin/wg usr/bin/awg; do
     [[ -x $root/$p ]] || { log "镜像里没有 /$p"; exit 1; }
   done
-  log "tpm_crb.ko、amneziawg.ko：$a"
+  log "自己编的内核模块（$PLATFORM_KMODS）：$c"
 }
 
 # 固件里的隧道程序（D95）：本项目用上游 sing-box 的源码打补丁编的，叫 mask-tunnel，装在 /usr/bin/mask-tunnel。
@@ -427,32 +473,32 @@ check_kmods() {
 ENGINE_BIN="$OWRT/out/mask-tunnel"
 # 它报的版本（`mask-tunnel version` 第一行 "mask-tunnel version 1.14.13-mask" 的最后一个词）；名字不对时是空的
 engine_version() {
-  "$ENGINE_BIN" version | sed -n '1s/^mask-tunnel version //p'
+  $RUN "$ENGINE_BIN" version | sed -n '1s/^mask-tunnel version //p'
 }
 
 # 固件里的 Xray（D124）：上游 Xray-core 原样编的，装在 /usr/bin/xray，以 xray 用户（1002）运行
 XRAY_BIN="$OWRT/out/xray"
 # 它报的版本（`xray version` 第一行 "Xray 26.12.31 (Xray, Penetrates Everything.) ..." 的第二个词）
 xray_version() {
-  "$XRAY_BIN" version | sed -n '1s/^Xray \([0-9][0-9.]*\) .*/\1/p'
+  $RUN "$XRAY_BIN" version | sed -n '1s/^Xray \([0-9][0-9.]*\) .*/\1/p'
 }
 
 # 镜像的根文件系统里：隧道程序是 /usr/bin/mask-tunnel、自称 mask-tunnel；没有 /usr/bin/sing-box，也没有名字里带
 # sing-box 的文件（D95）
 check_engine_name() {
   local root bad
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   [[ -x $root/usr/bin/mask-tunnel ]] || { log "镜像里没有 /usr/bin/mask-tunnel"; exit 1; }
   [[ ! -e $root/usr/bin/sing-box ]] || { log "镜像里有 /usr/bin/sing-box（D95：改过的版本叫 mask-tunnel）"; exit 1; }
   bad=$(cd "$root" && find . \( -iname '*sing-box*' -o -iname '*singbox*' \) -print | head -5)
   [[ -z $bad ]] || { log "镜像里有名字带 sing-box 的文件：$bad"; exit 1; }
   # 输出整个读进来再看第一行（pipefail 下 `| head -1` 会让程序碰上 SIGPIPE、整条管道算失败）
-  [[ $("$root/usr/bin/mask-tunnel" version) == "mask-tunnel version "* ]] \
+  [[ $($RUN "$root/usr/bin/mask-tunnel" version) == "mask-tunnel version "* ]] \
     || { log "镜像里的 /usr/bin/mask-tunnel 不自称 mask-tunnel"; exit 1; }
-  log "隧道程序：/usr/bin/mask-tunnel（$("$root/usr/bin/mask-tunnel" version | sed -n 1p)）"
+  log "隧道程序：/usr/bin/mask-tunnel（$($RUN "$root/usr/bin/mask-tunnel" version | sed -n 1p)）"
   # Xray：在、能运行、就是这次编的版本
   [[ -x $root/usr/bin/xray ]] || { log "镜像里没有 /usr/bin/xray"; exit 1; }
-  [[ $("$root/usr/bin/xray" version) == "Xray $(xray_version) "* ]] \
+  [[ $($RUN "$root/usr/bin/xray" version) == "Xray $(xray_version) "* ]] \
     || { log "镜像里的 /usr/bin/xray 报的版本不是 $(xray_version)"; exit 1; }
   log "Xray：/usr/bin/xray（$(xray_version)）"
 }
@@ -461,7 +507,8 @@ check_engine_name() {
 # 输出目录里留一份（source-bundle.sh 用、出镜像以后 check_licenses 拿来对照）
 LICENSES_DIR=usr/share/mask/licenses
 licenses() {
-  local st=$1 ver work
+  local st=$1 ver work ab_grub=""
+  [[ $LAYOUT != ab ]] || ab_grub=1
   ver=$(engine_version)
   [[ -n $ver ]] || { log "mask-tunnel version 没有给出版本（第一行要是 \"mask-tunnel version <版本>\"）"; exit 1; }
   work=$(mktemp -d)
@@ -470,7 +517,7 @@ licenses() {
   python3 -I "$REPO/firmware/licenses/generate.py" build --out "$work/THIRD_PARTY_NOTICES.txt" --repo "$REPO" \
     --ib "$OWRT/$IB_NAME" --manifest "$work/manifest" --openwrt-version "$VER" --singbox "$ENGINE_BIN" \
     --singbox-version "$ver" --xray "$XRAY_BIN" --xray-version "$(xray_version)" --ipcountry-version "$IPLOC_VERSION" \
-    --grub-version "$GRUB_VERSION" \
+    --target "$RUST_TARGET" ${ab_grub:+--grub-version "$GRUB_VERSION"} \
     ${TEST_RELEASE_KEY:+--features test-release-key} \
     --packages-out "$OUT/source-info/openwrt-packages.tsv" >&2 \
     || { log "许可声明生成失败（上面写明了缺什么）"; rm -rf "$work"; exit 1; }
@@ -483,7 +530,7 @@ licenses() {
 # 镜像的根文件系统里：许可声明就是刚生成的那一份，每个装上的 OpenWrt 软件包（apk 的数据库）都列着、版本一样
 check_licenses() {
   local root
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   python3 -I "$REPO/firmware/licenses/generate.py" verify --notices "$OUT/THIRD_PARTY_NOTICES.txt" --root "$root" >&2 \
     || { log "镜像里的许可声明和装上的软件包对不上"; exit 1; }
   log "许可声明：/$LICENSES_DIR/THIRD_PARTY_NOTICES.txt（$(wc -c < "$root/$LICENSES_DIR/THIRD_PARTY_NOTICES.txt") 字节）"
@@ -492,7 +539,7 @@ check_licenses() {
 # 这次构建的情况（firmware/source-bundle.sh 据此整理 GPL 部分的源代码，D94）：OpenWrt 的版本和源代码的版本、
 # Image Builder、工具链、SDK 的 tar 包和官方 sha256、软件源（feeds）的版本、内核源码的哈希、隧道程序和它的 Go 模块、
 # 本仓库的提交、改过的 OpenWrt 文件。不含机密（设置用 WiFi 的密码不在这里）
-SDK_NAME="openwrt-sdk-$VER-x86-64_gcc-14.3.0_musl.Linux-x86_64"
+SDK_NAME="openwrt-sdk-$VER-${OWRT_TAG}_gcc-14.3.0_musl.Linux-x86_64"
 record_source_info() {
   # 内核版本、内核源码的哈希、软件源从编内核模块时留下的副本读（firmware/build-kmods.sh）：直接用编好的模块时
   # SDK 没有解开。SDK 的 sha256 在 Image Builder 那份 sha256sums 里（同一个目录）
@@ -568,9 +615,11 @@ record_source_info() {
   install -D -m 644 "$st/usr/share/ucode/wifi/supplicant.uc" "$si/modified/usr/share/ucode/wifi/supplicant.uc"
   install -D -m 644 "$st/lib/netifd/dhcpv6.script" "$si/modified/lib/netifd/dhcpv6.script"
   # 覆盖 OpenWrt 的 79_move_config（§14.5，参照 base-files 的同名文件和 /lib/upgrade/common.sh 写的）
-  install -D -m 644 "$st/lib/preinit/79_move_config" "$si/modified/lib/preinit/79_move_config"
+  [[ $LAYOUT != ab ]] || install -D -m 644 "$st/lib/preinit/79_move_config" "$si/modified/lib/preinit/79_move_config"
+  # 平台自己的文件里覆盖 OpenWrt 的（D153）
+  if [[ -d $REPO/firmware/platforms/$PLATFORM.files ]]; then cp -r "$REPO/firmware/platforms/$PLATFORM.files/." "$si/modified/"; fi
   # 刷机镜像里的 GRUB（Ubuntu 的，§14.5）：用到的 deb 和源代码包的地址、sha256（一行一个：地址 sha256）
-  {
+  [[ $LAYOUT != ab ]] || {
     echo "# GRUB $GRUB_VERSION（Ubuntu noble），刷机镜像的引导分区里的 core.img、bootx64.efi 由这些 deb 里的 grub-mkimage 和模块组装"
     local e
     for e in "${GRUB_DEBS[@]}"; do echo "deb $GRUB_SNAPSHOT/${e% *} ${e#* }"; done
@@ -582,7 +631,7 @@ record_source_info() {
 # 镜像里的出口国家的离线库（D127）：文件头对、两张表都超过 10 万条（不是模拟环境那份小的）
 check_ipcountry() {
   local root
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   python3 -I - "$root/usr/share/mask/ipcountry.bin" <<'PY' || { log "镜像里的出口国家的离线库不对"; exit 1; }
 import os, struct, sys
 p = sys.argv[1]
@@ -600,7 +649,7 @@ PY
 # 本次镜像要装的软件包和版本（Image Builder 的 manifest，"名字 - 版本" 一行一个）：main 里算一次
 MANIFEST=""
 load_manifest() {
-  MANIFEST=$(make -s -C "$OWRT/$IB_NAME" manifest PROFILE=generic PACKAGES="$PACKAGES")
+  MANIFEST=$(make -s -C "$OWRT/$IB_NAME" manifest PROFILE="$PROFILE" PACKAGES="$PACKAGES")
   [[ -n $MANIFEST ]] || { log "Image Builder 没有给出软件包清单（manifest）"; exit 1; }
 }
 pkg_version() {
@@ -638,14 +687,14 @@ extract_pkg() {
 # 镜像里没有 SSH 服务端（D126）
 check_no_ssh_server() {
   local root
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   [[ -z $(pkg_version dropbear) ]] || { log "这次的软件包清单里有 dropbear"; exit 1; }
   [[ ! -e $root/usr/sbin/dropbear && ! -e $root/etc/init.d/dropbear ]] || { log "镜像里有 dropbear"; exit 1; }
   log "镜像里没有 SSH 服务端"
 }
 check_wpad() {
   local root
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   [[ $(grep -cF "$WPAD_NEW" "$root/etc/init.d/wpad") == 1 && $(grep -cF "$WPAD_OLD" "$root/etc/init.d/wpad") == 0 &&
      $(grep -cF "$WPAS_NEW" "$root/etc/init.d/wpad") == 1 && $(grep -cF "$WPAS_OLD" "$root/etc/init.d/wpad") == 0 ]] \
     || { log "镜像里的 /etc/init.d/wpad 不是打过补丁的那份"; exit 1; }
@@ -661,12 +710,12 @@ check_wpad() {
 # 顺带检查 import 的模块在镜像里都有。
 check_ucode() {
   local root f n=0 mode
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   while IFS= read -r f; do
     [[ -n $f ]] || continue
     # 带 export 的是模块（比如 supplicant.uc），按模块编译
     mode=-c; ! grep -qE '^export ' "$root/$f" || mode=-cmodule
-    "$root/lib/ld-musl-x86_64.so.1" --library-path "$root/lib:$root/usr/lib" "$root/usr/bin/ucode" \
+    $RUN "$root/lib/ld-musl-$ARCH.so.1" --library-path "$root/lib:$root/usr/lib" "$root/usr/bin/ucode" \
       -L "$root/usr/lib/ucode/*.so" -L "$root/usr/share/ucode/*.uc" "$mode" -o /dev/null "$root/$f" >&2 \
       || { log "镜像里的 /$f 用镜像的 ucode 编译不过"; exit 1; }
     n=$((n + 1))
@@ -679,7 +728,7 @@ check_ucode() {
 # 加一个指针，全零结束）列出的一样（不算 00）。对不上时构建失败：界面上会多出设备不认的国家，或者少了设备认的
 check_regdb() {
   local root want have
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   have=$(python3 - "$root/lib/firmware/regulatory.db" <<'PY'
 import struct, sys
 d = open(sys.argv[1], "rb").read()
@@ -857,7 +906,7 @@ bound_setup_only() {
 # 镜像的根文件系统里的 dhcpv6.script 是打过补丁的那份
 check_dhcpv6() {
   local root f
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   f="$root/lib/netifd/dhcpv6.script"
   [[ -x $f && $(grep -cF "$V6ADDR_NEW" "$f") == 1 && $(grep -cF "$V6ADDR_OLD" "$f") == 0 &&
      $(grep -cF "$MERGE_NEW" "$f") == 1 && $(grep -cF "$MERGE_OLD" "$f") == 0 &&
@@ -898,7 +947,7 @@ setup_wifi() {
 # 镜像的根文件系统里，公开的标记和构建时要的一致（D93）：SETUP_WIFI_PUBLIC=1 时有、内容是 public，否则没有
 check_setup_wifi_public() {
   local root f
-  root=$(ls -d "$OWRT/$IB_NAME"/build_dir/target-x86_64_musl/root-x86)
+  root=$(ls -d "$ROOT_DIR")
   f="$root/usr/share/mask/setup-wifi-public"
   if [[ -n $SETUP_WIFI_PUBLIC ]]; then
     [[ -f $f && $(cat "$f") == public ]] || { log "镜像里没有设置用 WiFi 公开的标记（/usr/share/mask/setup-wifi-public）"; exit 1; }
@@ -935,7 +984,7 @@ fetch_grub() {
 # combined 镜像；另出升级发布用的两个文件。分区表的签名由版本号算出（每个版本不同，D135）
 assemble_ab() {
   local prefix sig kernel rootfs
-  prefix="$OUT/openwrt-$VER-mask${WIFI_TEST:+-wifitest}-x86-64-generic"
+  prefix="$OUT/openwrt-$VER-mask${WIFI_TEST:+-wifitest}-$PLATFORM"
   kernel="$prefix-kernel.bin"
   rootfs="$prefix-rootfs.squashfs"
   [[ -f $kernel && -f $prefix-squashfs-rootfs.img.gz ]] || { log "Image Builder 没有出内核或者 squashfs"; exit 1; }
@@ -995,7 +1044,7 @@ PYEOF
 # 可写分区至少 NEW_OVERLAY_MIN_MB，squashfs 之后是零，B 开头全零；引导分区里的环境块是 slot=a。两种镜像都查
 check_partitions() {
   local img prefix
-  prefix="$OUT/openwrt-$VER-mask${WIFI_TEST:+-wifitest}-x86-64-generic"
+  prefix="$OUT/openwrt-$VER-mask${WIFI_TEST:+-wifitest}-$PLATFORM"
   for img in "$prefix-squashfs-combined.img.gz" "$prefix-squashfs-combined-efi.img.gz"; do
     python3 -I - "$img" "$prefix-rootfs.squashfs" "$KERNEL_PARTSIZE" 512 "$NEW_OVERLAY_MIN_MB" <<'PY' || { log "$img 的分区不对"; exit 1; }
 import gzip, struct, sys
@@ -1037,8 +1086,10 @@ PY
 }
 
 stage() {
-  local st=$1 bin="$REPO/target/x86_64-unknown-linux-musl/release"
+  local st=$1 bin="$REPO/target/$RUST_TARGET/release"
   cp -a "$REPO/firmware/files/." "$st/"
+  # 平台自己的文件（D153）
+  if [[ -d $REPO/firmware/platforms/$PLATFORM.files ]]; then cp -a "$REPO/firmware/platforms/$PLATFORM.files/." "$st/"; fi
   if [[ -n $WIFI_TEST ]]; then cp -a "$REPO/firmware/files-wifitest/." "$st/"; fi
   setup_wifi "$st"
   # 引擎升级（§14.1、D84）：固件自带引擎的发布序号、发布地址（没有就不能升级引擎）
@@ -1049,6 +1100,8 @@ stage() {
   echo "$FIRMWARE_VERSION" > "$st/usr/share/mask/firmware-version"
   echo "$FIRMWARE_COUNTER" > "$st/usr/share/mask/firmware-counter"
   echo "$FIRMWARE_PLATFORM" > "$st/usr/share/mask/firmware-platform"
+  # 没有备用分区的平台（D153）：privd 照样检查有没有新固件，界面只提示手动刷写
+  [[ $LAYOUT == ab ]] || : > "$st/usr/share/mask/firmware-manual"
   chmod 644 "$st"/usr/share/mask/firmware-*
   # 试启动的看门狗（§14.5）：测试构建可以把等确认的时间改短
   if [[ -n $SLOT_WATCH_LIMIT ]]; then
@@ -1058,6 +1111,9 @@ stage() {
   fi
   [[ -x $st/usr/libexec/mask/slot-watch && -x $st/etc/init.d/mask-slot && -f $st/lib/preinit/79_move_config ]] \
     || { log "备用分区的开机脚本（79_move_config、mask-slot、slot-watch）不在"; exit 1; }
+  # 它们只用于两个根分区的镜像：79_move_config 会检查、修复、挂上盘的第 1 分区，别的平台上那不是引导分区
+  # （Flint 2 上是引导程序的），所以照 OpenWrt 分区的平台一个都不带（D153）
+  [[ $LAYOUT == ab ]] || rm -- "$st/usr/libexec/mask/slot-watch" "$st/etc/init.d/mask-slot" "$st/lib/preinit/79_move_config"
   # OpenWrt 自带的保留清单之外只保留 §14 列出的数据（/lib/upgrade/mask-keep.sh）；旧的分开的两个保留清单已经并进
   # keep.d/mask，镜像里不能还有它们
   [[ -f $st/lib/upgrade/keep.d/mask && -f $st/lib/upgrade/mask-keep.sh ]] || { log "保留清单（keep.d/mask、mask-keep.sh）不在"; exit 1; }
@@ -1068,7 +1124,7 @@ stage() {
   ipt=$(mktemp)
   python3 -I "$REPO/firmware/ipcountry/convert.py" "$IPLOC_ZIP" "$IPLOC_VERSION" "$ipt" \
     || { log "出口国家的离线库转换失败"; rm -f "$ipt"; exit 1; }
-  "$bin/privd-gen" ipdb "$ipt" "$st/usr/share/mask/ipcountry.bin" || { log "privd-gen ipdb 失败"; rm -f "$ipt"; exit 1; }
+  $RUN "$bin/privd-gen" ipdb "$ipt" "$st/usr/share/mask/ipcountry.bin" || { log "privd-gen ipdb 失败"; rm -f "$ipt"; exit 1; }
   rm -f "$ipt"
   chmod 644 "$st/usr/share/mask/ipcountry.bin"
   # 编进去的是编译好的界面（有 Vite 生成的模块脚本），不是"前端还没编译"的说明页，且不含开发控制台（/dev.html）
@@ -1082,15 +1138,15 @@ stage() {
   # 同一份上联口和物理网口的列表，给 nft（网卡层的链、二层表）和 shell（开机设 MAC，D74；privd 的隔离检测，D107）各写一份
   local nft_list
   nft_list() { printf '"%s", ' "$@" | sed 's/, $//'; }
-  printf '# x86-64：上联口、全部物理网口\ndefine UPLINK_DEVS = { %s }\ndefine PORT_DEVS = { %s }\n' \
+  printf "# $OWRT_TAG"'：上联口、全部物理网口\ndefine UPLINK_DEVS = { %s }\ndefine PORT_DEVS = { %s }\n' \
     "$(nft_list $UPLINK_DEVS)" "$(nft_list $PORT_DEVS)" > "$st/etc/guard/platform.nft"
-  printf '# x86-64：上联口、全部物理网口、WiFi 上联的客户端接口\nUPLINK_DEVS="%s"\nPORT_DEVS="%s"\nWIFI_UPLINK_DEV="%s"\n' \
-    "$UPLINK_DEVS" "$PORT_DEVS" "$WIFI_UPLINK_DEV" > "$st/etc/guard/platform.sh"
+  printf "# $OWRT_TAG"'：上联口、全部物理网口、其中在交换芯片上的客户端口、WiFi 上联的客户端接口\nUPLINK_DEVS="%s"\nPORT_DEVS="%s"\nSWITCH_PORT_DEVS="%s"\nWIFI_UPLINK_DEV="%s"\n' \
+    "$UPLINK_DEVS" "$PORT_DEVS" "$SWITCH_PORT_DEVS" "$WIFI_UPLINK_DEV" > "$st/etc/guard/platform.sh"
 }
 
 main() {
   fetch
-  fetch_grub
+  [[ $LAYOUT != ab ]] || fetch_grub
   patch_imagebuilder
   fetch_ipcountry
   check_kernel_sandbox
@@ -1110,9 +1166,13 @@ main() {
   # 仓库里的文件带着检出时的权限进来（umask 002 检出的是 664、775）：去掉组和其他人的写权限，镜像里的权限和
   # 在哪里检出无关（D140）。镜像里本来就没有组和其他人能写的文件
   find "$STAGE_DIR" ! -type l -perm /022 -exec chmod go-w {} +
+  # 根目录自己的时间：stage() 的 cp -a 把检出时 firmware/files 这个目录的时间带了进来，Image Builder 又带进根文件系统，
+  # 它统一时间时跳过根目录，mksquashfs 只改晚于 OpenWrt 发布时间的。检出比 OpenWrt 的发布还早时（发布以后 git pull），
+  # 镜像就和别人的不一样（D140，发现 105）
+  touch -d "@$SOURCE_DATE_EPOCH" "$STAGE_DIR"
   log "Image Builder 出镜像"
   mkdir -p "$OUT"
-  make -C "$OWRT/$IB_NAME" image PROFILE=generic PACKAGES="$PACKAGES" FILES="$STAGE_DIR" BIN_DIR="$OUT" \
+  make -C "$OWRT/$IB_NAME" image PROFILE="$PROFILE" PACKAGES="$PACKAGES" FILES="$STAGE_DIR" BIN_DIR="$OUT" \
     DISABLED_SERVICES="$DISABLED_SERVICES" \
     EXTRA_IMAGE_NAME="mask${WIFI_TEST:+-wifitest}" ROOTFS_PARTSIZE=512 > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log" >&2; exit 1; }
   normalize_bom
@@ -1126,10 +1186,14 @@ main() {
   check_engine_name
   check_licenses
   check_ipcountry
+  if [[ $LAYOUT == stock ]]; then
+    stock_images
+    return
+  fi
   assemble_ab
   check_partitions
   # 发布这个固件时 privd-release manifest --kind firmware 要的（§14.2、§14.5）：版本、序号、平台，内核和根文件系统
-  local prefix="openwrt-$VER-mask${WIFI_TEST:+-wifitest}-x86-64-generic"
+  local prefix="openwrt-$VER-mask${WIFI_TEST:+-wifitest}-$PLATFORM"
   printf 'FIRMWARE_VERSION=%s\nFIRMWARE_COUNTER=%s\nFIRMWARE_PLATFORM=%s\nFIRMWARE_KERNEL=%s\nFIRMWARE_ROOTFS=%s\n' \
     "$FIRMWARE_VERSION" "$FIRMWARE_COUNTER" "$FIRMWARE_PLATFORM" "$prefix-kernel.bin" "$prefix-rootfs.squashfs" \
     > "$OUT/firmware.env"
@@ -1137,10 +1201,36 @@ main() {
   ls -la "$OUT"/*squashfs-combined*.img.gz "$OUT/$prefix-kernel.bin" "$OUT/$prefix-rootfs.squashfs"
 }
 
+# 照 OpenWrt 的镜像和分区的平台（LAYOUT=stock，D153）：Image Builder 出的就是刷机用的文件，只留 squashfs 的，算 sha256。
+# 没有备用分区，privd 不能在线安装固件，只检查和提示（§14.2 的"只能手动刷写的平台"）。发布时清单只写 sysupgrade 镜像，
+# 它的文件名在 firmware.env 里
+stock_images() {
+  local f keep=()
+  for f in "$OUT"/openwrt-"$VER"-mask*; do
+    case "${f##*/}" in
+      *-squashfs-*) keep+=("${f##*/}") ;;
+      *.manifest | *.bom.cdx.json) ;;
+      *) rm -f -- "$f" ;;
+    esac
+  done
+  (( ${#keep[@]} )) || { log "Image Builder 没有出 squashfs 的镜像"; exit 1; }
+  # 镜像里没有两个根分区的开机脚本（stage）
+  f=$(cd "$ROOT_DIR" && { grep -rl 'mask_bootdisk\|slot-watch' lib etc usr/libexec || true; })
+  [[ -z $f ]] || { log "照 OpenWrt 分区的镜像里有两个根分区用的开机脚本：$f"; exit 1; }
+  (cd "$OUT" && sha256sum -- "${keep[@]}" > sha256sums)
+  # 虚拟机的平台没有 sysupgrade.bin（OpenWrt 用整盘的镜像），也不发布
+  f=$(printf '%s\n' "${keep[@]}" | grep -- '-squashfs-sysupgrade\.' || true)
+  [[ -n $f || -n $TEST_ONLY ]] || { log "没有 sysupgrade 镜像，发布清单没有文件可写"; exit 1; }
+  printf 'FIRMWARE_VERSION=%s\nFIRMWARE_COUNTER=%s\nFIRMWARE_PLATFORM=%s\nFIRMWARE_SYSUPGRADE=%s\n' \
+    "$FIRMWARE_VERSION" "$FIRMWARE_COUNTER" "$FIRMWARE_PLATFORM" "$f" > "$OUT/firmware.env"
+  log "固件 $FIRMWARE_VERSION（发布序号 $FIRMWARE_COUNTER，$FIRMWARE_PLATFORM）：没有备用分区，不能在线安装固件，新版本只提示"
+  ls -la "${keep[@]/#/$OUT/}"
+}
+
 # 只要工具链（模拟环境的静态链接 privparse 和固件用同一个，sim/build-privparse.sh，D88）：下载、校验、解开，打印它的目录
 if [[ ${1:-} == fetch-toolchain ]]; then
   fetch "$TC_NAME.tar.zst"
-  ls -d "$OWRT/$TC_NAME"/toolchain-x86_64_gcc-*_musl
+  ls -d "$TC_DIR"
   exit 0
 fi
 

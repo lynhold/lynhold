@@ -30,6 +30,7 @@ from conftest import (
     _UPDATE_CHECK_PAT,
     PASSWORD,
     UPDATE_CHECK_LOG,
+    VM_ARCH,
     ensure_dhcp,
     sim_ca,
     simconf,
@@ -88,9 +89,9 @@ def publish_engine(binary: Path, counter: int) -> dict:
     """往发布目录里放一个标成安全更新的引擎版本（不动目录里的固件）"""
     RELEASE.mkdir(parents=True, exist_ok=True)
     version = subprocess.run([str(binary), "version"], capture_output=True, text=True, check=True).stdout.split()[2]
-    name = f"mask-tunnel-{version}-x86_64"
+    name = f"mask-tunnel-{version}-{VM_ARCH}"
     manifest = subprocess.run(
-        [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", "--security",
+        [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", "--arch", VM_ARCH, "--security",
          "--file", name, str(binary)], capture_output=True, text=True, check=True).stdout
     (RELEASE / "mask-tunnel.json").write_text(manifest)
     sig = subprocess.run([str(TOOL), "sign", "--key", str(ENGINE_KEY), str(RELEASE / "mask-tunnel.json")],

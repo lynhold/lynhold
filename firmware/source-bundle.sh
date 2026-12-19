@@ -20,6 +20,7 @@
 #   ip-country-data/           出口国家的离线库（D127，IP2Location LITE，CC BY-SA 4.0）的原始数据：Go 模块
 #                              github.com/phuslu/iploc 的模块包（原样）、转换脚本（firmware/ipcountry/convert.py）
 #   kmod-tpm-crb/              本项目的软件包配方（firmware/feed）和编译脚本、内核源码和 SDK 的地址与 sha256
+#                              （目录名是历史原因：镜像里没有这个模块的平台也有这个目录，AmneziaWG 用同一套配方）
 #   amneziawg/                 kmod-amneziawg、amneziawg-tools（D137，上游原样编的）：上游仓库、锁定的提交、SDK 打的源码包
 #                              的 sha256；配方和编译脚本在 kmod-tpm-crb/ 里（同一个 feed）
 #   openwrt/                   OpenWrt 发行版和源代码的版本、软件源（feeds）的版本、Image Builder、工具链、SDK 的地址和
@@ -55,7 +56,13 @@ get() { sed -n "s/^$1=//p" "$SI/build.txt"; }
 COMMIT=$(get repo_commit)
 [[ -n $COMMIT ]] || { log "build.txt 里没有 repo_commit"; exit 1; }
 [[ $(get repo_dirty) == no ]] || log "注意：这次构建时工作区有没提交的改动（repo_dirty=yes）"
-NAME="lynhold-source-${COMMIT:0:12}"
+# 平台（D153）：不是 x86-64 的平台，名字里带上，同一个提交的几个固件各有一份源码包
+PLATFORM=$(get firmware_platform)
+# build.sh 把这些平台的下载放在 $OWRT/<target>/ 里（target 就是 Image Builder 名字的那一段）
+if [[ -n $PLATFORM && $PLATFORM != x86-64-generic ]]; then
+  t=$(get imagebuilder); t=${t#openwrt-imagebuilder-"$(get openwrt_version)"-}; OWRT="$OWRT/${t%.Linux-x86_64.tar.zst}"
+fi
+NAME="lynhold-source-${COMMIT:0:12}$([[ -z $PLATFORM || $PLATFORM == x86-64-generic ]] || echo "-$PLATFORM")"
 DEST="${DEST:-$BUILD/source-bundle}"
 B="$DEST/$NAME"
 rm -rf "$B" "$B.tar"
@@ -201,8 +208,13 @@ cp -r "$REPO/firmware/feed" "$K/feed"
 install -m 755 "$REPO/firmware/build-kmods.sh" "$K/build-kmods.sh"
 KSRC=$(get kernel_source)
 KHASH=$(get kernel_sha256)
+if grep -q '^kmod-tpm-crb ' "$SI/manifest.txt"; then
+  TPM_NOTE=""
+else
+  TPM_NOTE=$'This firmware image does not contain kmod-tpm-crb. The recipes and the script here are also used for AmneziaWG\n(../amneziawg).\n\n'
+fi
 cat > "$K/SOURCES.txt" <<EOF
-kmod-tpm-crb: the TPM 2.0 CRB interface driver (drivers/char/tpm/tpm_crb.c of Linux $(get kernel)),
+${TPM_NOTE}kmod-tpm-crb: the TPM 2.0 CRB interface driver (drivers/char/tpm/tpm_crb.c of Linux $(get kernel)),
 built by this project with the recipe in feed/tpm-crb and build-kmods.sh against the kernel of
 OpenWrt $(get openwrt_version), using the official OpenWrt SDK. The recipe copies tpm_crb.c and tpm.h
 unmodified from the kernel source below.
@@ -272,13 +284,15 @@ cat > "$B/openwrt-modified-files/README.txt" <<EOF
 Files of the OpenWrt packages netifd (lib/netifd/proto/dhcp.sh), hostapd-common (etc/init.d/wpad),
 wifi-scripts (usr/share/ucode/wifi/supplicant.uc) and odhcp6c (lib/netifd/dhcpv6.script) as modified by this
 project and installed in the image (firmware/build.sh, functions patch_dhcp, patch_wpad, patch_supplicant and
-patch_dhcpv6), and lib/preinit/79_move_config of base-files, replaced by this project's version
+patch_dhcpv6). On x86-64 also lib/preinit/79_move_config of base-files, replaced by this project's version
 (firmware/files/lib/preinit/79_move_config, written after the original and lib/upgrade/common.sh of the same
-package). The original files are in the OpenWrt packages of the versions listed in ../openwrt/packages.tsv.
+package); other platforms have their own replacements of base-files, written by this project
+(firmware/platforms/). The original files are in the OpenWrt packages of the versions listed in ../openwrt/packages.tsv.
 EOF
 
-# ---- GRUB（刷机镜像的引导分区里，Ubuntu 的）
+# ---- GRUB（刷机镜像的引导分区里，Ubuntu 的）。照 OpenWrt 的镜像和分区的平台（D153）没有 GRUB
 GR="$B/grub"
+if [[ -f $SI/grub.txt ]]; then
 mkdir -p "$GR"
 cp "$SI/grub.txt" "$GR/grub.txt"
 cat > "$GR/SOURCES.txt" <<EOF
@@ -292,6 +306,7 @@ Corresponding source: the Ubuntu source packages grub2 (grub-common, grub-pc-bin
 (grub-efi-amd64-bin) of the same version, listed in grub.txt (lines starting with "source"); with --fetch
 they are in this directory, checked against those hashes.
 EOF
+fi
 
 # ---- --fetch：能下载的都放进来
 if [[ -n $FETCH ]]; then
@@ -352,7 +367,7 @@ if [[ -n $FETCH ]]; then
     else
       rm -f "$f.part"; report "FAILED GRUB source ${url##*/} (snapshot.ubuntu.com unavailable or hash mismatch)"
     fi
-  done < "$SI/grub.txt"
+  done < <(cat "$SI/grub.txt" 2> /dev/null)
   # OpenWrt 源代码在这个版本的快照：每个装进镜像的软件包都来自哪个软件源（packages.tsv 的第 4 列），就取那几个
   for feed in $(cut -f4 "$SI/openwrt-packages.tsv" | awk -F/ '$1=="feeds"{print $2}' | sort -u); do
     [[ $feed == mask ]] && continue
@@ -382,7 +397,7 @@ Source code of this firmware build
 ==================================
 
 Firmware source revision: $COMMIT (repo_dirty=$(get repo_dirty))
-OpenWrt $(get openwrt_version) ($(get openwrt_revision)), x86-64
+OpenWrt $(get openwrt_version) ($(get openwrt_revision)), ${PLATFORM:-x86-64-generic}
 mask-tunnel $SBVER (a modified version of sing-box $UPSTREAM), Go ${GOVER#go}, Linux $(get kernel)
 Xray $XVER (unmodified), Go ${XGOVER#go}
 

@@ -1005,6 +1005,7 @@ mod tests {
                 version: "25.12.6-mask.1".into(),
                 counter: 1,
                 platform: "x86-64-generic".into(),
+                manual: false,
             }),
             firmware_upgrade: None,
             clock: Some(super::super::clock::ClockView {

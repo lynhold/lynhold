@@ -17,6 +17,7 @@ UPDATE_FIRST_MS），定时的那一项用缩短的时间重启 privd。每一�
 """
 
 import json
+import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -45,7 +46,7 @@ def publish_engine(binary: Path, counter: int, version: str | None = None, secur
     """往发布目录里放一个引擎版本（不动目录里的固件清单）：清单、签名、引擎文件"""
     RELEASE.mkdir(parents=True, exist_ok=True)
     version = version or engine_version(binary)
-    name = f"mask-tunnel-{version}-x86_64"
+    name = f"mask-tunnel-{version}-{platform.machine()}"
     sec = ["--security"] if security else []
     manifest = subprocess.run(
         [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", *sec,
@@ -123,7 +124,7 @@ def test_security_release_is_only_reported_by_default(clean, tmp_path):
         ("available", FW_BASE + 1, True), got
     u = updates()
     assert u["engine"] == {"version": m["version"], "counter": BASELINE + 1,
-                           "size": m["artifacts"]["x86_64"]["size"], "security": True}, u
+                           "size": m["artifacts"][platform.machine()]["size"], "security": True}, u
     assert (u["firmware"]["counter"], u["firmware"]["security"]) == (FW_BASE + 1, True), u
     assert set(u["checks"]) == {"engine", "firmware"} and all("error" not in c for c in u["checks"].values()), u
     assert all(c["ago_secs"] < 60 for c in u["checks"].values()), u

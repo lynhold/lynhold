@@ -41,7 +41,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PASSWORD, REPO, ensure_dhcp, isp_leases, monitor, sim_ca, simconf, vm_model
+from conftest import PASSWORD, REPO, VM_ARCH, ensure_dhcp, isp_leases, monitor, sim_ca, simconf, vm_model
 
 _spec = importlib.util.spec_from_file_location("ui_runner", REPO / "sim" / "tests" / "ui_runner.py")
 ui_runner = importlib.util.module_from_spec(_spec)
@@ -228,9 +228,9 @@ def publish_engine(binary: Path, counter: int) -> dict:
         (RELEASE / f).unlink(missing_ok=True)
     RELEASE.mkdir(parents=True, exist_ok=True)
     version = subprocess.run([str(binary), "version"], capture_output=True, text=True).stdout.split()[2]
-    name = f"mask-tunnel-{version}-x86_64"
+    name = f"mask-tunnel-{version}-{VM_ARCH}"
     manifest = subprocess.run(
-        [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", "--file",
+        [str(TOOL), "manifest", "--version", version, "--counter", str(counter), "--min-privd", "0.1.0", "--arch", VM_ARCH, "--file",
          name, str(binary)], capture_output=True, text=True, check=True).stdout
     (RELEASE / "mask-tunnel.json").write_text(manifest)
     sig = subprocess.run([str(TOOL), "sign", "--key", str(ENGINE_KEY), str(RELEASE / "mask-tunnel.json")],

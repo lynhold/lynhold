@@ -8,6 +8,7 @@
 //!                [--privparse BIN] [--privparse-uid N] [--parse-extra-ca FILE]
 //!                [--net-hook BIN] [--uplink-devs "DEV..."]
 //!                [--port-devs "DEV..."] [--port-check-ms N] [--port-recheck-secs N]（有线口的隔离检测，D107）
+//!                [--switch-ports "DEV..."]（其中接在交换芯片上的，要互相隔离，D153）
 //!                [--wifi-uplink-dev DEV] [--wlup-hook BIN]（WiFi 上联，§6.8）
 //!                [--privboot-uid N] [--privportal-uid N] [--portal-window-secs N]
 //!                [--bootstrap-doh "URL..."] [--upstream-dns-dir D] [--default-echo-url URL]
@@ -193,6 +194,7 @@ fn daemon_main(args: &[String]) -> ExitCode {
     let mut net_hook = None;
     let mut platform_uplinks = vec!["eth0".to_string()];
     let mut port_devs: Vec<String> = vec![];
+    let mut switch_ports: Vec<String> = vec![];
     let (mut wifi_uplink_dev, mut wlup_hook) = (None, None);
     let mut port_check: u64 = 8000;
     let mut port_recheck: u64 = 60;
@@ -323,6 +325,7 @@ fn daemon_main(args: &[String]) -> ExitCode {
             "--net-hook" => net_hook = Some(PathBuf::from(v)),
             "--uplink-devs" => platform_uplinks = v.split_whitespace().map(String::from).collect(),
             "--port-devs" => port_devs = v.split_whitespace().map(String::from).collect(),
+            "--switch-ports" => switch_ports = v.split_whitespace().map(String::from).collect(),
             "--wifi-uplink-dev" => wifi_uplink_dev = Some(v.trim().to_string()).filter(|d| !d.is_empty()),
             "--wlup-hook" => wlup_hook = Some(PathBuf::from(v)),
             "--port-check-ms" => port_check = num(v).filter(|n| *n > 0).unwrap_or(port_check),
@@ -398,6 +401,7 @@ fn daemon_main(args: &[String]) -> ExitCode {
         net_hook,
         platform_uplinks,
         port_devs,
+        switch_ports,
         wifi_uplink_dev,
         wlup_hook,
         port_check: Duration::from_millis(port_check),

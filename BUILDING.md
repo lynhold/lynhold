@@ -18,6 +18,18 @@ This page explains how to build the Lynhold firmware image from source and how t
 | `setup-wifi.txt` | Name and password of the setup WiFi (readable only by root) |
 | `firmware.env`, `profiles.json`, `build.log` | Data for the release tools, and the build log |
 
+### Other platforms
+
+`PLATFORM=<name>` selects a file in `firmware/platforms/`. The default is `x86-64-generic`, which the rest of this page describes.
+
+| Platform | Device | State |
+| --- | --- | --- |
+| `x86-64-generic` | Mini PCs and other x86-64 computers | Main platform |
+| `mediatek-filogic-glinet_gl-mt6000` | GL.iNet Flint 2 (GL-MT6000) | Experimental: not tested on the device yet |
+| `armsr-armv8-generic` | 64-bit ARM virtual machines | For testing only, no official builds |
+
+The output goes to `firmware/out-<name>/`. The ARM platforms are also built on x86-64 Linux, and need two more things: the `qemu-user-static` package (the build runs the finished ARM programs to check them), and the `aarch64-unknown-linux-musl` target of Rust. They have no second system partition, so they have no files for a firmware upgrade, no GRUB and no `firmware.env`.
+
 ## Requirements
 
 - Linux on x86-64. The builds are tested on Ubuntu 24.04. GRUB comes from Ubuntu 24.04 and its `grub-mkimage` needs glibc 2.39 or later.

@@ -219,6 +219,7 @@ D17 要求按最严格的审查地区设计。下表的调整已全部采纳（D
 | D150 | 不接入 DarkFlare（github.com/doxx/darkflare，提交 d2dff09；产品负责人批准，2026-12-28）：它把一条 TCP 连接拆成很多个 HTTP 请求，经 CDN 转到自己的服务器，用途和已有的经 CDN 中转（S2：WebSocket、XHTTP）相同。读完源码并在本机实测（从源码编译，模拟往返 100 毫秒，没有经过真的 CDN）：（1）慢：靠反复询问取数据，一次往返最多取回约 64 KB，还要编码成两倍大小，上传和询问共用一条连接；下载 3.6、上传 1.3 Mbit/s（往返 40 毫秒时 7.6、2.8），一来一回约 357 毫秒，同样条件下 WebSocket、XHTTP 约 103 毫秒、没有这种上限。连接闲着时每秒约 5 个请求，一条连接一天约 0.5 GB。目的地断开以后客户端 8 秒内收不到通知。（2）容易识别：ClientHello 是 Go 的，不是浏览器的；请求节奏固定；没有 ECH，SNI 是明文；浏览器直接打开这个域名时，默认跳转到它的项目页面。（3）服务端默认不设认证，目的地由客户端指定。（4）和本项目不合：运行时要自己解析域名（D63 不允许，白名单按 IP）；只有 TCP，一个进程一个固定目的地；没有通用的节点链接和订阅格式。（5）代码最后一次改动是 2025-05，没有测试；自述写 MIT，仓库里没有许可文件。不能用 WebSocket 的 CDN 用 XHTTP（D124）。以后同类工具按这几条判断：比 S2 多解决什么问题、第一跳像不像浏览器、运行时要不要 DNS | 2026-12-28 |
 | D151 | VMess 的内容一律加密（技术负责人决定，2026-12-31，docs/sim-findings.md 发现 102）：加密方式由客户端定、写在请求头里，服务端照着解。新版的 Xray 服务端（v26.11.9 已经是这样，v25.12.8 还不是）去掉了不加密的 `none` 和 `zero`，收到就断开；而 sing-box 的 `auto` 在带 TLS 时就是 `zero`，所以最常见的 VMess + TLS 节点（链接写 `auto` 或不写）连不上这样的服务端。做法：模型里照导入的存；生成引擎配置时，带 TLS 的 `auto`、`none`、`zero` 写 `aes-128-gcm`，不带 TLS 的 `none`、`zero` 写 `auto`（引擎按处理器选 AES-128-GCM 或 ChaCha20-Poly1305），写明了 AEAD 的不动；交给 Xray 的写 `auto`。新旧服务端都接受。代价是带 TLS 时多一层加密，有 AES 指令的处理器上很小。VMess 从此不算明文协议，D64 的明文提示不再包括它 | 2026-12-31 |
 | D152 | dhcpv6.script 收到 `started` 不拆（技术负责人决定，2026-12-31，docs/sim-findings.md 发现 86 第三十九轮）：`patch_dhcpv6` 的第四处，`started|stopped|unbound)` 改成 `stopped|unbound)`。原因：odhcp6c 先发路由请求、再跑 `started` 的脚本；路由通告马上就到时，`ra-updated` 的脚本先把 wan6 拉起来，`started` 的脚本后跑完，又把它拆掉（CI 第三十九轮）。有 DHCPv6 时几秒后拿到租约才再起来，只有路由通告的网络要等下一次通告（按 RFC 4861 的默认值最长 10 分钟）。去掉没有别的影响：`started` 只在 odhcp6c 起来时发一次，这时接口还没起来，netifd 只在接口起着时才理会断开的通知，本来就没有东西可拆；上一个 odhcp6c 退出时 netifd 自己已经拆过。没有选的：改 odhcp6c（C 代码，镜像用官方的包）；让脚本互相等（每个事件都要加锁，坏了时更难查）。我们自己的钩子 `50-mask-upstream-dns6` 同样不再管 `started`：晚到时会删掉刚记下的 IPv6 DNS，按 RFC 7050 查 NAT64 前缀要等到下一次事件。 | 2026-12-31 |
+| D153 | 第一个版本加上 arm64，第一个 ARM 型号是 GL.iNet Flint 2（GL-MT6000；产品负责人决定做 arm64，2027-01-02；型号和做法由技术负责人定；T13，做法见 §4.5）。（1）没有在真机上测过的型号在 README、官网和下载页上只标"实验"，不写"支持"。（2）没有 TPM：照 D81 只有口令解锁，每次断电重启后要输入管理员密码才有网络；不把密钥放在闪存里。（3）不改引导程序和它的环境，照 OpenWrt 的分区用，没有备用分区（D135 只用于 x86）：第一个测试镜像不能在线升级固件，引擎照常能升级。（4）LAN 口接在交换芯片上，芯片默认在口之间直接转发，guard 看不到这些帧：每个 LAN 口都设成 `isolated`，privd 核对，设不上就关掉这个口。代价是有线设备之间不能互访。（5）硬件转发加速（流表卸载、WED）不用。（6）arm64 的固件先在虚拟机里用 OpenWrt 的 armsr/armv8 测，这个平台只用于测试，不发布 | 2027-01-02 |
 
 ## 3. 待定事项
 
@@ -228,7 +229,7 @@ D17 要求按最严格的审查地区设计。下表的调整已全部采纳（D
 | T5 RTC | Pi 5 RTC 在 OpenWrt 25.12 下是否可用，论坛说法不一 | P0 验证后决定 |
 | T6 L3 出口的 DNS 实现 | 见 §8.4（用路由动作 `resolve` 按来源网段指定服务器） | P1 验证后决定 |
 | T8 共享出口提供商 | Cloudflare WARP 已列为候选（D29）；是否再接入其他商业 VPN（例如接受匿名付款的）待定 | 待定 |
-| T13 更多路由器平台 | GL.iNet Flint 2、Banana Pi BPI-R4、GL.iNet Beryl AX（旅行路由器）等是否也出官方镜像 | 待定 |
+| T13 更多路由器平台 | GL.iNet Flint 2 进第一个版本（D153）；Banana Pi BPI-R4、GL.iNet Beryl AX（旅行路由器，512 MB 内存、256 MB 闪存，较紧）等是否也出官方镜像 | 部分已定（D153），其余待定 |
 | T14 商业模式 | 不在本文档范围 | 暂缓 |
 | T15 是否开源 | 开源，许可证 GPL-3.0-or-later（D139） | 已决定（2026-12-17） |
 | T16 方向 A 外壳的内部零件 | WiFi 网卡、USB 网卡、面板延长线（网口、USB-A、USB-C）的具体型号，要按能装两块 WiFi 网卡考虑（D65）。背板开孔和壳内布置取决于它们的尺寸 | P0 验证完 T4 后由 Claude 选型（D45） |
@@ -271,7 +272,7 @@ D17 要求按最严格的审查地区设计。下表的调整已全部采纳（D
 | 有线客户端口 | USB 千兆网卡 |
 | 多个上联 | 手机 USB 共享网络，或者第二块网卡 |
 
-### 4.2 OpenWrt One（第二平台，D22，P4）
+### 4.2 OpenWrt One（D22，P4；第二个平台改成 Flint 2，D153）
 
 | 项 | 说明 |
 |---|---|
@@ -317,11 +318,33 @@ Pi 5 原型外壳：`hardware/pi5-case.scad`（OpenSCAD，可以 3D 打印；P0 
 | x86 小主机（Intel N100/N150 一类）+ MT7915/MT7916 网卡 | 4 核，有 AES-NI，几个候选里最快 | 插 PCIe 网卡（mt76 驱动，主要用途就是做 AP）。一块 MT7916 是双频并发（DBDC），同时出 2.4G 和 5G 两个射频，每个射频可以挂多个 SSID | 常见 2–4 个 2.5G（i226） | 主板 CMOS 电池，标配 | NVMe 或 SATA SSD，有安全擦除命令（效果待实测） | 多数带 TPM 2.0（Intel PTT）和 UEFI 安全启动，设备绑定密钥放在 TPM 里（D81）；选型时确认 BIOS 里能打开。TIS 接口（独立 TPM 芯片）和 CRB 接口（Intel PTT 一类的固件 TPM）都可以：镜像里两种驱动都有（CRB 是自己编的，D82、§14），虚拟机里两种接口都测，真机上的 PTT 还没测（R5）；出厂装过 Windows 的机器，TPM 的 owner 口令可能已经被设过，要在 BIOS 里清除 TPM（未核实） | x86_64 官方支持，最成熟 | 功耗约 6–15W，体积比路由器大，方向 A 的尺寸（D44）要重新评估；机型杂，要定一款具体型号；不少机器的 WiFi 插槽（M.2 E key）只接 Intel CNVi 网卡，插不了 PCIe 网卡，选型时要核实；Intel 网卡在 5GHz 上基本做不了 AP；Intel ME 一类固件是黑盒 |
 | Banana Pi BPI-R4（MediaTek MT7988A） | 4 × A73 1.8GHz，有 ARMv8 加密指令，比 Pi 5 慢一些 | 另购 BE14 WiFi 7 模块或 MT7916 网卡（mt76，原生多 SSID）；WiFi 7 模块的驱动和固件成熟度待核实 | 2 × 10G SFP + 4 × 1G | 有 RTC 电池接口，OpenWrt 源码里有 RTC 支持 | 8GB eMMC + 128MB NAND，可加 NVMe | 芯片有 eFuse 和安全启动能力，OpenWrt 下能不能用待研究（同 D26） | filogic 目标已收录 | 开发板形态，要另做外壳；整机价格要算上 WiFi 模块 |
 | Raspberry Pi 5（现有基线） | 4 × A76 2.4GHz，有 ARMv8 加密指令 | 只能靠 USB 网卡；MT7921AU 只能出 1 个 AP（D56），多 SSID 要第二块网卡；板载 WiFi 做 AP 较弱 | 1 × 1G，其他靠 USB 网卡 | 有（J5 接口接电池） | microSD，有磨损均衡，擦不干净（§11.7）；可加 NVMe 扩展板 | OTP 能否读取待验证；签名启动待评估（T18） | bcm27xx 目标，P0 核实 | 上面这些都要靠 P0 一项项验证 |
-| GL.iNet Flint 2（MediaTek MT7986，T13） | 4 × A53 2.0GHz，用户态多跳偏慢 | 板载 WiFi 6，原生多 SSID | 2 × 2.5G + 4 × 1G | 待核实 | 8GB eMMC | 待研究 | 官方支持 | 成品路由器，外观天然符合方向 A；CPU 是瓶颈 |
-| OpenWrt One（§4.2，第二平台） | 2 × A53 1.3GHz，最弱 | 板载 WiFi 6，原生多 SSID | 2.5G + 1G | 有 | NAND + NOR | 见 D26 | 官方支持 | 多跳和 Tor 的吞吐要实测；存储小，放两份引擎（§14.1）要核实 |
+| GL.iNet Flint 2（MediaTek MT7986，第一个 ARM 型号，D153、§4.5） | 4 × A53 2.0GHz，用户态多跳偏慢 | 板载 WiFi 6，原生多 SSID | 2 × 2.5G + 4 × 1G；LAN 的五个口接在交换芯片上 | 无（设备树里没有） | 8GB eMMC | 没有 TPM，只有口令解锁 | 官方支持 | 成品路由器，外观天然符合方向 A；CPU 是瓶颈；没有备用分区 |
+| OpenWrt One（§4.2） | 2 × A53 1.3GHz，最弱 | 板载 WiFi 6，原生多 SSID | 2.5G + 1G | 有 | NAND + NOR | 见 D26 | 官方支持 | 多跳和 Tor 的吞吐要实测；存储小，放两份引擎（§14.1）要核实 |
 
 - RK3588 系列（NanoPi R6S、R6C 等）的 CPU 是这些 ARM 板里最强的，但 OpenWrt 官方支持进展慢，WiFi 也要外接，暂不列入。
 - **Claude 的建议**：主平台用 x86 小主机加 MT7916 网卡。它一次解决 T4（多 SSID）、T5（RTC）、T18 的大部分（TPM、安全启动）、D21 的设备绑定（用 TPM 代替 Pi 5 的 OTP）、SD 卡擦不干净，以及多跳吞吐；开发和测试也最方便（和 QEMU、CI 同一个架构）。代价是体积、功耗和价格。想要更像路由器、功耗更低，选 BPI-R4。Pi 5 的问题集中在 WiFi 和存储，适合留作便宜的自己动手方案。
+
+### 4.5 第二个平台：GL.iNet Flint 2（D153）
+
+事实取自 OpenWrt v25.12.7 的源码（提交 9b2171e9c493）和 Linux 6.12 的驱动源码。**没有在真机上跑过**，标"真机待验"的要在真机上确认；确认之前这个型号标"实验"。
+
+- **构建**：`mediatek/filogic`，profile `glinet_gl-mt6000`，软件包架构 `aarch64_cortex-a53`，内核和 x86 同一个版本（6.12）。OpenWrt 的 Image Builder、SDK、工具链只有能在 x86-64 上运行的，arm64 的固件在 x86-64 的机器上交叉编译。
+- **存储和启动**：eMMC 用 GPT，有 `u-boot-env`、`factory`（无线校准数据和 MAC）、`fip`、`kernel`（32 MB，按刷机镜像补齐的大小推算）、`rootfs` 几个分区。引导程序总是从 `kernel` 分区启动；内核参数是引导程序给的，OpenWrt 在后面加上 `root=PARTLABEL=rootfs`；`rootfs` 里 squashfs 之后是可写分区（f2fs）。
+  - 只有一个能启动的系统，D135 的"备用分区、试一次、没确认就退回"做不了。要做得改引导程序的环境（`u-boot-env`）或者换引导程序，写坏了设备就不能启动，这里又没有办法测。所以不改引导程序，也不写它的环境。两个根分区用的开机脚本（`79_move_config`、`mask-slot`、`slot-watch`，§14.5）也不放进这个镜像：`79_move_config` 会检查、修复并挂上盘的第 1 分区，这里的第 1 分区不是我们的引导分区。
+  - 新固件起不来时，用引导程序自带的恢复页面重刷（真机待验：原厂引导程序怎么进、认哪种文件）。
+- **固件升级**：privd 的固件升级（§14.2）要两个根分区。第一个 Flint 2 镜像不能在线安装固件；引擎升级（§14.1）照常。每天的检查照样查固件，有新版本时界面说明怎么备份、下载、手动刷写、恢复（§14.2 的"只能手动刷写的平台"）。这个型号标"支持"以前要补上：经 OpenWrt 的 `sysupgrade`（`emmc_do_upgrade`：先清掉 `kernel` 开头，写 `rootfs`，再写 `kernel`）升级，界面写明中途不能断电，并在真机上测过升级、断电和恢复。
+- **解锁和擦除**：没有 TPM，状态是 `tpm_absent`，向导走口令解锁（§11.7 已有的那条路）。紧急清除和胁迫口令靠擦掉 keystore，eMMC 有磨损均衡，旧副本可能残留：知道旧管理员密码、又能读出 eMMC 芯片的人可能恢复。这和 x86 的口令模式一样，说明里要写明，并建议管理员密码用够长的。
+- **没有 RTC**：断电后的时钟从 §6.6 的下限开始（保存的时间、构建时间），第一跳通了以后经隧道对时。
+- **网口**：WAN 是 `eth1`（2.5G，自己的 PHY），LAN 是 `lan1`（2.5G）、`lan2`–`lan5`（1G），都在 MT7531 交换芯片上，经 `eth0` 接到 CPU。`UPLINK_DEVS` 是 `eth1`，客户端口是 `lan1`–`lan5`。`eth0` 是芯片的内部接口，帧上带着芯片的标记，不挂网卡层的链，也不配地址。
+- **交换芯片的转发**：
+  - 问题：几个 LAN 口进同一个网桥时，驱动（`mt7530_port_bridge_join`）让芯片在这些口之间直接转发，帧不到 CPU，guard 的 `bridge guard_br` 和 `netdev guard_nd` 都看不到。光猫的网线误插进一个 LAN 口时，它的 DHCP 和网络就直接到了插在旁边口上的电脑，电脑绕过隧道上网：隔离检测（§7.3、D107）防的正是这种情况。拉黑的设备（D131）也挡不住它和别的有线设备之间的流量。
+  - 做法：每个 LAN 口都设网桥的 `isolated`。6.12 的驱动按它改芯片的端口矩阵（`mt7530_update_port_member`）：两个都隔离的口互相不通，只通 CPU。netifd 在口进网桥时设（`option isolate '1'`），privd 在放开一个口之前和放开以后都核对：没有 `isolated` 时补上，补不上就把这个口关掉并记日志。哪些口在交换芯片上写在平台文件里（`SWITCH_PORT_DEVS`，构建时写进 `platform.sh`，privd 的 `--switch-ports`），不靠内核报告：读不到时也照样要隔离。平台没写、内核给出 `phys_switch_id` 的口，privd 也当成交换芯片上的。
+  - 代价：有线设备之间不能互访（例如电脑访问插在另一个 LAN 口上的 NAS）；有线和 WiFi 之间经过 CPU，照常。以后可以改成由 CPU 转发。
+  - 剩下的空隙：上电到内核驱动接管芯片之前，引导程序让 LAN 口之间直接相通（真机待验），这段时间误插的光猫能碰到旁边的电脑。
+- **开机早期**：OpenWrt 在这个平台上开机最早期会把 `eth0` 打开（给 failsafe 用），那时 guard 还没加载；镜像里换成什么都不打开的（`firmware/platforms/mediatek-filogic-glinet_gl-mt6000.files/`）。`eth1` 在 guard 之前没有人打开。
+- **复位键**：机身上的复位键照 OpenWrt 的做法：按住 5 秒以上清空可写分区、重启，回到首次启动；按一下是重启。忘记管理员密码时就用它（§17 里的那一条，这个型号有物理的复位方式）。清空是删文件，不擦 eMMC 上的旧副本（同上面"解锁和擦除"）；能按到键的人本来就能重刷固件，清空以后没有线路，是断网的。真机待验。
+- **硬件转发加速**：镜像里没有 `kmod-nft-offload`，guard 没有 flowtable，所以芯片的转发引擎（PPE）没有可以卸载的流；mt76 的 WED 默认不开（`wed_enable`），它的固件包 `mt7986-wo-firmware` 也不装。每个包都经过 CPU 和 guard。内核加密接口的加速器（safexcel）和改引导程序环境的工具（`uboot-envtools`）也不装。
+- **测试**：模拟环境整套在 arm64 的 CI 运行机上跑。固件在虚拟机里用 `armsr/armv8` 测：同一个架构、同一个内核版本，能测到 guard、沙箱、内核模块和启动脚本；网口、交换芯片、WiFi、闪存、引导程序只能在真机上测。
 
 ---
 
@@ -1979,7 +2002,7 @@ privweb 是一个没有特权的进程，只把浏览器的请求（连同会话
 sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁版本会把已知漏洞固化在设备上，也跟不上审查方的变化（§17）。v0.1 只做 sing-box（R4b；本项目编的版本叫 mask-tunnel，D95）；下面写的是已经实现的做法，"以后"标出还没做的部分。
 
 - **发布**（构建机和签名机上，`privd-release` 工具）：上游发新稳定版后，CI 编译打过补丁的版本 mask-tunnel（带我们需要的编译标签和下面的六个补丁，D70、D86、D95），版本号写成 `<上游版本>-mask`，跑模拟环境的测试，通过后在签名机上签名发布。一次发布是三个文件，放在发布地址（一个 https 目录）下：
-  - `mask-tunnel.json`：清单。`format`（1）、`engine`（`mask-tunnel`，D95）、`version`（引擎自己报的版本）、`counter`（发布序号，每次发布加一，单调递增）、`min_privd`（需要的最低 privd 版本）、`artifacts`（每个架构的文件名、大小、SHA-256）。
+  - `mask-tunnel.json`：清单。`format`（1）、`engine`（`mask-tunnel`，D95）、`version`（引擎自己报的版本）、`counter`（发布序号，每次发布加一，单调递增）、`min_privd`（需要的最低 privd 版本）、`artifacts`（每个架构的文件名、大小、SHA-256）。几个平台共用一个发布地址，所以一份清单要写全部架构（`manifest --artifact x86_64=… --artifact aarch64=…`，D153）：少写的那个架构，设备上报 `release_no_artifact`。
   - `mask-tunnel.json.sig`：Ed25519 签名（十六进制），签的是 `mask-engine-release-v1\n` 加清单的原始字节。
   - 引擎文件本身（`privd/release-keys/README.md` 的例子叫 `mask-tunnel-<版本>-<架构>`，名字由清单定）。
 - **公钥编进固件**：`privd/release-keys/release-*.pub`（可以几把并存，换密钥用），构建时编进 privd；一把都没有时设备拒绝任何升级（`release_key_missing`）。正式的密钥对已在断网的电脑上用 `privd-release keygen` 生成（2026-12-17，步骤在 `privd/release-keys/README.md`）：公钥是 `release-2026a.pub`，私钥离线保存，不进仓库、不进联网的机器。测试用的密钥对（公钥 `privd/release-keys/test-ed25519.pub`，私钥 `sim/conf/release/test-ed25519.pk8`，谁都能用）只在 `test-release-key` 特性打开时编进去：模拟环境和虚拟机测试的镜像（`TEST_RELEASE_KEY=1 firmware/build.sh`）用；正式构建（`RELEASE=1 firmware/build.sh`）带着它、带着别的测试特性、没有正式公钥或没有发布地址都直接失败（`privd build-info` 检查）。用测试公钥的 privd 启动时在日志里警告。
@@ -2030,6 +2053,8 @@ sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁�
 和引擎升级（§14.1）同一套做法，区别写在各条里。新固件写在哪里、重启以后怎么确认、新系统起不来怎么回到原来的系统见 §14.5（备用分区和自动退回，D135）；这一节是两者共用的部分：发布、密钥、序号、检查和下载、安装前的检查、保留的数据、和别的操作的先后。已经实现（`privd/src/daemon/firmware.rs`、`slots.rs`、`privd/src/release.rs`、`firmware/files/lib/upgrade/`、界面的 `web/src/components/FirmwareForm.svelte`）。
 
 - **发布**（`privd-release manifest --kind firmware`、`sign --kind firmware`、`verify --kind firmware`）：一次发布是清单 `firmware.json`、对清单的 Ed25519 签名 `firmware.json.sig` 和镜像文件，和引擎的发布放在同一个发布地址下（`/usr/share/mask/release-url`）。签的是 `mask-firmware-release-v1\n` 加清单的原始字节，和引擎的 `mask-engine-release-v1\n` 分开：引擎清单的签名验不过固件清单，反过来也一样。清单（不认识的字段一律拒绝）：`format`（2）、`kind`（firmware）、`version`（`<OpenWrt 版本>-mask.<n>`）、`counter`（固件自己的发布序号，单调递增，和引擎的序号分开）、`platform`（`x86-64-generic`）、`security`（是不是安全更新，必须写明，D97）、可选的 `expires_at`、`artifacts`：新系统的内核（`kernel`）和根文件系统（`rootfs`），各有文件名、大小、SHA-256（清单第 2 版，两种启动方式共用一份，§14.5；第 1 版按启动方式分的两个整盘镜像按格式不对拒绝）。发布工具只签和 `--kind` 一致、格式合格的清单。引擎清单也可以带可选的 `security`（D97 以后用；现有的清单没有这一项，按 false）。
+- **每个平台一份清单**（D153）：主平台（`x86-64-generic`）是 `firmware.json`，别的平台是 `firmware-<平台>.json`，都放在同一个发布地址下，签名文件多 `.sig`。设备按镜像里写的平台名取自己的那一份。发布服务器因此知道来取的是哪个平台（和下载镜像时一样），请求经隧道发出，它看到的地址是出口节点的。平台名只有小写字母、数字、`-`、`_`，最长 64（原来不认 `_`，Flint 2 的名字里有，发现 107）。
+- **只能手动刷写的平台**（D153，没有备用分区：镜像里有 `/usr/share/mask/firmware-manual`，`firmware/build.sh` 按平台的 `LAYOUT` 写）：清单的 `artifacts` 正好是 OpenWrt 的刷写镜像一个（`sysupgrade`）。检查的规则（验签、有效期、平台、序号、每天一次）和主平台一样，只到提示为止：状态的 `firmware.manual` 是真，「固件」页写明此型号不支持在线安装，有新版本时列出下载备份、到 lynhold.com 下载、刷写后从备份恢复三步，没有安装按钮；安装的请求回 `firmware_upgrade_unavailable`。清单的种类和设备对不上（有备用分区的设备拿到只有 `sysupgrade` 的，或者反过来）按 `firmware_platform_mismatch` 拒绝。
 - **密钥**：固件的发布公钥和引擎的分开（`privd/release-keys/firmware-*.pub`，构建时编进 privd；同一把公钥同时是 `release-*.pub` 和 `firmware-*.pub` 时构建失败）：固件能换掉 privd 和 guard，比引擎的权力大，一把泄露不连累另一把。一把都没有时拒绝任何固件升级（`firmware_key_missing`）。测试用的另一对（公钥 `privd/release-keys/test-firmware-ed25519.pub`，私钥 `sim/conf/release/test-firmware-ed25519.pk8`，和引擎的测试密钥不是同一对）和引擎的测试公钥一样只在 `test-release-key` 特性打开时编进去。`privd build-info` 多一行 `firmware-keys=`，正式构建（`RELEASE=1`）没有正式的固件公钥就失败。正式的固件密钥对和引擎的同时生成（2026-12-17），公钥是 `firmware-2026a.pub`。
 - **版本和序号**：`firmware/build.sh` 把版本（`FIRMWARE_VERSION`，默认 `<OpenWrt 版本>-mask.<FIRMWARE_COUNTER>`）、序号（`FIRMWARE_COUNTER`，默认 1）、平台写进镜像的 `/usr/share/mask/firmware-version`、`firmware-counter`、`firmware-platform`（privd 的 `--firmware-info`），输出目录里另有一份 `firmware.env`（发布时用）。装过的最高序号在 `/etc/mask/firmware-highest`（固件升级、紧急清除都保留）：privd 每次启动取它和镜像里的序号中大的那个，写回文件。清单的序号比它小就拒绝（`release_older`）；相等就是装着的这一个（检查时"已是最新"，安装时 `release_not_newer`）。
 - **检查和下载**：用户在"系统"页的「固件」一行里点"检查更新"（`firmware_check`；锁定、紧急状态下拒绝），每天的自动检查也走这里（§14.3）。和引擎的发布同一条路：privparse 在沙箱里经系统线路的隧道拉清单、签名、内核和根文件系统（只用 https、同主机跳转最多 3 次、要有 Content-Length、头 20 秒以后平均低于 32 KiB/s 放弃，清单 60 秒、别的文件各 15 分钟）。privparse 自己加了上限 128 MiB（`MAX_RELEASE_FILE`：privd 请求的上限超过它就不拉；原来只按 privd 给的上限，引擎文件的上限本来就是 128 MiB），别的上限和沙箱都不变。privd 验签（只认固件的公钥）、核对有效期（规则同 §14.1）、平台（`firmware_platform_mismatch`）和序号；内存盘放得下（内核和根文件系统加 32 MB）才拉这两个文件，流式写进内存盘（`/var/run/privd/run/firmware/`），边写边算 SHA-256，大小和哈希和清单一样才往下走（`release_hash_mismatch`）。界面显示可用的版本、下载大小，`security` 时标"安全更新"。固件更新只手动安装（D97）。
@@ -2406,7 +2431,7 @@ sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁�
 | 配置加密 | 设备绑定（默认，密钥封存在 TPM 里，D77）和口令解锁（D21）、紧急清除（S7） |
 | 管理界面 | 中文、英文；总览、线路、节点、系统四页；首次启动向导（4 步）；上联的手动地址和拨号（D75）；首次配置的引导解析（D76）；网口的角色和隔离状态（只显示，角色按平台固定，D108），口被隔离时的提示（D107） |
 
-往后放（仍在范围内；做哪些、先后见 D109、D110）：按优先级的故障切换和定时轮换（privd 驱动，§11.4，D79：导入的多节点群组默认就是最低延迟，节点不通时引擎自己换，v0.1 要的是"一直能用"和"让我选这个节点"）、Xray、Tor、Tor 网桥、CDN 中转和 ECH、WARP、NaiveProxy、按网段模式和多 SSID、多上联、Snowflake、内核 WireGuard 快速通道、AmneziaWG、胁迫口令、自己 VPS 的时间源、Roughtime 和无 RTC 时的对时链（D85）、其余界面语言、状态灯、第二平台。
+往后放（仍在范围内；做哪些、先后见 D109、D110）：按优先级的故障切换和定时轮换（privd 驱动，§11.4，D79：导入的多节点群组默认就是最低延迟，节点不通时引擎自己换，v0.1 要的是"一直能用"和"让我选这个节点"）、Xray、Tor、Tor 网桥、CDN 中转和 ECH、WARP、NaiveProxy、按网段模式和多 SSID、多上联、Snowflake、内核 WireGuard 快速通道、AmneziaWG、胁迫口令、自己 VPS 的时间源、Roughtime 和无 RTC 时的对时链（D85）、其余界面语言、状态灯、更多路由器平台（T13）。
 
 **模拟测试环境**（P0 先做，不依赖硬件）：
 
@@ -2543,7 +2568,7 @@ sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁�
 | H7 | 官网的发布通知服务和域名（T22）。域名已完成：lynhold.com，2026-12-17 上线；发布通知不做了（D141，2026-12-18） | 已完成 |
 | H8 | 恢复 CI | 产品负责人 |
 
-**后续版本**：手机 USB 共享上网（D112）；按网段模式和多个 SSID（D110）；多上联主备切换（D25、D110）；Tailscale 做第一跳的 B、C 两档（D83、D110）；Tor、Tor 网桥、Snowflake（D109）；波斯语和从右往左的布局（D109）；状态灯；第二平台；企业版 WiFi（802.1X）上联；MASQUE（等 sing-box 稳定版，D15）。
+**后续版本**：手机 USB 共享上网（D112）；按网段模式和多个 SSID（D110）；多上联主备切换（D25、D110）；Tailscale 做第一跳的 B、C 两档（D83、D110）；Tor、Tor 网桥、Snowflake（D109）；波斯语和从右往左的布局（D109）；状态灯；更多路由器平台（T13）；企业版 WiFi（802.1X）上联；MASQUE（等 sing-box 稳定版，D15）。
 
 ---
 

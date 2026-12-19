@@ -124,6 +124,8 @@ export interface FirmwareInfo {
   version: string;
   counter: number;
   platform: string;
+  /** 不能在线安装固件的型号（没有备用分区）：有新版本时只提示，由用户手动刷写 */
+  manual?: boolean;
 }
 
 /** downloading、verifying、checking、installing 是进行中；failed 是结果；done：重启以后，已升级到 version */

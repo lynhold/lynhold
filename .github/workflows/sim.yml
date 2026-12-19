@@ -1,5 +1,6 @@
 # 模拟环境和控制面的自动测试（DESIGN.md §16.1）。
 # GitHub 的 Ubuntu 机器内核开着 IPv6，所以 sim/tests/test_ipv6.py 在这里才会真正运行。
+# 直接触发时在 x86-64 上跑；sim-arm64.yml 调用同一份步骤在 arm64 上跑（D153），结果分开看。
 name: sim
 
 on:
@@ -30,6 +31,12 @@ on:
       - "firmware/build.sh"
       - ".github/workflows/sim.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      runner:
+        description: 运行机的标签（不给是 x86-64 的 ubuntu-24.04）
+        type: string
+        default: ubuntu-24.04
 
 permissions:
   contents: read
@@ -39,12 +46,13 @@ permissions:
 # 带 [skip ci] 就根本不建运行（所以也不会取消任何运行）。已验收的提交要单独推送，或者放在最上面推送；
 # 和快照一起推送、快照在最上面时它没有运行，要手动触发（workflow_dispatch）
 concurrency:
-  group: sim-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  # github.workflow 是最外面那个工作流的名字：x86-64 和 arm64 各一组
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     # 整套在开发机上要 1 小时 20 多分钟（2026-12-16）；GitHub 的托管运行机一个任务最长 6 小时
     timeout-minutes: 180
     env:
@@ -59,7 +67,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
             python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
-            simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server
+            simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server jq
+          # arm64 的运行机镜像里预装的东西少：没有 rustup 时装 Ubuntu 的；编 privparse 里的 C 代码用 musl-gcc
+          # （OpenWrt 的工具链只能在 x86-64 上运行，sim/build-privparse.sh）
+          command -v rustup || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rustup
+          [[ $(uname -m) == x86_64 ]] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq musl-tools
           # Ubuntu 给 swtpm 的 AppArmor 配置只让它和 libvirt 说话；测试里 QEMU（和测试自己）直接接 swtpm，卸掉它
           sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
           # 记下镜像里 /run 的挂载选项（docs/sim-findings.md 发现 3：某一版镜像上从 /run 执行程序被拒绝）。
@@ -86,7 +98,7 @@ jobs:
             sim/bin/mask-tunnel
             sim/bin/mask-tunnel-next
             sim/bin/mask-tunnel-unpatched
-          key: singbox-${{ runner.os }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
+          key: singbox-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-singbox.sh', 'sim/*.patch') }}
 
       - name: 编译隧道程序（mask-tunnel）
         if: steps.singbox.outputs.cache-hit != 'true'
@@ -112,7 +124,7 @@ jobs:
           path: |
             sim/bin/xray
             sim/bin/xray-old
-          key: xray-${{ runner.os }}-${{ hashFiles('sim/build-xray.sh') }}
+          key: xray-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-xray.sh') }}
 
       - name: 编译 Xray
         if: steps.xray.outputs.cache-hit != 'true'
@@ -133,7 +145,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: sim/bin/headscale
-          key: headscale-${{ runner.os }}-${{ hashFiles('sim/build-headscale.sh') }}
+          key: headscale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sim/build-headscale.sh') }}
 
       - name: 编译 Headscale
         if: steps.headscale.outputs.cache-hit != 'true'
@@ -168,7 +180,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
 
       - name: privd：格式、lint、测试
         run: |
@@ -183,9 +195,10 @@ jobs:
       # 同一个做法（Rust 的 musl 目标，C 代码用 OpenWrt 的工具链编）。工具链按官方 sha256sums 校验，缓存起来。
       # 不用静态的 glibc：它多用几个系统调用，在设备的白名单下被沙箱终止（sim/build-privparse.sh）
       - name: Rust 的 musl 目标
-        run: rustup target add x86_64-unknown-linux-musl
+        run: rustup target add "$(uname -m)-unknown-linux-musl"
 
       - name: OpenWrt 版本
+        if: runner.arch == 'X64'
         run: |
           v=$(sed -n 's/^VER="\${OWRT_VERSION:-\(.*\)}"$/\1/p' firmware/build.sh)
           test -n "$v" || { echo "::error::firmware/build.sh 里找不到 OpenWrt 版本"; exit 1; }
@@ -193,6 +206,7 @@ jobs:
 
       # 键里只有 OpenWrt 的版本（和 firmware.yml 一样）：build.sh 改了别的地方时不重新下载
       - name: 恢复 OpenWrt 工具链缓存
+        if: runner.arch == 'X64'
         id: owrt_tc
         uses: actions/cache/restore@v4
         with:
@@ -203,11 +217,11 @@ jobs:
 
       - name: 模拟环境用的 privparse（静态链接，D88）
         run: |
-          firmware/build.sh fetch-toolchain
+          [[ $(uname -m) != x86_64 ]] || firmware/build.sh fetch-toolchain
           sim/build-privparse.sh
 
       - name: 保存 OpenWrt 工具链缓存
-        if: steps.owrt_tc.outputs.cache-hit != 'true'
+        if: runner.arch == 'X64' && steps.owrt_tc.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -223,25 +237,35 @@ jobs:
           sudo PRIVD_NFT_TEST=1 "$bin"
 
       # 浏览器的测试（sim/tests/test_browser.py、test_ui_e2e.py）：Node 版 Playwright，用运行机上已经装好的 Chrome，
-      # 不另外下载浏览器
+      # 不另外下载浏览器。arm64 的运行机没有 Chrome（Google 没有出 arm64 的 Linux 版）：用 Playwright 自己的 Chromium
       - name: Playwright
         run: |
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install -g playwright@1.63.0
           echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
           echo "NODE=$(command -v node)" >> "$GITHUB_ENV"
-          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          if [[ $(uname -m) == x86_64 ]]; then
+            browser=$(command -v google-chrome)
+          else
+            playwright install --with-deps chromium
+            browser=$(NODE_PATH=$(npm root -g) node -p 'require("playwright").chromium.executablePath()')
+          fi
+          # 找不到浏览器就停：浏览器的测试不能悄悄跳过
+          test -x "$browser" || { echo "::error::找不到浏览器"; exit 1; }
+          "$browser" --version
+          echo "CHROMIUM=$browser" >> "$GITHUB_ENV"
 
       - name: 模拟环境（抓包测试）
-        # 运行机上的 Chrome 默认开着"始终使用安全连接"：网页登录的测试要求登录页之前出提示页（发现 83）
+        # 运行机上的 Chrome 默认开着"始终使用安全连接"：网页登录的测试要求登录页之前出提示页（发现 83）。
+        # Playwright 的 Chromium（arm64）没有默认打开它，出不出提示页都行
         env:
-          PORTAL_HTTP_WARNING: "1"
+          PORTAL_HTTP_WARNING: ${{ runner.arch == 'X64' && '1' || '' }}
         run: sudo -E python3 -m pytest sim/tests -v -rfEs -p no:cacheprovider
 
       - name: 失败时上传日志
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: sim-logs
+          name: sim-logs-${{ runner.arch }}
           # 只要日志和抓包：state、devkey 这些目录只有 root 能读，上传会失败
           path: |
             /run/masksim/*.log

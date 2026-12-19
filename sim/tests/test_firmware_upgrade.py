@@ -257,6 +257,7 @@ def set_info(counter: int, ver: str | None = None) -> None:
     (INFO / "firmware-version").write_text((ver or version(counter)) + "\n")
     (INFO / "firmware-counter").write_text(f"{counter}\n")
     (INFO / "firmware-platform").write_text(PLATFORM + "\n")
+    (INFO / "firmware-manual").unlink(missing_ok=True)
 
 
 def overlay_save(name: str) -> None:
@@ -1026,6 +1027,68 @@ def test_emergency_refuses_check_and_install(clean, tmp_path, rogue):
     assert calls() == []
     rogue.leave()
     assert check()["firmware_check"]["available"]["counter"] == BASE + 1
+    assert_untouched()
+
+
+def publish_by_hand(tmp: Path, platform: str, counter: int, images: list[str]) -> dict:
+    """别的平台的固件清单（firmware-<平台>.json）和签名，和主平台的 firmware.json 放在一起。不放镜像：设备用不着"""
+    args = []
+    for kind in images:
+        p = tmp / f"{platform}-{kind}.bin"
+        p.write_bytes(os.urandom(8192))
+        args += ["--image", f"{kind}={p}"]
+    f = RELEASE / f"firmware-{platform}.json"
+    f.write_text(subprocess.run(
+        [str(TOOL), "manifest", "--kind", "firmware", "--version", version(counter), "--counter", str(counter),
+         "--platform", platform, "--security", *args], capture_output=True, text=True, check=True).stdout)
+    (RELEASE / f"{f.name}.sig").write_text(subprocess.run(
+        [str(TOOL), "sign", "--kind", "firmware", "--key", str(FW_KEY), str(f)],
+        capture_output=True, text=True, check=True).stdout)
+    return json.loads(f.read_text())
+
+
+@pytest.mark.update_check
+def test_platform_without_a_spare_slot_only_announces(clean, tmp_path):
+    """没有备用分区的平台（Flint 2，D153）：按自己的平台名取清单（主平台的 firmware.json 更新也不理），手动的和每天的检查都
+    报告有新固件；安装一律拒绝，什么都不写、不重启。界面写明要手动刷写、没有安装按钮。清单里是在线安装用的文件时不认"""
+    flint = "mediatek-filogic-glinet_gl-mt6000"
+    publish(tmp_path, BASE + 5)
+    m = publish_by_hand(tmp_path, flint, BASE + 1, ["sysupgrade"])
+    stop_privd()
+    (INFO / "firmware-platform").write_text(flint + "\n")
+    (INFO / "firmware-manual").touch()
+    sim("start-privd")
+    wait_state("protected", timeout=60)
+    assert privd_status()["firmware"] == {"version": version(BASE), "counter": BASE, "platform": flint, "manual": True}
+    r = check()
+    assert r["ok"], r
+    a = r["firmware_check"]["available"]
+    assert (a["counter"], a["version"], a["security"]) == (BASE + 1, m["version"], True), a
+    got = {c["kind"]: c for c in ctl("update-check", check=False)["update_check"]}
+    assert (got["firmware"]["outcome"], got["firmware"]["counter"]) == ("available", BASE + 1), got
+    r = install(m)
+    assert (r["ok"], r["error"]) == (False, "firmware_upgrade_unavailable"), r
+    assert calls() == [] and not privd_status().get("firmware_upgrade")
+    if ui_runner.HAVE:
+        for lang in ("zh", "en"):
+            r, _ = ui_flow("firmware_manual", lang, timeout=300)
+            assert (r["new_version"], r["security"], r["install"], r["overview"]) == (m["version"], True, False, True), r
+            assert r["title"] == ui_tr(lang, "firmware.manual_title").replace("{version}", m["version"]), r
+            assert len(r["steps"]) == 3 and "GL.iNet Flint 2 (GL-MT6000)" in r["steps"][1] and "{" not in "".join(r["steps"]), r
+    # 这个平台的清单写成了在线安装的两个文件：不认，不当成有新版本
+    publish_by_hand(tmp_path, flint, BASE + 2, ["kernel", "rootfs"])
+    r = check()
+    assert (r["ok"], r["error"]) == (False, "firmware_platform_mismatch"), r
+    # 反过来，能在线安装的设备不认只有 sysupgrade 镜像的清单
+    stop_privd()
+    set_info(BASE)
+    publish_by_hand(tmp_path, "x86-64-generic", BASE + 2, ["sysupgrade"])
+    for ext in ("", ".sig"):
+        (RELEASE / f"firmware-x86-64-generic.json{ext}").replace(RELEASE / f"firmware.json{ext}")
+    sim("start-privd")
+    wait_state("protected", timeout=60)
+    r = check()
+    assert (r["ok"], r["error"]) == (False, "firmware_platform_mismatch"), r
     assert_untouched()
 
 
