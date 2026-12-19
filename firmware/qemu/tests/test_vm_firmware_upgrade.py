@@ -21,7 +21,7 @@ privd 是手工启动、带测试参数的那个（和 test_vm_upgrade.py 一样
 /tmp/privd-test.log；重启用 /tmp/vm-reboot，先跑测试放的钩子再真的重启）；重启以后是新镜像里的 privd。检查和下载期间
 上联口全程抓包：只有入口的包。
 
-BIOS 和 UEFI 各跑一遍（VM_BOOT=efi，见 sim.sh；UEFI 下引导分区是 FAT）。结束时虚拟机重新从 N 的镜像、新的 TPM 开机
+BIOS 和 UEFI 各跑一遍（VM_BOOT=efi，见 sim.sh；UEFI 下引导分区是 FAT，检查它要装 dosfstools）。CI 只跑 BIOS 的。结束时虚拟机重新从 N 的镜像、新的 TPM 开机
 （和会话开始时一样），后面的测试模块照常从那里开始。
 """
 
@@ -1001,8 +1001,8 @@ def test_failed_new_system_power_cuts_and_duress(fw):
     back_on_old(vm, old, rolled_back=True, **kw)
     # 写根分区时断电。根分区写得快时（纯软件模拟下有时一两秒）每 0.5 秒读一次环境块赶不上 zero=新系统 那一段，
     # 读到的已经是写完的 try（UEFI 那一遍碰到过）：这一步把虚拟盘的写限到每秒 2 MB（根文件系统约 40 MB），
-    # 断电以后重新上电的 QEMU 没有这个限制
-    r = monitor("block_set_io_throttle virtio0 0 0 2097152 0 0 0")
+    # 断电以后重新上电的 QEMU 没有这个限制。disk0 是 sim.sh 的 vm_start 给盘起的名字
+    r = monitor("block_set_io_throttle disk0 0 0 2097152 0 0 0")
     assert "rror" not in r, r
     install()
     assert simconf.wait_until(lambda: grubenv(vm).get("zero") == new, timeout=300, interval=0.5), grubenv(vm)
