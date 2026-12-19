@@ -276,6 +276,19 @@ pub fn ipv6_addrs() -> Result<Vec<(String, std::net::Ipv6Addr)>> {
     Ok(parse_addrs(&run("ip", &["-6", "-o", "addr", "show"])?, "inet6"))
 }
 
+/// `ip -6 -o addr show` 的输出里，`dev` 上有没有一个能用的链路本地地址：过了重复地址检测（不带 tentative、dadfailed）
+pub fn link_local_ready(text: &str, dev: &str) -> bool {
+    text.lines().any(|l| {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let Some(i) = w.iter().position(|x| *x == "inet6") else { return false };
+        let name = i.checked_sub(1).and_then(|j| w.get(j)).and_then(|x| x.split('@').next());
+        let addr = w.get(i + 1).and_then(|a| a.split('/').next()?.parse::<std::net::Ipv6Addr>().ok());
+        name.map(|n| n.trim_end_matches(':')) == Some(dev)
+            && addr.is_some_and(|a| a.segments()[0] & 0xffc0 == 0xfe80)
+            && !w.iter().any(|x| *x == "tentative" || *x == "dadfailed")
+    })
+}
+
 fn parse_ipv4_addrs(text: &str) -> Vec<(String, std::net::Ipv4Addr)> {
     parse_addrs(text, "inet")
 }
@@ -507,6 +520,24 @@ pub fn wait_signal(set: &TermSignals) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn link_local_is_ready_only_after_dad() {
+        // ip-full 的 `ip -6 -o addr show`：重复地址检测期间带 tentative，失败了带 dadfailed
+        let tentative = "1: lo    inet6 ::1/128 scope host noprefixroute \\       valid_lft forever preferred_lft forever\n\
+            3: eth1    inet6 fe80::5054:ff:fe12:3456/64 scope link tentative \\       valid_lft forever preferred_lft forever\n";
+        assert!(!super::link_local_ready(tentative, "eth1"));
+        let failed = "3: eth1    inet6 fe80::5054:ff:fe12:3456/64 scope link tentative dadfailed \\       valid_lft forever\n";
+        assert!(!super::link_local_ready(failed, "eth1"));
+        let ready = "3: eth1    inet6 fe80::5054:ff:fe12:3456/64 scope link \\       valid_lft forever preferred_lft forever\n";
+        assert!(super::link_local_ready(ready, "eth1"));
+        // 别的口的、全局的地址不算；网卡名带 @对端 的也认
+        assert!(!super::link_local_ready(ready, "eth2"));
+        let global = "3: eth1    inet6 2001:db8:6::1c9/128 scope global dynamic noprefixroute \\       valid_lft 298sec\n";
+        assert!(!super::link_local_ready(global, "eth1"));
+        let veth = "7: eth1@if6    inet6 fe80::1/64 scope link \\       valid_lft forever preferred_lft forever\n";
+        assert!(super::link_local_ready(veth, "eth1"));
+    }
+
     #[test]
     fn nft_errors_keep_the_message_and_drop_the_echoed_input() {
         let e = "nft -f -: /dev/stdin:3:43-59: Error: Could not process rule: No such file or directory\n\

@@ -22,6 +22,9 @@ pub const WAIT: Duration = Duration::from_secs(20);
 const RELEASE_WAIT: Duration = Duration::from_millis(1500);
 /// 多久看一次
 const TICK: Duration = Duration::from_secs(1);
+/// 打开 IPv6 以后，最多等这么久让链路本地地址过了重复地址检测（内核默认 2 秒以内）再交给 netcfg 起 odhcp6c（发现 86）
+const LL_WAIT: Duration = Duration::from_secs(3);
+const LL_POLL: Duration = Duration::from_millis(100);
 /// NAT64 前缀变化最多多久应用一次（每次都要重启引擎；伪造的路由通告不能让引擎一直重启）
 const PREFIX_EVERY: Duration = Duration::from_secs(60);
 /// 按 RFC 7050 查 NAT64 前缀：打开 IPv6 以后这么久还没有 PREF64 才查；查到了以后多久再查一次（前缀可能换）；
@@ -669,13 +672,18 @@ impl Daemon {
         }
         // 先让 guard 放行（打开的口的邻居发现、DHCPv6；正在关的口还要发 release），再开 IPv6、交给 netcfg
         self.v6_sets();
+        let mut opened = Vec::new();
         for d in &ch.open {
             if self.lock().v6.on.contains(d) {
                 v6_sysctl_on(d);
+                opened.push(d.as_str());
             }
         }
         // 链路本地地址打开 IPv6 时就有了：马上放进 nd_src6，路由请求、组播侦听报告才出得去
         self.sync_uplink_src();
+        // 地址还在做重复地址检测时起 odhcp6c 的话，它的第一个路由请求发不出去（4 秒后才重发），DHCPv6 先拿到租约，
+        // 第一个路由通告后到；通告说有 DHCPv6 服务器、前缀又是新的，odhcp6c 放掉租约重新开始，wan6 掉一下又起来（发现 86）
+        wait_link_local(&opened);
         self.v6_netcfg();
         if ch.close.is_empty() {
             return;
@@ -936,6 +944,26 @@ fn v6_sysctl_on(dev: &str) {
         if let Err(e) = sys::sysctl(&format!("net.ipv6.conf.{dev}.{key}"), v) {
             log(format!("打开 {dev} 的 IPv6 时出错：{e}"));
         }
+    }
+}
+
+/// 等这些口都有一个过了重复地址检测的链路本地地址，最多 [`LL_WAIT`]。等不到的记一笔，照样往下走
+fn wait_link_local(devs: &[&str]) {
+    if devs.is_empty() {
+        return;
+    }
+    let start = Instant::now();
+    loop {
+        let text = sys::run("ip", &["-6", "-o", "addr", "show"]).unwrap_or_default();
+        let waiting: Vec<&str> = devs.iter().copied().filter(|d| !sys::link_local_ready(&text, d)).collect();
+        if waiting.is_empty() {
+            return;
+        }
+        if start.elapsed() >= LL_WAIT {
+            log(format!("上联口 {} 的链路本地地址 {} 秒还不能用，照样起 DHCPv6", waiting.join("、"), LL_WAIT.as_secs()));
+            return;
+        }
+        std::thread::sleep(LL_POLL);
     }
 }
 

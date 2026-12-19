@@ -278,7 +278,7 @@ def ctrl_summary(path: Path, router_mac: str, limit: int = 60) -> list[str]:
 
 
 def report_wan6_bounce(vm) -> None:
-    """发现 86 还没查清：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
+    """发现 86（第十八轮查清，已改，等 CI 确认）：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
     放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 自己默认的日志级别
     不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK，路由通告和 DHCPv6 报文来自 CTRL 的抓包。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
     up = "Interface 'wan6' is now up"
@@ -292,6 +292,12 @@ def report_wan6_bounce(vm) -> None:
     except Exception as e:  # noqa: BLE001 只是线索，出错不影响测试
         warnings.warn(f"发现 86：读 logread 失败：{e!r}", stacklevel=1)
         return
+    # 改了以后（privd 等链路本地地址能用了再起 odhcp6c）：odhcp6c 起来时发路由请求不该再失败。没掉、却又失败了，
+    # 说明等的那一步没起作用、只是这次碰巧没掉，也记一条
+    rs_failed = [ln for ln in win if "Failed to send RS" in ln or "Failed to send SOLICIT" in ln]
+    if rs_failed and not any("wan6" in ln and "has lost the connection" in ln for ln in win):
+        warnings.warn("发现 86：wan6 没有掉，但 odhcp6c 起来时路由请求或 SOLICIT 发不出去：\n" + "\n".join(win[:40]),
+                      stacklevel=1)
     if any("wan6" in ln and "has lost the connection" in ln for ln in win):
         msg = "发现 86：wan6 第一次起来以后掉过又起来，日志：\n" + "\n".join(win)
         if "pcap" in CTRL:

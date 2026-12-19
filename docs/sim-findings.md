@@ -1489,12 +1489,12 @@ D70 让 sing-box 不持有 CAP_NET_ADMIN：privd 建好属于引擎用户的持�
 
 **改法**：guard 的 output 链在放行 tun-out 以前加一条 `oifname "tun-out" fib saddr . oif type != local drop`：进隧道的包，源地址也必须是 tun-out 自己的地址，和发现 26 上联口的那条一样。本机经 tun-out 发的正常的包（引擎的系统协议栈回给手机的包等）源地址是 tun-out 自己的 172.19.0.1、fdfe:dcba:9876::1，照样放行。
 
-## 发现 86：只给 IPv6 的上联刚接通 6–9 秒后，wan6 掉一下又马上起来，privd 短暂断网保护、多重启一次引擎（公开仓库的 CI 第七、八、十轮看到；原因查到一半）
+## 发现 86：只给 IPv6 的上联刚接通 6–9 秒后，wan6 掉一下又马上起来，privd 短暂断网保护、多重启一次引擎（公开仓库的 CI 第七轮起看到，第十八轮查清；已改，等 CI 确认）
 
 **现象**：虚拟机测试里路由器换到只给 IPv6 的运营商（D115）：netifd 记"wan6 is now up"，privd 因为上联口从 IPv4 换成 IPv6 重启引擎，地址族变了再重启一次，然后已保护。6–9 秒后 netifd 在同一秒里先记"wan6 has lost the connection"、再记"is now up"，privd 记"eth1 的 IPv6 地址 3 个 → 1 个"（上联口没有地址了：断网保护中）、"1 个 → 3 个"和"上联口换了地址，重启引擎"。第七轮 03:54:35 起来、03:54:41 掉，第八轮 06:55:42、06:55:51，第十轮 07:51:30、07:51:38。第七轮这一下发生在 DNS64 那项测试开始以前 8 秒，所以和那项测试让运营商重新加载 odhcpd 无关。
 
 **已经知道的**：
-- 同一秒里先拆后装，只有 odhcp6c 的 `bound` 事件会这样：上游的 dhcpv6.script 收到 `bound` 时先 `teardown_interface` 再 `setup_interface`（固件只改了交给 netifd 的地址不标记 offlink 那一处，见 `firmware/build.sh`）。wan6 刚起来时 odhcp6c 发 RS 和 SOLICIT 都失败了（"Address not available"：链路本地地址还在做重复地址检测），多半是先按路由通告起来、DHCPv6 过几秒才拿到租约，这时发 `bound`。还没有在 odhcp6c 自己的日志里确认。
+- 同一秒里先拆后装，只有 odhcp6c 的 `bound` 事件会这样：上游的 dhcpv6.script 收到 `bound` 时先 `teardown_interface` 再 `setup_interface`（固件只改了交给 netifd 的地址不标记 offlink 那一处，见 `firmware/build.sh`）。wan6 刚起来时 odhcp6c 发 RS 和 SOLICIT 都失败了（"Address not available"：链路本地地址还在做重复地址检测），多半是先按路由通告起来、DHCPv6 过几秒才拿到租约，这时发 `bound`。还没有在 odhcp6c 自己的日志里确认。（这个猜测不对：顺序反过来，见第十八轮。）
 - privd 只在原来的某个全局地址没了时才重启（拿回同一组地址不重启，`UplinkSrc::replaces`），所以装回来的地址和原来的不完全一样。哪个变了、为什么，CI 的日志里看不出（privd 不记上联口的 IPv6 地址，§6.10）。
 - 影响：只给 IPv6 的上联（20 秒拿不到 IPv4 才打开 IPv6）刚接通时，多一次几秒的断网保护和引擎重启。不泄漏：断网保护期间本来就不通。有 IPv4 的上联不打开 IPv6，不受影响。
 
@@ -1520,7 +1520,21 @@ D70 让 sing-box 不持有 CAP_NET_ADMIN：privd 建好属于引擎用户的持�
 - 不管哪种，都是 odhcp6c 和 dhcpv6.script 的行为，真实的只给 IPv6 的网络（DHCPv6 加路由通告）上也会有。改的话在固件里改 dhcpv6.script（`patch_dhcpv6` 已经改着一行），不在 privd 里压掉地址变化（上联口没地址时断网是安全上的要求）。
 - 第十七轮以后：v6vm 期间在宿主机这一侧抓路由器和这台运营商之间的路由请求、通告和 DHCPv6（`CTRL_BPF`），掉一下时把这些报文的时间、类型、通告的标志和前缀数、地址的生存期放进同一条警告（不打印地址）。看清是哪一种再改，改之前这条仍然只是警告。
 
-**还没做的**：在开发机的虚拟机上接通只给 IPv6 的上联，打开 odhcp6c 的详细日志，看事件的顺序和前后的地址。查清以后再决定 privd 要不要等 DHCPv6 定下来再算接通。测试这边，`test_dns64_when_pref64_goes_away` 先等上联口的地址 15 秒没有变过再记引擎的进程号，不再撞上这一下。开发机的内核没有 IPv6，在这里接不通只给 IPv6 的上联，所以先让 CI 试着留下线索：`uplink_settled` 等过这一下以后（后面的测试有意让 wan6 掉之前），如果 wan6 第一次起来以后掉过又起来，把那前后 odhcp6c、netifd 和 privd 记的上联的事放进一条警告（pytest 输出末尾的 warnings summary），测试照常通过。odhcp6c 只有它默认的日志级别记下的那些（以前几轮看到过它发 RS 失败的行），不一定够看清 `bound` 的时机。
+**第十八轮**（快照 19，抓包第一次出现）。虚拟机的时钟比宿主机慢约 2 秒（从 RS 4 秒重发一次、钩子记的生存期推出来），下面都按宿主机的时间（虚拟机日志里的时间加 2 秒）：
+- 04:40:29 privd 打开 IPv6，odhcp6c 起来，事件 `started`；发 RS 失败（"Address not available"），04:40:30 发 SOLICIT 也失败。运营商 04:40:28.774 发过一个周期性的路由通告，那时这个口的 IPv6 还关着，没收到。
+- 04:40:30.978 SOLICIT 发出去了，同一毫秒里 ADVERTISE、REQUEST、REPLY（地址生存期 300）：odhcp6c 拿到租约，`bound` 的脚本按 `script_sync_delay` 先等 10 秒。
+- 04:40:33.053 4 秒后重发的 RS 发出去，运营商马上回路由通告（M=0、O=1，一个前缀）：这是 odhcp6c 收到的第一个路由通告。1 毫秒后路由器发 RELEASE：前缀变多了、O=1 说有 DHCPv6 服务器，odhcp6c 重新开始。
+- 同一刻钩子记下 `unbound`（只有路由通告的地址）和 `bound`（DHCPv6 的地址生存期 298：04:40:30.98 那份租约过了 2 秒），netifd "wan6 is now up"，privd 1 → 3 个地址。这个 `bound` 不是新租约的：路由通告先触发 `ra-updated`，它杀掉正在等 10 秒的 `bound` 脚本，`script_call` 留着上一个动作名 `bound`，马上跑；紧接着重新开始时的 `unbound` 给这个刚 fork 的子进程发 SIGTERM，子进程还没把 SIGTERM 改回默认处理（继承来的处理函数只记一个标志），没有被杀，两个脚本一起跑完。这一段是按源代码推断的，时间和生存期对得上。
+- 04:40:34.051 新的 SOLICIT，04:40:35.105 REQUEST、REPLY（300，同一个地址）。这时没有脚本在跑，`bound` 等 10 秒：04:40:45 钩子记 `bound`（生存期 290 = 300 − 10），同一秒 netifd "has lost the connection"、"is now up"，privd 3 → 1 → 3（虚拟机日志里是 04:40:43）。
+- 所以是重新开始 DHCPv6（第十七轮写的第一种）。第十七轮对第一个 `bound` 的推断（"没有跑完，重新开始后的 `bound` 碰上 `unbound` 的脚本"）不对：先跑的那个 `bound` 是旧租约的（`ra-updated` 留着动作名），掉一下的是重新拿到租约以后的 `bound`，dhcpv6.script 先拆后装。
+- 起因在 privd：打开 IPv6（`disable_ipv6=0`）和交给 netcfg 在同一刻，链路本地地址还在做重复地址检测，odhcp6c 的第一个 RS 发不出去，下一个要等 4 秒；SOLICIT 1 秒后就重发，于是租约先到、路由通告后到。每次打开 IPv6 都是这样，所以每轮都有。
+
+**改法**（D145）：privd 打开 IPv6、设好 sysctl 以后，等这个口有一个过了重复地址检测的链路本地地址（`ip -6 -o addr show` 里不带 tentative、dadfailed），最多 3 秒（内核默认 2 秒以内），再交给 netcfg 起 odhcp6c；等不到的记一笔照样往下走。odhcp6c 起来时第一个 RS 就发得出去，路由通告（运营商一般马上回）比租约先到（第一个 SOLICIT 先随机等最多 1 秒）：前缀变多时还没有租约，重新开始不发 `unbound`、不发 RELEASE，wan6 只起来一次。
+- 没有改 dhcpv6.script：重新开始时 `unbound` 照样拆，只让 `bound` 不拆的话，掉一下只是换个时候（这一轮那个留着动作名的 `bound` 要是被杀掉了，wan6 会到 04:40:45 才第一次起来）。也不在 privd 里压掉地址变化（上联口没地址时断网是安全上的要求）。
+- 仍会掉一下的情况：运营商回路由通告比整个 DHCPv6 交换还慢，或者以后前缀真的变了。那时和普通 OpenWrt 一样，privd 照样断网保护。
+- 单元测试 `sys::tests::link_local_is_ready_only_after_dad`。开发机的内核没有 IPv6，等的这一步只有 CI 的虚拟机跑得到。虚拟机测试的警告留着：掉了照旧记；没掉、但 odhcp6c 起来时 RS 或 SOLICIT 还是发不出去，也记一条（等的那一步没起作用、只是碰巧没掉）。连着几轮没有这条警告，再把它改成断言。
+
+**还没做的**：CI 确认（上面）。测试这边，`test_dns64_when_pref64_goes_away` 先等上联口的地址 15 秒没有变过再记引擎的进程号，这个留着（掉一下时照样有用）。
 
 ## 发现 87：WiFi 上联断了 30 秒以后扫描，扫描期间网络回来、已经连上，privd 照扫描的结果把刚连上的上联断开（公开仓库的 CI 第十一轮发现；已改）
 
@@ -1606,10 +1620,11 @@ OpenConnect 线路上、解析器正常时，新名字 0.01 秒就通，同时�
 
 **改法**（D144）：output 链在"其他进程出不了上联口"之前加四条：连接跟踪里已经建立的连接上原始方向的、只带 RST 的包，目的在 `sb_entry`、`xr_entry`、`sb_entry6`、`xr_entry6` 里，放行。这些连接只能是引擎、Xray 建的（别的进程的 SYN 出不去），内核发的 RST 不带数据，不多告诉服务器什么。TIME_WAIT 的 ACK、重发的 FIN 仍然丢掉（不影响新连接）。
 
-- 新测试 `test_failclosed.py::test_kernel_reset_reaches_the_entry`（在临时命名空间里，不碰模拟环境正在用的 guard）：`closed`（没有套接字时回的 RST）改之前失败、改之后通过；`reused_port`（同一个源端口再连）在 6.18 上改之前也通过，在 6.12 之前的内核上管着这一种。
+- 新测试 `test_failclosed.py::test_kernel_reset_reaches_the_entry`（在临时命名空间里，不碰模拟环境正在用的 guard）：`closed`（没有套接字时回的 RST）改之前失败、改之后通过；`reused_port`（同一个源端口再连）在 6.18 上改之前也通过，在 6.18 以前的内核（例如 6.12）上管着挑战 ACK 那一种。
 - `privd/tests/nft_apply.rs` 核对新规则在 nftables 1.0.9 和 1.1.6 上都能加载、列出。
 - 模拟环境整套（新的 guard）：602 个通过、10 个跳过（开发机的内核没有 IPv6 的 9 个，WireGuard 的重复测量），1 小时 35 分；各项的抓包检查都没有报泄漏。开发机上另用 Ubuntu 的 nftables 1.1.6 在临时命名空间里加载过 guard.nft。
 - 6.12 上挑战 ACK 那一种只有 CI 的虚拟机测得到，而且要碰上端口重用，不是每轮都有；之后几轮看 `test_vm_sub_update.py` 还会不会这样失败。
+- CI 第十八轮（快照 19）：新测试的两个用例在运行机的内核上都通过（运行机的内核版本日志里没有）；`nft_apply` 用运行机的 nftables 1.0.9 和镜像里的 1.1.6 加载、列出新规则都通过；`test_https_subscription_applies_automatically` 通过。
 
 ## D93、D94 的验收（HEAD 33a7c8f，2026-11-30；验收的人自己重跑）
 
@@ -2737,6 +2752,12 @@ CI 在这以前停了一段时间。公开仓库的第一个提交触发了三�
 
 - 模拟环境的任务没有跑：快照 18 只改了虚拟机测试和文档，模拟环境的工作流按路径不触发。
 - 虚拟机：120 个通过、1 个失败、7 个跳过。失败的是 `test_vm_sub_update.py::test_https_subscription_applies_automatically`：订阅自动更新解析订阅地址失败，原因是引擎连入口的一次握手卡了 5 秒，路由器回的 RST 被 guard 丢了（发现 90，已改）。发现 86 的警告第一次带上事件钩子的记录：掉一下的是第二次 `bound`（见发现 86 第十七轮）；v6vm 写、删钩子都没出错，IPv6 的测试都通过。
+- WiFi 5 个都通过。
+
+第十八轮（快照 19）：
+
+- 模拟环境：611 个通过、1 个按设计跳过（WireGuard 的重复测量），没有失败，1 小时 35 分。发现 90 的新测试 `test_kernel_reset_reaches_the_entry` 两个用例在运行机上都通过，`nft_apply` 用 nftables 1.0.9 加载新规则通过。
+- 虚拟机：121 个通过、7 个跳过。`nft_apply` 用镜像里的 nftables 1.1.6 加载新规则通过；第十七轮失败的 `test_https_subscription_applies_automatically` 通过。发现 86 的警告第一次带上抓包：是 odhcp6c 重新开始 DHCPv6（路由通告在租约之后才到），见发现 86 第十八轮，已改（D145）。
 - WiFi 5 个都通过。
 
 ## 引擎换到 sing-box 1.14.10（2026-12-19，实现的人自己跑）
