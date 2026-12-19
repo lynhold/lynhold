@@ -161,6 +161,20 @@ sudo WG_REPEAT=60 WG_REPEAT_MODE=restart WG_REPEAT_TARGET=far WG_REPEAT_VPSA_BIN
 模型和失败分类：`python3 sim/wg_repeat_model.py <JSONL 去掉 .jsonl 的路径>` 按这次测量自己的时间顺序回放，给出该有几次失败的均值和
 90% 区间，并逐条核对每一次失败（需要 `WG_REPEAT_VPSA_LOG=info` 留下的 VPS-A 日志；目标是 `site` 时加 `--overlap`）。
 
+## 重复测量：握手的时延差（发现 98）
+
+`sim/tests/test_rtt_gap.py` 平时跳过；设了 `RTT_GAP=<每条线路连几次>` 才运行。它给各段路加上延迟，手机逐条线路按 IP、按域名连
+`far.test` 上专用的 TLS 网站，在网站和 ISP 两处抓包，量两件事：网站看到的 TCP 握手和 TLS 握手差多少，ISP 看到的服务器确认和回应的数据差多少。
+要内核带 `sch_netem` 和 `wireguard`（测试自己在两台 VPS 上建内核 WireGuard 的服务端），还要 `wg` 命令；缺了就跳过。
+每条 20 次、全部 5 个场景，在软件模拟的虚拟机里约 40 分钟。
+
+```bash
+sudo RTT_GAP=20 RTT_GAP_OUT=/tmp/rtt python3 -m pytest sim/tests/test_rtt_gap.py -s -p no:cacheprovider
+```
+
+`RTT_GAP_SCENES="base"` 只跑其中几个场景（不加延迟的 `none` 总要跑，别的都减掉它）。抓包留在 `RTT_GAP_OUT`，`python3 sim/tests/test_rtt_gap.py <目录>` 重新算一遍。
+断言：网站一侧 TLS 比 TCP 慢多少、TCP 比 ping 慢多少，和按路径算的相差都在 20 毫秒以内。
+
 ## 故障注入（一次性的手工核对）
 
 有些出错的路径在正常的内核上触发不了，用故意出错的引擎核对一次。`sim/faults/` 里的补丁只由

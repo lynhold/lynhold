@@ -18,16 +18,16 @@ This page explains what this device protects, what each party can see, and which
 
 | Who | Can see | Cannot see |
 |---|---|---|
-| ISP | The connection between your home and the entry server, the traffic volume and timing | The websites you visit and their content |
+| ISP | The connection between your home and the entry server, the traffic volume and timing; [connection latency](#connection-latency-can-show-that-you-use-a-proxy) can show that you use a proxy | The websites you visit and their content |
 | The modem and its management app | One device (this device) | The phones and computers in your home that are connected to this device |
 | Entry server | The public IP of your home; with a single hop, also the websites you visit | With multiple hops: the websites you visit and their content |
 | Exit server | The websites you visit, and content that HTTPS does not encrypt | With multiple hops: the public IP of your home |
-| Website | Exit IP | The public IP of your home |
+| Website | Exit IP; [connection latency](#connection-latency-can-show-that-you-use-a-proxy) can show that you use a proxy | The public IP of your home |
 | Public WiFi operator (while the login window is open) | The sites and services that the signing-in device connects to; the device's login check | Traffic of other devices; traffic after the window closes |
 
 Notes:
 
-- Whether your ISP can recognize that you use a proxy depends on the entry protocol. VLESS + REALITY and Hysteria2 with obfuscation enabled are harder to identify. Shadowsocks, WireGuard and VMess without TLS are easy to identify when they serve as the entry, and the line then shows **The entry protocol is easy for an ISP to identify.**
+- Whether your ISP can recognize from protocol features that you use a proxy depends on the entry protocol (latency is another way; see [Connection latency](#connection-latency-can-show-that-you-use-a-proxy)). VLESS + REALITY and Hysteria2 with obfuscation enabled are harder to identify. Shadowsocks, WireGuard and VMess without TLS are easy to identify when they serve as the entry, and the line then shows **The entry protocol is easy for an ISP to identify.**
 - The exit server can see unencrypted content. Use HTTPS when you visit websites.
 - When you are the only user of the exit IP (for example, with your own server), websites can attribute all visits from this IP to the same person. An exit that many people share prevents this attribution; see [Add a shared exit](lines.md#add-a-shared-exit).
 - When a node is relayed through a CDN, the CDN takes the role of the hop that it is part of. As the entry, it sees the public IP of your home. As the exit, it sees the websites you visit. The device treats nodes with ECH, and nodes with the WebSocket, gRPC or HTTPUpgrade transport whose address differs from their server name (SNI), as relayed through a CDN: when such a node is the single hop or the last hop, the line shows **Note · Relayed through a CDN: the CDN can see your destinations. To hide them from the CDN, add another hop after this node.** For other nodes, ask the provider whether a CDN is involved.
@@ -44,6 +44,34 @@ For details, see [Lines](lines.md#single-hop-and-multi-hop).
 ## Traffic timing correlation
 
 Someone who observes both the entry and the exit at the same time (for example, an agency that can monitor large parts of the network) can compare the timing and volume of the traffic at both ends and link you to the websites you visit. Encryption and multi-hop cannot eliminate this correlation.
+
+## Connection latency can show that you use a proxy
+
+Encryption hides content. It cannot hide timing. When a phone opens a website, it first sets up a TCP connection and then performs the TLS handshake. Each needs one round trip. With direct access, both take about the same time. Through a proxy, the exit server answers the first one in place of the phone, while the second one travels all the way to the phone and back, so it is noticeably slower.
+
+Both websites and your ISP can measure this difference. It shows only that you use a proxy and roughly how far away you are. A website cannot derive the public IP of your home from it, and your ISP cannot derive the websites you visit.
+
+**On the website side**, the difference is about the round-trip time from your home through every hop to the exit. The farther the servers and the more hops, the larger the difference. Changing the proxy protocol has no effect on it; what matters is the type of the last hop:
+
+| Last hop | Difference between the two round trips |
+|---|---|
+| Proxy protocols such as Shadowsocks, VLESS and Hysteria2 | Yes |
+| WireGuard, where a proxy program such as sing-box handles the connections on the server | Yes |
+| WireGuard, where the server only forwards packets (usually the case when it is set up with `wg-quick`) | No |
+
+Measured in a simulated environment, on a 2-hop line with a round trip of 180 milliseconds from the home to the exit, the difference was about 180 milliseconds with the first two types of last hop and about 0 with the third.
+
+The third type still leaves another trace: a website can ping the exit IP, and the result is much shorter than the round trip of the connection. Turning off ping replies on the exit server makes the measurement harder, but other methods remain.
+
+**On the ISP side**, the entry server confirms quickly that it received the data, while the reply from the website arrives much later. The difference is about one to three times the round-trip time from the entry server to the website: the farther the entry is from the servers behind it and from the website, the larger the difference. Hysteria2 with obfuscation shows it too. VLESS + REALITY has one more: the server first connects to the borrowed website and only then answers the handshake, so the farther apart the two are, the slower the answer.
+
+Ways to reduce the difference:
+
+- If you are concerned about websites: use WireGuard on a server that only forwards packets as the last hop, and keep VLESS + REALITY or Hysteria2 with obfuscation as hop 1.
+- If you are concerned about your ISP: choose an entry server that is close to the servers behind it.
+- When you set up VLESS + REALITY yourself, borrow a website that is close to the server.
+
+These methods only reduce the difference. This device cannot remove it, because the server is the one that answers first. Websites also have other ways to tell, for example that the exit IP belongs to a data center.
 
 ## Matters you need to handle yourself
 
