@@ -153,6 +153,9 @@ fn nft_accepts_generated_set_scripts() {
         "oifname @uplink6_ifaces meta mark @wg_marks ip6 daddr . meta l4proto . th dport @wg_entry6 accept",
         "oifname @wg_ifaces meta skuid 1001 accept",
         "oifname @wg_ifaces masquerade",
+        // 内核替引擎的连接发的 RST（D144）
+        "ct direction original ct state established ip daddr",
+        "ct direction original ct state established ip6 daddr",
     ] {
         assert!(text.contains(want), "规则集里没有「{want}」：\n{text}");
     }

@@ -245,6 +245,14 @@ table inet guard {
     # 内核里的 WireGuard 发的加密包（D137）：带 FwMark 的标记、发往在用的内核节点的对端
     oifname @uplink_ifaces meta mark @wg_marks ip daddr . meta l4proto . th dport @wg_entry accept
     oifname @uplink6_ifaces meta mark @wg_marks ip6 daddr . meta l4proto . th dport @wg_entry6 accept
+    # 内核替引擎、Xray 的连接发的 RST（D144，docs/sim-findings.md 发现 90）：没有进程身份（套接字已经关了；
+    # 6.12 的内核回挑战 ACK 的 RST 也是），上面按用户放行的规则都匹配不上。只放行连接跟踪里已经建立的连接上
+    # 原始方向的、只带 RST 的包，目的在 sb_entry、xr_entry 里（这些连接只能是引擎、Xray 建的）。
+    # 丢掉它们的话，服务器那边的旧连接一直开着，路由器换同一个源端口再连时，握手卡到服务器清掉旧连接为止
+    oifname @uplink_ifaces tcp flags & (fin | syn | rst) == rst ct direction original ct state established ip daddr . meta l4proto . th dport @sb_entry accept
+    oifname @uplink_ifaces tcp flags & (fin | syn | rst) == rst ct direction original ct state established ip daddr . meta l4proto . th dport @xr_entry accept
+    oifname @uplink6_ifaces tcp flags & (fin | syn | rst) == rst ct direction original ct state established ip6 daddr . meta l4proto . th dport @sb_entry6 accept
+    oifname @uplink6_ifaces tcp flags & (fin | syn | rst) == rst ct direction original ct state established ip6 daddr . meta l4proto . th dport @xr_entry6 accept
     oifname @uplink_ifaces drop
     # 引擎经内核节点的接口出去（绑定网卡的 direct 出站，D137）；别的用户（root 也一样）都不能经这些接口发包
     oifname @wg_ifaces meta skuid $UID_SINGBOX accept

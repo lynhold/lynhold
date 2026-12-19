@@ -132,14 +132,15 @@ def nd_v6(vm) -> str:
 
 
 @contextlib.contextmanager
-def v6_capture():
-    """抓路由器上联口和这台运营商之间的全部帧（ms-router 里的 vtap6l）。模拟环境的 uplink_capture 抓的是 ISP 那一头，
-    isp6 on 以后那里只看得到这台运营商自己"""
+def v6_capture(bpf: str | None = None):
+    """抓路由器上联口和这台运营商之间的全部帧（ms-router 里的 vtap6l；`bpf` 给了就只抓这些）。模拟环境的
+    uplink_capture 抓的是 ISP 那一头，isp6 on 以后那里只看得到这台运营商自己"""
     fd, path = tempfile.mkstemp(suffix=".pcap", dir=str(RUN_DIR))
     os.close(fd)
     os.chmod(path, 0o666)
     proc = subprocess.Popen(
-        ["ip", "netns", "exec", "ms-router", "tcpdump", "-i", "vtap6l", "--immediate-mode", "-U", "-n", "-w", path],
+        ["ip", "netns", "exec", "ms-router", "tcpdump", "-i", "vtap6l", "--immediate-mode", "-U", "-n", "-w", path,
+         *([bpf] if bpf else [])],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     assert proc.stderr is not None
     seen = []
@@ -227,12 +228,59 @@ def wait_v6(vm, want: str = "ipv6_nat64", timeout: float = 240) -> None:
 # 这个文件，v6vm 收尾时删掉。privd 的日志（assert_log_private 查的）不带这一行
 EVENT_HOOK = "/etc/odhcp6c.user.d/99-test-events"
 EVENT_LINE = 'logger -t odhcp6c-event "$1 $2 addr=$ADDRESSES ra=$RA_ADDRESSES pfx=$PREFIXES"'
+# 同样是发现 86 的线索：v6vm 期间一直抓路由器和这台运营商之间的路由请求、路由通告和 DHCPv6（宿主机这一侧），
+# 看掉一下的那一刻有没有重新开始 DHCPv6（RELEASE、SOLICIT）、前面有没有收到路由通告。镜像里的 odhcp6c 默认的日志
+# 级别不记这些，wan6 又是 netcfg 临时建的，测试改不了它的日志级别
+CTRL_BPF = "(icmp6 and (ip6[40] == 133 or ip6[40] == 134)) or udp port 546 or udp port 547"
+CTRL: dict[str, Path] = {}
+
+
+def ctrl_summary(path: Path, router_mac: str, limit: int = 60) -> list[str]:
+    """抓到的路由请求、通告和 DHCPv6，从第一个算起 60 秒里的，一行一个：宿主机的 UTC 时间、谁发的、什么报文、
+    通告的标志和前缀数、DHCPv6 的地址的两个生存期（不打印地址）"""
+    import datetime
+
+    from scapy.all import UDP, Ether, ICMPv6ND_RA, ICMPv6ND_RS, ICMPv6NDOptPrefixInfo, rdpcap
+    from scapy.layers.dhcp6 import DHCP6OptIAAddress
+
+    out: list[str] = []
+    t0 = None
+    for p in rdpcap(str(path)):
+        t = float(p.time)
+        t0 = t if t0 is None else t0
+        if t - t0 > 60 or len(out) >= limit:
+            break
+        who = "路由器" if p.haslayer(Ether) and p[Ether].src.lower() == router_mac.lower() else "运营商"
+        when = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3]
+        if p.haslayer(ICMPv6ND_RS):
+            what = "RS"
+        elif p.haslayer(ICMPv6ND_RA):
+            ra = p[ICMPv6ND_RA]
+            n, q = 0, p
+            while q is not None and q.haslayer(ICMPv6NDOptPrefixInfo):
+                n += 1
+                q = q[ICMPv6NDOptPrefixInfo].payload
+            what = f"RA M={ra.M} O={ra.O} 生存期 {ra.routerlifetime} 前缀 {n} 个"
+        elif p.haslayer(UDP):
+            what = type(p[UDP].payload).__name__
+            q = p
+            lft = []
+            while q is not None and q.haslayer(DHCP6OptIAAddress):
+                a = q[DHCP6OptIAAddress]
+                lft.append(f"{a.preflft}/{a.validlft}")
+                q = a.payload
+            if lft:
+                what += " 地址生存期 " + " ".join(lft)
+        else:
+            continue
+        out.append(f"{when} {who} {what}")
+    return out
 
 
 def report_wan6_bounce(vm) -> None:
     """发现 86 还没查清：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
     放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 自己默认的日志级别
-    不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
+    不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK，路由通告和 DHCPv6 报文来自 CTRL 的抓包。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
     up = "Interface 'wan6' is now up"
     try:
         lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 1500").splitlines()
@@ -245,7 +293,14 @@ def report_wan6_bounce(vm) -> None:
         warnings.warn(f"发现 86：读 logread 失败：{e!r}", stacklevel=1)
         return
     if any("wan6" in ln and "has lost the connection" in ln for ln in win):
-        warnings.warn("发现 86：wan6 第一次起来以后掉过又起来，日志：\n" + "\n".join(win), stacklevel=1)
+        msg = "发现 86：wan6 第一次起来以后掉过又起来，日志：\n" + "\n".join(win)
+        if "pcap" in CTRL:
+            try:
+                msg += "\n路由请求、通告和 DHCPv6（宿主机的 UTC 时间）：\n" + "\n".join(
+                    ctrl_summary(CTRL["pcap"], vm.wan_mac))
+            except Exception as e:  # noqa: BLE001 只是线索
+                msg += f"\n读抓包失败：{e!r}"
+        warnings.warn(msg, stacklevel=1)
 
 
 def leave_isp6(vm) -> None:
@@ -283,8 +338,11 @@ def v6vm(vm):
     vm.sh(f"printf '%s\\n' {shlex.quote(EVENT_LINE)} > {EVENT_HOOK}")
     try:
         isp6("on")
-        yield vm
+        with v6_capture(CTRL_BPF) as ctrl:
+            CTRL["pcap"] = ctrl
+            yield vm
     finally:
+        CTRL.pop("pcap", None)
         vm.rc(f"rm -f {EVENT_HOOK}")
         leave_isp6(vm)
 

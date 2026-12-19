@@ -172,6 +172,114 @@ def test_engine_uid_only_reaches_whitelist():
     assert_no_leak(cap)
 
 
+# 内核替引擎的连接发的 RST（D144，docs/sim-findings.md 发现 90）。在两个临时的网络命名空间里做（不碰模拟环境里
+# 正在用的 guard）：一个加载仓库里的 guard/guard.nft、像路由器的上联口那样填好集合，一个当入口服务器。
+# 服务器那边先丢掉引擎的连接关掉时发的 RST，让服务器以为连接还开着（断电重启、引擎被杀、RST 半路丢了时都这样）
+_RST_SERVER = r"""
+import os, socket, sys, time
+case, flag = sys.argv[1], sys.argv[2]
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("10.77.0.2", 9000)); s.listen(8)
+open(flag + ".ready", "w").close()
+c, _ = s.accept()
+while not os.path.exists(flag + ".go"):
+    time.sleep(0.02)
+if case == "closed":
+    c.settimeout(2)
+    try:
+        c.send(b"x"); print("data", c.recv(10), flush=True)
+    except OSError as e:
+        print(type(e).__name__, flush=True)
+else:
+    time.sleep(4)
+"""
+
+_RST_CLIENT = r"""
+import socket, struct, sys, time
+mode, port = sys.argv[1], int(sys.argv[2])
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("10.77.0.1", port)); s.settimeout(3)
+t = time.monotonic()
+try:
+    s.connect(("10.77.0.2", 9000))
+except OSError as e:
+    print(f"failed {time.monotonic() - t:.3f} {type(e).__name__}", flush=True); sys.exit(1)
+print(f"connected {time.monotonic() - t:.3f}", flush=True)
+if mode == "abort":
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+s.close()
+"""
+
+
+@pytest.mark.parametrize("case", ["closed", "reused_port"])
+def test_kernel_reset_reaches_the_entry(case):
+    """引擎这边已经关掉、服务器那边还开着的连接，内核替它回的 RST 要能发到入口（D144）：
+    - closed：服务器往这条连接发数据，路由器上没有这个套接字了，内核回 RST（没有进程身份，哪个版本的内核都一样）。
+      丢掉的话服务器一直等着，连接要过很久才清掉。
+    - reused_port：引擎又用同一个源端口连同一个入口，服务器回挑战 ACK，内核回 RST 让服务器清掉旧连接、马上重发 SYN。
+      6.12 的内核（OpenWrt 25.12）发这个 RST 不带进程身份，丢掉的话握手卡到服务器自己清掉旧连接为止（CI 第十七轮
+      的虚拟机里拉订阅时卡了 5 秒、解析失败）。开发机 6.18 的内核带着引擎的身份，改之前也能过"""
+    tag = f"rst{os.getpid()}"
+    c, s = f"{tag}c", f"{tag}s"
+    flag = str(RUN_DIR / tag)
+    guard_dir = str(SIM_DIR.parent / "guard")
+    port = 40101 if case == "closed" else 40102
+
+    def run(*args, check=True, timeout=30):
+        return subprocess.run(args, check=check, timeout=timeout, capture_output=True, text=True)
+
+    def as_engine(*args):
+        return run("ip", "netns", "exec", c, "setpriv", "--reuid=1001", "--regid=1001", "--clear-groups",
+                   "python3", "-I", "-c", _RST_CLIENT, *args, check=False)
+
+    server = None
+    try:
+        run("ip", "netns", "add", c)
+        run("ip", "netns", "add", s)
+        run("ip", "-n", c, "link", "add", "eth0", "type", "veth", "peer", "name", "s0", "netns", s)
+        run("ip", "-n", c, "addr", "add", "10.77.0.1/24", "dev", "eth0")
+        run("ip", "-n", s, "addr", "add", "10.77.0.2/24", "dev", "s0")
+        for n, dev in ((c, "eth0"), (s, "s0")):
+            run("ip", "-n", n, "link", "set", "lo", "up")
+            run("ip", "-n", n, "link", "set", dev, "up")
+        run("ip", "netns", "exec", c, "nft", "-I", guard_dir, "-f", f"{guard_dir}/guard.nft")
+        sets = ('add element inet guard uplink_ifaces { "eth0" }\n'
+                "add element inet guard sb_entry { 10.77.0.2 . tcp . 9000 }\n"
+                "add element netdev guard_nd nd_entry { 10.77.0.2 . tcp . 9000 }\n"
+                'add element netdev guard_nd nd_src { 10.77.0.1 . "eth0" }\n')
+        subprocess.run(["ip", "netns", "exec", c, "nft", "-f", "-"], input=sets, check=True, text=True, timeout=30)
+        run("ip", "netns", "exec", s, "nft", "add", "table", "inet", "stale")
+        run("ip", "netns", "exec", s, "nft", "add", "chain", "inet", "stale", "input",
+            "{ type filter hook input priority -10; }")
+        run("ip", "netns", "exec", s, "nft", "add", "rule", "inet", "stale", "input", "tcp", "dport", "9000",
+            "tcp", "sport", str(port), "tcp", "flags", "&", "(rst", "|", "fin)", "!=", "0", "drop")
+        server = subprocess.Popen(["ip", "netns", "exec", s, "python3", "-I", "-c", _RST_SERVER, case, flag],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert wait_until(lambda: os.path.exists(flag + ".ready"), timeout=10), "入口服务器没有起来"
+        r = as_engine("abort", str(port))
+        assert r.stdout.startswith("connected"), r.stdout + r.stderr
+        est = run("ip", "netns", "exec", s, "ss", "-Htn", "state", "established", f"( dport = :{port} )").stdout
+        assert est.strip(), "服务器那边的连接应该还开着（它的 RST 被丢掉了）"
+        run("ip", "netns", "exec", s, "nft", "delete", "table", "inet", "stale")
+        open(flag + ".go", "w").close()
+        if case == "closed":
+            out = server.communicate(timeout=15)[0]
+            assert "ConnectionResetError" in out, f"服务器应该很快收到 RST：{out}"
+        else:
+            r = as_engine("again", str(port))
+            assert r.stdout.startswith("connected"), "同一个源端口再连应该连得上：" + r.stdout + r.stderr
+            assert float(r.stdout.split()[1]) < 1.5, r.stdout
+    finally:
+        if server is not None and server.poll() is None:
+            server.kill()
+            server.wait(timeout=10)
+        for f in (flag + ".ready", flag + ".go"):
+            if os.path.exists(f):
+                os.unlink(f)
+        for n in (c, s):
+            subprocess.run(["ip", "netns", "del", n], capture_output=True, timeout=30)
+
+
 def test_raw_socket_blocked_at_nic():
     """root 用原始套接字直接往上联口发帧（绕过三层 output 链）：被网卡层丢弃（§7.4）。"""
     # 网卡层 egress 丢包时，发送方会收到 ENOBUFS；这正是被拦住的表现

@@ -207,6 +207,7 @@ D17 要求按最严格的审查地区设计。下表的调整已全部采纳（D
 | D141 | 官网去掉发布通知（产品负责人决定）：右上角的按钮改成"GitHub"，链接到源代码仓库；首屏去掉"Get notified"按钮，只留"How it works"；底部的邮箱表单、提交表单的脚本和生成时的 `--notify` 参数都删掉；时间线的说明只写"No dates yet."。发布通知的接收服务不做了（T22、H7）。页面不再提交表单、不再发请求，CSP 收紧为 `connect-src 'none'`、`form-action 'none'`。设计画板（`site/gen/boards.py`）是当时的记录，照旧保留发布通知的文案 | 2026-12-18 |
 | D142 | 发布地址是 `https://dl.lynhold.com/`（产品负责人决定，2026-12-19；H4）：引擎和固件的发布文件都放在这个地址下，正式构建（`RELEASE=1`）默认编进镜像，设备之后只认它。用自己的域名，以后换存储服务只改 DNS，已经卖出去的设备不受影响。后面的存储服务按 `privd/release-keys/README.md`"正式构建"的要求选，第一次正式构建以前试一遍 | 2026-12-19 |
 | D143 | 引擎读包的循环里不做 DNS 解析（技术负责人决定，2026-12-19，docs/sim-findings.md 发现 89）：加第六个补丁 `sing-box-resolve-off-read-loop.patch`（§14.1）。最后一跳是三层端点的线路上，按名字的新连接交给按连接处理的那条路，在自己的 goroutine 里解析，一次没有回答的解析不再让所有客户端停住。没有选的两种：给 `resolve` 规则设短的超时（每个没缓存的名字照样让所有人停一下，慢的线路上还会把正常的解析变成拒绝）；三层线路不用 FakeIP（是 DNS 设计的改动，不是修正）。代价写在 §14.1 那一条里。 |
+| D144 | guard 放行内核替引擎连接发的 RST（技术负责人决定，2026-12-20，docs/sim-findings.md 发现 90）：output 链在"其他进程出不了上联口"之前加四条：已经建立的连接上原始方向的、只带 RST 的包，目的在 sb_entry、xr_entry、sb_entry6、xr_entry6 里，放行（§7.2 "内核替引擎发的包"）。原因：6.12 的内核回挑战 ACK 的 RST 不带进程身份，被丢掉以后，服务器那边没关掉的旧连接（断电重启、引擎被杀以后都会有）挡住同一个源端口的新连接，握手卡到服务器自己清掉为止；CI 第十七轮的虚拟机里拉订阅卡了 5 秒。没有选的两种：privparse 和引擎重试（只是绕过去，每条连接照样可能卡）；按进程身份以外的条件放行所有 TCP 控制包（TIME_WAIT 的 ACK、重发的 FIN 不影响新连接，没有必要多放）。 |
 
 ## 3. 待定事项
 
@@ -753,6 +754,10 @@ table inet guard {
     oifname @uplink_ifaces meta skuid $UID_TORPT_WIDE udp dport 1024-65535 meta l4proto @sf_wide ip daddr != @no_public accept
     oifname @uplink_ifaces meta mark @wg_marks ip daddr . meta l4proto . th dport @wg_entry accept   # 内核 wg 的加密包（D137）
     oifname @uplink_ifaces meta mark @wg_marks ip6 daddr . meta l4proto . th dport @wg_entry6 accept
+    # 内核替引擎、Xray 的连接发的 RST（没有进程身份，D144）：只限已经建立的连接上原始方向的，目的在白名单里
+    oifname @uplink_ifaces tcp flags & (fin | syn | rst) == rst ct direction original ct state established ip daddr . meta l4proto . th dport @sb_entry accept
+    oifname @uplink_ifaces tcp flags & (fin | syn | rst) == rst ct direction original ct state established ip daddr . meta l4proto . th dport @xr_entry accept
+    # （IPv6 的 sb_entry6、xr_entry6 各一条，同样写法）
     oifname @uplink_ifaces drop                                  # 其他进程出不了上联口；原始套接字由 §7.4 兜底
     oifname @wg_ifaces meta skuid $UID_SINGBOX accept            # 只有引擎能经内核 wg 接口发包（D137）
     oifname @client_ifaces accept                                # 写在上联规则之后（上联优先）
@@ -764,7 +769,7 @@ table inet guard {
   - privboot（1006）：同样受 1150 号规则和这条检查约束，它在没有路由时连不出去，不会走 tun-out。
   - dnsmasq：只在网段上监听、应答，它发往上联口的包在 output 链的末尾被丢（不是白名单里的用户）。
   - 健康检查、出口探测：root 发起，查 1200 号规则进隧道，不碰上联口。
-  - 内核替连接发的包（RST、重发的 FIN）、内核生成的 ICMP 错误：没有进程身份，过了源地址检查也会在 output 链末尾被丢；转发的包永远不经上联口（forward 链），给它们的 ICMP 错误发回网段，不发往上联口。
+  - 内核替连接发的包（RST、重发的 FIN）、内核生成的 ICMP 错误：没有进程身份，过了源地址检查也会在 output 链末尾被丢；唯一的例外是引擎、Xray 已经建立的连接上发往白名单的 RST（D144，见下面"内核替引擎发的包"）；转发的包永远不经上联口（forward 链），给它们的 ICMP 错误发回网段，不发往上联口。
   - IPv6：上联口关着 IPv6（§6.2），没有可用的源地址，fib 检查同样拦；1150 号规则也有 IPv6 的一份。
 - **上联优先**：privd 会改接口集合，所以要防止它出错，把同一个接口同时放进 `uplink_ifaces` 和 `client_ifaces`。规则顺序保证，只要一个接口在 `uplink_ifaces` 里，就一律按上联处理：上联规则写在客户端规则前面，并以 drop 收尾。另外 §7.4 的网卡层还有一道不依赖这些集合的兜底。没有配置时（锁定、未配置）`uplink_ifaces` 里照样放平台的上联口（首次配置之前设成拨号的，再加上它的 ppp 网卡），白名单为空：上联优先只会更严，引导解析的规则也要靠它认出上联口。
 - **DHCP 客户端只能是 root**（cec1764，docs/sim-findings.md 发现 39 记下）：放行上联口 DHCP（UDP 68 → 67）的两条都要求 `meta skuid 0`，拿到地址之前的那条还要求目的是广播 255.255.255.255。别的进程（引擎、privparse、privboot、privweb）冒充 DHCP 客户端发 UDP 68 → 67 出不了上联口。网卡层的那条同样只放行发往广播的 0.0.0.0（§7.4）。
@@ -778,7 +783,7 @@ table inet guard {
 - **白名单按引用计数**（D63）：privd 按"当前所有使用者"算出期望集合（取并集），只提交差异，用一个 nft 批处理原子完成。两条线路共用同一个入口群组时，互相切换不会把共用的条目删掉。`noudp_ifaces`、`nov6_ifaces` 同理。
 - **任播地址**：Cloudflare 的 CDN IP 和 WARP 端点是任播地址，一个 IP 后面是大量网站。白名单在这里只能保证"只发往这些 IP"，不能保证"只是隧道流量"；真正杜绝直连要靠 §8.2 的配置检查。
 - **加密由线路决定**（D64）：白名单只看 IP 和端口，不看协议本身加不加密。线路里有没有加密、加密从哪一跳开始，由 privd 在导入和保存时判断并提示（§9），不阻止。
-- **内核替引擎发的包**：内核替引擎连接发的 RST、TIME_WAIT 的 ACK 可能不带进程身份，会被 output 链丢掉，造成半开连接。P1 实测；需要时加一条：对"原始方向目的在白名单里"的 established 连接放行。
+- **内核替引擎发的包**（D144）：内核替引擎连接发的 RST、TIME_WAIT 的 ACK 不一定带进程身份（套接字已经关了、或者 6.12 的内核回挑战 ACK 时用的是内核自己的控制套接字），按用户放行的规则匹配不上。RST 现在放行，只限：连接跟踪里已经建立的连接、原始方向、只带 RST（不带 SYN、FIN）、目的在 sb_entry、xr_entry（和 IPv6 的两个）里；这些连接只能是引擎、Xray 建的，内核发的 RST 不带数据，不多告诉服务器什么。丢掉它们的后果在 CI 里量到过（docs/sim-findings.md 发现 90）：服务器那边的旧连接一直开着，路由器再用同一个源端口连这个入口时，服务器回挑战 ACK、路由器回的 RST 被丢，握手卡到服务器清掉旧连接为止。TIME_WAIT 的 ACK、重发的 FIN 仍然丢掉：服务器多等一阵关连接，不影响新的连接。引导解析（privboot）、网页登录检测的连接不在这条规则里（只开几秒）。
 - **引擎升级和 guard**（D67）：input 链里那条 tun-out 窄放行取决于 sing-box TUN 栈的实现。新版本换了栈、不再需要它时，这条规则只是用不上，不影响安全；新版本需要别的放行时，guard 规则只随固件升级更新，privd 仍然只改集合（§14.1）。
 - **三层看不到网桥里的帧**：网桥端口之间转发的帧不经过 inet 表（OpenWrt 默认不加载 br_netfilter，P0 核实），所以网段内部的防护在 §7.3。
 
@@ -2489,7 +2494,7 @@ sing-box、Xray、tor、lyrebird 都不锁版本，跟随上游稳定版。锁�
 | H1 | R5 真机验证（含 WiFi 上联的真机测试） | Claude 测试，产品负责人采购 |
 | H2 | 按选定机型写网口配置：一个上联口，其余都是客户端口（D110） | Claude，R5 之后 |
 | H3 | 每台不同的设置用 WiFi（D93） | Claude，写入位置随 R5 定 |
-| H4 | 正式发布密钥和发布地址。密钥已完成（2026-12-17）：引擎的 `privd/release-keys/release-2026a.pub`、固件的 `firmware-2026a.pub`，私钥离线保存；发布地址已定：`https://dl.lynhold.com/`（D142）；它后面的存储服务还没搭（要求见 `privd/release-keys/README.md`"正式构建"） | 产品负责人 |
+| H4 | 正式发布密钥和发布地址。密钥已完成（2026-12-17）：引擎的 `privd/release-keys/release-2026a.pub`、固件的 `firmware-2026a.pub`，私钥离线保存；发布地址已定：`https://dl.lynhold.com/`（D142）；它后面的存储服务还没搭（要求见 `privd/release-keys/README.md`"正式构建"），用哪家先不定（2026-12-19） | 产品负责人 |
 | H5 | GPL 源代码的网址和联系方式（D94）。已定（2026-12-17，D139）：发布页和源码包、问题跟踪里索取、书面的提供承诺 | 已完成；审查归产品负责人 |
 | H6 | 独立安全审计（R6） | 产品负责人委托 |
 | H7 | 官网的发布通知服务和域名（T22）。域名已完成：lynhold.com，2026-12-17 上线；发布通知不做了（D141，2026-12-18） | 已完成 |
