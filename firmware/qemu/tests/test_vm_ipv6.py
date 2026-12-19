@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import os
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -220,10 +221,18 @@ def wait_v6(vm, want: str = "ipv6_nat64", timeout: float = 240) -> None:
     assert wait_until(ok, timeout=timeout, interval=2), (vm.ctl("status", check=False), privd_log(vm, 60))
 
 
+# 发现 86 的线索，只在测试里加：odhcp6c 每个事件以后，dhcpv6.script 在子 shell 里 source /etc/odhcp6c.user.d/ 下的
+# 文件（$1 网卡，$2 事件，$ADDRESSES、$RA_ADDRESSES、$PREFIXES 是这时的地址）。这个文件把事件名和地址记进系统日志
+# （tag odhcp6c-event），看 wan6 掉一下的那一刻是哪个事件、地址变了什么。地址是模拟运营商的 2001:db8::/32；镜像里没有
+# 这个文件，v6vm 收尾时删掉。privd 的日志（assert_log_private 查的）不带这一行
+EVENT_HOOK = "/etc/odhcp6c.user.d/99-test-events"
+EVENT_LINE = 'logger -t odhcp6c-event "$1 $2 addr=$ADDRESSES ra=$RA_ADDRESSES pfx=$PREFIXES"'
+
+
 def report_wan6_bounce(vm) -> None:
     """发现 86 还没查清：wan6 第一次起来以后掉过又起来的话，把那前后 odhcp6c、netifd 和 privd 记的上联口的事
-    放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 只有它默认的日志级别
-    记下的那些。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
+    放进一条警告（pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后。odhcp6c 自己默认的日志级别
+    不记 DHCPv6 的事务，事件和地址来自上面的 EVENT_HOOK。在后面的测试有意让 wan6 掉之前调用（uplink_settled 里）"""
     up = "Interface 'wan6' is now up"
     try:
         lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 1500").splitlines()
@@ -271,10 +280,12 @@ def v6vm(vm):
     vm.wait_state("protected", timeout=180)
     assert family(vm) == "ipv4"
     assert "elements" not in nd_v6(vm), "只用 IPv4 的上联不该打开 IPv6"
+    vm.sh(f"printf '%s\\n' {shlex.quote(EVENT_LINE)} > {EVENT_HOOK}")
     try:
         isp6("on")
         yield vm
     finally:
+        vm.rc(f"rm -f {EVENT_HOOK}")
         leave_isp6(vm)
 
 
