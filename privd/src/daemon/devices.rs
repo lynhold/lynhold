@@ -2,11 +2,12 @@
 //!
 //! 在线与否和流量都由内核记在 guard 二层表的三个动态集合里（`dev_seen` 的元素是 MAC . 网桥端口，`dev_up`、
 //! `dev_down` 的元素是 MAC、带计数），元素 5 分钟没更新就自己消失；privd 只读，不留历史。名字和拉黑名单在
-//! 数据模型的 `devices` 里（加密保存），拉黑的写进 `blocked_macs`（guard::desired）。日志里不写设备的 MAC、地址、名字
+//! 数据模型的 `devices` 里（加密保存），拉黑的写进 `blocked_macs`（guard::desired）。日志里不写设备的 MAC、地址、名字。
+//! 给设备指定的线路（D148，§8.7）也在 `devices` 里：guard 按源 MAC 给它的包换上内部地址，引擎按内部地址选线路
 
 use super::{log, sys, Daemon, TxnError};
 use crate::check::{DEVICES_MAX, DEVICE_NAME_MAX};
-use crate::model::{valid_client_mac, Device, Model};
+use crate::model::{valid_client_mac, Device, DeviceLine, Model};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -27,6 +28,18 @@ pub struct OnlineDevice {
     /// 发这个请求的就是这一台（管理界面经它打开）
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub this: bool,
+    /// 指定的线路（D148）；没有就跟随当前线路
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chain: Option<String>,
+}
+
+/// 指定了线路、现在不在线的设备（D148）：也列出来，好改回去
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AssignedDevice {
+    pub mac: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub chain: String,
 }
 
 /// 拉黑了的设备（在线与否都列出来，好取消）
@@ -41,6 +54,7 @@ pub struct BlockedDevice {
 pub struct DevicesView {
     pub online: Vec<OnlineDevice>,
     pub blocked: Vec<BlockedDevice>,
+    pub assigned: Vec<AssignedDevice>,
 }
 
 /// 动态集合的一个元素：键（MAC，或者 MAC 和网桥端口）、还剩几秒、计数的字节数（没有计数时是 0）
@@ -119,7 +133,6 @@ pub(super) fn assemble(
     model: Option<&Model>,
     this: Option<&str>,
 ) -> DevicesView {
-    let seg = |d: &str| d.strip_prefix("seg").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     // 每个 MAC 取最近更新的那个端口（剩的秒数最多）
     let mut last: BTreeMap<&str, (&str, u64)> = BTreeMap::new();
     for e in seen {
@@ -137,10 +150,8 @@ pub(super) fn assemble(
         set.iter().filter(|e| e.key.first().is_some_and(|k| k == mac)).map(|e| e.bytes).sum::<u64>()
     };
     let mut ipv4: BTreeMap<String, String> = BTreeMap::new();
-    for (ip, dev, mac) in neigh4.lines().filter_map(super::portal::parse_neigh) {
-        if ip.is_ipv4() && seg(&dev) {
-            ipv4.entry(mac).or_insert_with(|| ip.to_string());
-        }
+    for (ip, _, mac) in super::portal::segment_neighbors(neigh4) {
+        ipv4.entry(mac).or_insert_with(|| ip.to_string());
     }
     let saved = |mac: &str| model.and_then(|m| m.devices.iter().find(|d| d.mac == mac));
     let online = last
@@ -154,6 +165,17 @@ pub(super) fn assemble(
             up: bytes(up, mac),
             down: bytes(down, mac),
             this: this == Some(mac),
+            chain: saved(mac).and_then(|d| d.line.as_ref()).map(|l| l.chain.clone()),
+        })
+        .collect::<Vec<_>>();
+    // 拉黑了的在自己的一组里，这里也列：它的线路还占着
+    let assigned = model
+        .iter()
+        .flat_map(|m| &m.devices)
+        .filter(|d| !online.iter().any(|o| o.mac == d.mac))
+        .filter_map(|d| {
+            let l = d.line.as_ref()?;
+            Some(AssignedDevice { mac: d.mac.clone(), name: d.name.clone(), chain: l.chain.clone() })
         })
         .collect();
     let blocked = model
@@ -165,23 +187,43 @@ pub(super) fn assemble(
                 .collect()
         })
         .unwrap_or_default();
-    DevicesView { online, blocked }
+    DevicesView { online, blocked, assigned }
 }
 
-/// 改一台设备的名字、拉黑与否：既没有名字也没拉黑的去掉
-pub(super) fn set_device(devs: &mut Vec<Device>, mac: &str, name: Option<&str>, blocked: bool) {
-    let name = name.map(str::to_string);
-    match devs.iter_mut().position(|d| d.mac == mac) {
-        Some(i) if name.is_none() && !blocked => {
-            devs.remove(i);
-        }
-        Some(i) => {
-            devs[i].name = name;
-            devs[i].blocked = blocked;
-        }
-        None if name.is_none() && !blocked => {}
-        None => devs.push(Device { mac: mac.to_string(), name, blocked }),
+/// 改一台设备记着的东西（没有就新加一条）；改完什么都没有的去掉
+fn update_device(devs: &mut Vec<Device>, mac: &str, f: impl FnOnce(&mut Device)) {
+    let i = devs.iter().position(|d| d.mac == mac).unwrap_or_else(|| {
+        devs.push(Device { mac: mac.to_string(), ..Default::default() });
+        devs.len() - 1
+    });
+    f(&mut devs[i]);
+    if devs[i].is_empty() {
+        devs.remove(i);
     }
+}
+
+/// 改一台设备的名字、拉黑与否。指定的线路不变
+pub(super) fn set_device(devs: &mut Vec<Device>, mac: &str, name: Option<&str>, blocked: bool) {
+    update_device(devs, mac, |d| {
+        d.name = name.map(str::to_string);
+        d.blocked = blocked;
+    });
+}
+
+/// 给一台设备指定线路，None 是改回跟随当前线路（D148）。已经有内部地址的不换；新指定的取最小的空号。
+/// 没有空号（254 台都指定了）时返回 false、不改
+pub(super) fn set_device_line(devs: &mut Vec<Device>, mac: &str, chain: Option<&str>) -> bool {
+    let used: Vec<u8> = devs.iter().filter_map(|d| d.line.as_ref()).map(|l| l.slot).collect();
+    let had = devs.iter().find(|d| d.mac == mac).and_then(|d| d.line.as_ref()).map(|l| l.slot);
+    let line = match chain {
+        None => None,
+        Some(c) => match had.or_else(|| (1..=254).find(|n| !used.contains(n))) {
+            Some(slot) => Some(DeviceLine { chain: c.to_string(), slot }),
+            None => return false,
+        },
+    };
+    update_device(devs, mac, |d| d.line = line);
+    true
 }
 
 impl Daemon {
@@ -263,11 +305,39 @@ impl Daemon {
         }
         Ok(())
     }
+
+    /// 给一台设备指定线路，None 是改回跟随当前线路（D148，§8.7）。照常走配置事务；这条线路查不通不回滚，
+    /// 和分流规则一样（split_watch 记进状态）
+    pub fn device_line(&self, mac: &str, chain: Option<&str>) -> Result<(), TxnError> {
+        let mac = mac.trim().to_ascii_lowercase();
+        if !valid_client_mac(&mac) {
+            return Err(TxnError::new("device_invalid"));
+        }
+        self.edit(|m| {
+            if chain.is_some_and(|c| m.chain(c).is_none()) {
+                return Err(TxnError::new("no_such_chain"));
+            }
+            let mut new = m.clone();
+            if !set_device_line(&mut new.devices, &mac, chain) || new.devices.len() > DEVICES_MAX {
+                return Err(TxnError::new("devices_too_many"));
+            }
+            Ok(new)
+        })?;
+        log(match chain {
+            Some(c) => format!("设备：给一台指定了线路 {c}"),
+            None => "设备：一台改回跟随当前线路".into(),
+        });
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dev(mac: &str, name: Option<&str>, blocked: bool) -> Device {
+        Device { mac: mac.into(), name: name.map(Into::into), blocked, line: None }
+    }
 
     // nftables 1.0.9 的输出（键的大小写、续行照原样）
     const SEEN: &str = "table bridge guard_br {\n\tset dev_seen {\n\t\ttype ether_addr . ifname\n\t\tsize 1024\n\
@@ -312,13 +382,20 @@ mod tests {
 
     #[test]
     fn online_devices_take_the_latest_port_and_skip_blocked_ones() {
-        let neigh = "10.88.1.23 dev seg1 lladdr 02:00:00:00:00:0a REACHABLE\n\
+        // 第一台换过地址、还用不相干的地址发过 ARP：显示刚确认过的、网段里的那个
+        let neigh = "10.88.1.22 dev seg1 lladdr 02:00:00:00:00:0a STALE\n\
+                     172.19.1.1 dev seg1 lladdr 02:00:00:00:00:0a REACHABLE\n\
+                     10.88.1.23 dev seg1 lladdr 02:00:00:00:00:0a REACHABLE\n\
                      192.168.1.1 dev eth0 lladdr 02:00:00:00:00:0b REACHABLE\n\
                      10.88.1.24 dev seg1 lladdr 02:00:00:00:00:0b STALE\n";
         let m = model_with(vec![
-            Device { mac: "02:00:00:00:00:0a".into(), name: Some("laptop".into()), blocked: false },
-            Device { mac: "02:00:00:00:00:0c".into(), name: None, blocked: true },
-            Device { mac: "02:00:00:00:00:0d".into(), name: Some("tv".into()), blocked: true },
+            Device {
+                line: Some(DeviceLine { chain: "c3".into(), slot: 1 }),
+                ..dev("02:00:00:00:00:0a", Some("laptop"), false)
+            },
+            dev("02:00:00:00:00:0c", None, true),
+            dev("02:00:00:00:00:0d", Some("tv"), true),
+            Device { line: Some(DeviceLine { chain: "c1".into(), slot: 2 }), ..dev("02:00:00:00:00:0e", None, false) },
         ]);
         let v = assemble(
             &set_elems(SEEN),
@@ -333,6 +410,12 @@ mod tests {
         let a = &v.online[0];
         assert_eq!((a.mac.as_str(), a.name.as_deref(), a.link), ("02:00:00:00:00:0a", Some("laptop"), "wired"));
         assert_eq!((a.ipv4.as_deref(), a.up, a.down, a.this), (Some("10.88.1.23"), 3112, 0, false));
+        // 指定的线路（D148）：在线的写在自己那一行，不在线的单独列出来
+        assert_eq!((a.chain.as_deref(), v.online[1].chain.as_deref()), (Some("c3"), None));
+        assert_eq!(
+            v.assigned,
+            vec![AssignedDevice { mac: "02:00:00:00:00:0e".into(), name: None, chain: "c1".into() }]
+        );
         let b = &v.online[1];
         // 上联口（eth0）上的邻居不算；发请求的这一台标出来
         assert_eq!((b.link, b.ipv4.as_deref(), b.this), ("wifi", Some("10.88.1.24"), true));
@@ -352,9 +435,39 @@ mod tests {
         assert!(d.is_empty());
         set_device(&mut d, "02:00:00:00:00:01", Some("phone"), false);
         set_device(&mut d, "02:00:00:00:00:01", Some("phone"), true);
-        assert_eq!(d, vec![Device { mac: "02:00:00:00:00:01".into(), name: Some("phone".into()), blocked: true }]);
+        assert_eq!(d, vec![dev("02:00:00:00:00:01", Some("phone"), true)]);
         set_device(&mut d, "02:00:00:00:00:01", None, false);
         assert!(d.is_empty());
+    }
+
+    /// 指定线路（D148）：内部地址指定时分配、换线路和改名都不变；改回跟随以后空出来给下一台；只有线路的一条也留着
+    #[test]
+    fn device_lines_keep_their_slot_and_survive_renames() {
+        let slots = |d: &[Device]| {
+            d.iter().map(|x| (x.mac[15..].to_string(), x.line.as_ref().map(|l| (l.chain.clone(), l.slot)))).collect::<Vec<_>>()
+        };
+        let at = |m: &str, c: &str, n: u8| (m.to_string(), Some((c.to_string(), n)));
+        let (a, b, c) = ("02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03");
+        let mut d = vec![];
+        assert!(set_device_line(&mut d, a, Some("c1")) && set_device_line(&mut d, b, Some("c3")));
+        assert_eq!(slots(&d), vec![at("01", "c1", 1), at("02", "c3", 2)]);
+        set_device_line(&mut d, a, Some("c4"));
+        set_device(&mut d, a, Some("tv"), false);
+        set_device(&mut d, a, None, true);
+        set_device(&mut d, a, None, false);
+        assert_eq!(slots(&d), vec![at("01", "c4", 1), at("02", "c3", 2)]);
+        set_device_line(&mut d, a, None);
+        assert_eq!(slots(&d), vec![at("02", "c3", 2)]);
+        set_device_line(&mut d, c, Some("c1"));
+        assert_eq!(slots(&d), vec![at("02", "c3", 2), at("03", "c1", 1)]);
+        // 没有空号：不改
+        let mut full: Vec<Device> = vec![];
+        for i in 0..254 {
+            assert!(set_device_line(&mut full, &format!("02:00:00:00:01:{i:02x}"), Some("c1")));
+        }
+        let before = full.clone();
+        assert!(!set_device_line(&mut full, a, Some("c1")));
+        assert_eq!(full, before);
     }
 
     #[test]
@@ -364,8 +477,17 @@ mod tests {
             crate::check::check_devices(&devs, &mut out);
             out.iter().map(|i| i.code.to_string()).collect::<Vec<_>>()
         };
-        let ok = Device { mac: "02:00:00:00:00:01".into(), name: Some("a".into()), blocked: false };
+        let ok = dev("02:00:00:00:00:01", Some("a"), false);
         assert!(check(vec![ok.clone()]).is_empty());
+        // 指定的线路（D148）：只有它也算一条；内部地址不重复、在 1–254 里
+        let line = |n: u8, slot: u8| Device {
+            line: Some(DeviceLine { chain: "c1".into(), slot }),
+            ..dev(&format!("02:00:00:00:00:{n:02x}"), None, false)
+        };
+        assert!(check(vec![line(1, 1), line(2, 254)]).is_empty());
+        for bad in [vec![line(1, 0)], vec![line(1, 255)], vec![line(1, 7), line(2, 7)]] {
+            assert_eq!(check(bad.clone()), vec!["device_invalid".to_string()], "{bad:?}");
+        }
         for bad in [
             Device { mac: "01:00:5e:00:00:01".into(), ..ok.clone() },
             Device { mac: "02:00:00:00:00:0A".into(), ..ok.clone() },

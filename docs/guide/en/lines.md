@@ -88,6 +88,8 @@ The line in use does not offer **Delete**. Switch to another line first. If the 
 
 If split routing rules use the line, the page shows **This line is used by split routing rules and cannot be deleted. Change or delete those rules first.** and lists the rules that use it.
 
+If the line is assigned to devices, the page shows **This line is assigned to devices and cannot be deleted. Choose another line for them on the Devices page first.** and lists the devices. See [Assign a line to a device](overview.md#assign-a-line-to-a-device).
+
 
 ## Line notices
 

@@ -85,6 +85,15 @@ struct DeviceSet {
     blocked: bool,
 }
 
+/// 给设备指定线路（D148）
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceLine {
+    mac: String,
+    #[serde(default)]
+    chain: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetTime {
@@ -496,6 +505,12 @@ pub const ROUTES: &[Route] = &[
                 .and_then(|x| n(Request::DeviceSet { mac: x.mac, name: x.name, blocked: x.blocked, peer: None }))
         },
     },
+    // 给设备指定线路（D148）；没有 chain 就是改回跟随当前线路
+    Route {
+        path: "/api/device_line",
+        verb: Verb::Post,
+        build: |b| body::<DeviceLine>(b).and_then(|x| n(Request::DeviceLine { mac: x.mac, chain: x.chain })),
+    },
     Route {
         path: "/api/chain_put",
         verb: Verb::Post,
@@ -612,6 +627,7 @@ mod tests {
                 r#"{}"#
             }
             "/api/device_set" => r#"{"mac":"02:00:00:00:00:01","name":"phone","blocked":true}"#,
+            "/api/device_line" => r#"{"mac":"02:00:00:00:00:01","chain":"c1"}"#,
             "/api/backup_export" => r#"{"password":"x"}"#,
             "/api/backup_restore" => r#"{"data":"TUFTSw==","password":"x","apply":false}"#,
             "/api/node_rename" | "/api/group_rename" => r#"{"id":"a","name":"b"}"#,
@@ -657,7 +673,7 @@ mod tests {
             assert_eq!(cost == Cost::Password, pw, "{}", r.path);
             assert_eq!(r.verb == Verb::Get, ["/api/status", "/api/view"].contains(&r.path), "{}: GET 只读", r.path);
         }
-        assert_eq!(ROUTES.len(), 50);
+        assert_eq!(ROUTES.len(), 51);
         // 只有 root 能做的请求没有路由
         for root in ["model", "apply", "audit", "engine", "subscription_check"] {
             assert!(find(&format!("/api/{root}")).is_none(), "{root}");

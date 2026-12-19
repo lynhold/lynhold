@@ -297,6 +297,7 @@ pub fn check_scoped(m: &Model) -> Vec<(Scope, Issue)> {
     }
     check_wifi_networks(&m.wifi_networks, &mut out);
     check_devices(&m.devices, &mut out);
+    check_device_lines(m, &mut out);
     for u in &m.uplinks {
         if u.is_empty()
             || u.len() > 15
@@ -575,7 +576,8 @@ pub const DEVICES_MAX: usize = 256;
 /// 设备名字最长几个字符
 pub const DEVICE_NAME_MAX: usize = 64;
 
-/// 设备页记下的设备（D131）：MAC 是单播、不重复，名字不空、不太长、没有控制字符，既没名字也没拉黑的不该留着
+/// 设备页记下的设备（D131）：MAC 是单播、不重复，名字不空、不太长、没有控制字符，什么都没记的不该留着；
+/// 指定的线路（D148）的内部地址不重复、在 1–254 里（线路存不存在在 check_device_lines 里查）
 pub fn check_devices(devs: &[crate::model::Device], out: &mut Vec<Issue>) {
     use Level::*;
     if devs.len() > DEVICES_MAX {
@@ -587,10 +589,22 @@ pub fn check_devices(devs: &[crate::model::Device], out: &mut Vec<Issue>) {
         });
         if !crate::model::valid_client_mac(&d.mac)
             || !name_ok
-            || (d.name.is_none() && !d.blocked)
+            || d.is_empty()
+            || d.line.as_ref().is_some_and(|l| {
+                !(1..=254).contains(&l.slot) || devs[..i].iter().any(|o| o.line.as_ref().is_some_and(|x| x.slot == l.slot))
+            })
             || devs[..i].iter().any(|o| o.mac == d.mac)
         {
             out.push(Issue::new(Error, "device_invalid", &i.to_string(), ""));
+        }
+    }
+}
+
+/// 指定给设备的线路（D148）要存在
+fn check_device_lines(m: &Model, out: &mut Vec<Issue>) {
+    for (i, d) in m.devices.iter().enumerate() {
+        if d.line.as_ref().is_some_and(|l| m.chain(&l.chain).is_none()) {
+            out.push(Issue::new(Level::Error, "device_chain_missing", &i.to_string(), ""));
         }
     }
 }

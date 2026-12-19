@@ -5,7 +5,11 @@
   import { app } from '../lib/app.svelte';
   import { t } from '../lib/i18n.svelte';
   import { gather, judge, type ClientCheck } from '../lib/clientcheck';
+  import { lineExit } from '../lib/devices';
   import Icon from './Icon.svelte';
+
+  /** 打开管理界面的设备指定的线路（D148）；没有就是当前线路 */
+  let { line = undefined }: { line?: string } = $props();
 
   let running = $state(false);
   let res = $state<ClientCheck | null>(null);
@@ -21,8 +25,9 @@
       // 浏览器有 WebRTC、建连接时出错：按没有收到回应算（无法确认），不算通过
       g = { supported: true, candidates: [] };
     }
-    // 收集完再取出口 IP：比对用最新的
-    exit = app.status?.exit_ip ?? null;
+    // 收集完再取出口 IP：比对用最新的。这台设备指定了别的线路时，和那条线路的出口比
+    const own = line && line !== app.view?.active_chain;
+    exit = own ? lineExit(app.view, line!) : (app.status?.exit_ip ?? null);
     res = judge(g.candidates, exit, g.supported);
     running = false;
   }

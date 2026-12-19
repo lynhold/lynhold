@@ -4,7 +4,7 @@
 //! 在一个 `nft -f` 事务里原子完成。
 
 use crate::kwg;
-use crate::model::{Model, Protocol};
+use crate::model::{device_addr_v4, device_addr_v6, Model, Protocol};
 use crate::singbox::{dial_addresses, Family};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -106,6 +106,13 @@ pub struct GuardSets {
     pub wg_ifaces: BTreeSet<String>,
     /// 快速通道：网段网桥 → 包的标记 0x4d60 + K（fast_ifaces 是它的键，map fast_marks）
     pub fast_marks: BTreeMap<String, u32>,
+    /// 指定了线路的设备（D148，§8.7，inet guard line_macs）：只能带着自己的内部地址进隧道
+    pub line_macs: BTreeSet<String>,
+    /// 它们的内部地址：MAC → 最后一段（line_src、line_pairs、line_zones、line_back 和带 6 的几个）。不在这里的上不了网
+    pub line_slots: BTreeMap<String, u8>,
+    /// 线路不承载 UDP 的、不提供 IPv6 的（line_noudp、line_nov6）
+    pub line_noudp: BTreeSet<String>,
+    pub line_nov6: BTreeSet<String>,
 }
 
 /// 登录窗口在 guard 里的样子（D114）
@@ -203,6 +210,9 @@ impl GuardSets {
         self.wg_entry.extend(other.wg_entry.iter().copied());
         self.wg_ifaces.extend(other.wg_ifaces.iter().cloned());
         self.fast_marks.retain(|k, v| other.fast_marks.get(k) == Some(v));
+        // 指定了线路的设备（D148）：事务进行中正在跑的可能是新旧任何一个引擎，内部地址只留两份里一样的，新加的、去掉的
+        // 设备在事务结束之前上不了网（在 line_macs 里、没有内部地址）。换线路时内部地址不变，由在跑的引擎按它的配置走
+        self.line_slots.retain(|k, v| other.line_slots.get(k) == Some(v));
         for (a, b) in [
             (&mut self.uplink_ifaces, &other.uplink_ifaces),
             (&mut self.uplink6_ifaces, &other.uplink6_ifaces),
@@ -216,6 +226,9 @@ impl GuardSets {
             (&mut self.seg_v6, &other.seg_v6),
             // 拉黑名单取并集：事务进行中新旧名单里的都挡着（只会更严）
             (&mut self.blocked_macs, &other.blocked_macs),
+            (&mut self.line_macs, &other.line_macs),
+            (&mut self.line_noudp, &other.line_noudp),
+            (&mut self.line_nov6, &other.line_nov6),
         ] {
             a.extend(b.iter().cloned());
         }
@@ -299,7 +312,7 @@ pub fn desired(m: &Model, fam: Family, caps: kwg::Caps) -> GuardSets {
     let plan = kwg::plan(m, caps);
     let live = kwg::live(m, &plan);
 
-    // 白名单：当前生效线路和分流规则用到的线路（D99），第一跳群组里的全部成员（§7.2"白名单的范围"）
+    // 白名单：当前生效的线路、分流规则和设备用到的线路（D99、D148），第一跳群组里的全部成员（§7.2"白名单的范围"）
     for c in m.routed_chains() {
         let Some(g) = c.hops.first().and_then(|g| m.group(g)) else { continue };
         for nid in &g.members {
@@ -331,6 +344,10 @@ pub fn desired(m: &Model, fam: Family, caps: kwg::Caps) -> GuardSets {
     s.ctl_socks = crate::singbox::control_inbounds(m).into_iter().filter(|c| c.per_line).map(|c| c.port).collect();
     s.seg_v6.insert(LINK_LOCAL_V6.into());
     s.blocked_macs = m.blocked_macs().map(str::to_string).collect();
+    // 最后一跳是内核节点的线路不提供 IPv6（接口只有 IPv4 地址，D137）
+    let no_ipv6 = |chain: &str| {
+        m.ula_prefix.is_none() || !chain_provides_ipv6(m, chain) || kwg::kernel_last_hop(m, chain, &plan)
+    };
     for seg in &m.segments {
         let br = seg.bridge();
         s.seg_v4.insert(seg.cidr_v4());
@@ -345,9 +362,19 @@ pub fn desired(m: &Model, fam: Family, caps: kwg::Caps) -> GuardSets {
         if !chain_carries_udp(m, chain) {
             s.noudp_ifaces.insert(br.clone());
         }
-        // 最后一跳是内核节点的线路不提供 IPv6（接口只有 IPv4 地址，D137）
-        if m.ula_prefix.is_none() || !chain_provides_ipv6(m, chain) || kwg::kernel_last_hop(m, chain, &plan) {
+        if no_ipv6(chain) {
             s.nov6_ifaces.insert(br);
+        }
+    }
+    // 指定了线路的设备（D148）：UDP、IPv6 按它自己的线路
+    for (mac, line) in m.device_lines() {
+        s.line_macs.insert(mac.to_string());
+        s.line_slots.insert(mac.to_string(), line.slot);
+        if !chain_carries_udp(m, &line.chain) {
+            s.line_noudp.insert(mac.to_string());
+        }
+        if no_ipv6(&line.chain) {
+            s.line_nov6.insert(mac.to_string());
         }
     }
     s.wg_ifaces = live.iter().map(|k| k.iface()).collect();
@@ -412,12 +439,14 @@ pub struct Loaded {
     pub xray: bool,
     /// 内核里的 WireGuard（D137）：wg_entry6、map fast_marks 和快速通道的规则。没有时 privd 不建内核节点
     pub kwg: bool,
+    /// 给设备指定的线路（D148）：line_macs、line_src 这几个集合和它们的规则
+    pub line: bool,
 }
 
 impl Default for Loaded {
     /// 本仓库的 guard/guard.nft：都有
     fn default() -> Self {
-        Loaded { pppoe: true, boot: true, src: true, bridge: true, portal: true, v6: true, xray: true, kwg: true }
+        Loaded { pppoe: true, boot: true, src: true, bridge: true, portal: true, v6: true, xray: true, kwg: true, line: true }
     }
 }
 
@@ -551,6 +580,35 @@ pub fn to_nft_for(s: &GuardSets, loaded: Loaded) -> String {
         if !k.fast_marks.is_empty() {
             let items: Vec<String> = k.fast_marks.iter().map(|(br, m)| format!("\"{br}\" : 0x{m:08x}")).collect();
             let _ = writeln!(out, "add element inet guard fast_marks {{ {} }}", items.join(", "));
+        }
+    }
+    // 指定了线路的设备（D148）。旧版 guard 没有这几个集合：没有这样的设备时不写；有的话照写，加载失败，配置不生效，
+    // 不会当成没有指定、从默认线路出去
+    if loaded.line || !s.line_macs.is_empty() {
+        // guard 按帧头的原始偏移比（发现 96），元素是整数
+        let raw = |mac: &str| format!("0x{}", mac.replace(':', ""));
+        let macs = |v: &BTreeSet<String>| v.iter().map(|m| raw(m)).collect::<Vec<_>>();
+        set(&mut out, "inet guard", "line_macs", &macs(&s.line_macs));
+        set(&mut out, "inet guard", "line_noudp", &macs(&s.line_noudp));
+        set(&mut out, "inet guard", "line_nov6", &macs(&s.line_nov6));
+        // 每台设备一行：集合的种类、名字，和（源 MAC，内部地址的最后一段）怎么写成元素
+        type Elem = fn(String, u8) -> String;
+        let slot_sets: [(&str, &str, Elem); 7] = [
+            ("map", "line_src", |mac, n| format!("{mac} : {}", device_addr_v4(n))),
+            ("map", "line_src6", |mac, n| format!("{mac} : {}", device_addr_v6(n))),
+            ("set", "line_pairs", |mac, n| format!("{mac} . {}", device_addr_v4(n))),
+            ("set", "line_pairs6", |mac, n| format!("{mac} . {}", device_addr_v6(n))),
+            // 连接跟踪的分区：编号就是内部地址的最后一段
+            ("map", "line_zones", |mac, n| format!("{mac} : {n}")),
+            ("map", "line_back", |_, n| format!("{} : {n}", device_addr_v4(n))),
+            ("map", "line_back6", |_, n| format!("{} : {n}", device_addr_v6(n))),
+        ];
+        for (kind, name, elem) in slot_sets {
+            let _ = writeln!(out, "flush {kind} inet guard {name}");
+            if !s.line_slots.is_empty() {
+                let v: Vec<String> = s.line_slots.iter().map(|(mac, n)| elem(raw(mac), *n)).collect();
+                let _ = writeln!(out, "add element inet guard {name} {{ {} }}", v.join(", "));
+            }
         }
     }
     // 审计的指纹不看集合的元素（guard_fingerprint 用 -t），集合的内容由 privd 每次写的时候改回来：
@@ -733,7 +791,8 @@ mod tests {
                 portal: false,
                 v6: false,
                 xray: false,
-                kwg: false
+                kwg: false,
+                line: false
             }
         )
         .contains("boot_entry"));
@@ -870,8 +929,8 @@ mod tests {
         use crate::model::Device;
         let mut m = crate::model::Model::skeleton(vec!["eth1".into()]);
         m.devices = vec![
-            Device { mac: "02:00:00:00:00:01".into(), name: Some("tv".into()), blocked: false },
-            Device { mac: "02:00:00:00:00:02".into(), name: None, blocked: true },
+            Device { mac: "02:00:00:00:00:01".into(), name: Some("tv".into()), blocked: false, line: None },
+            Device { mac: "02:00:00:00:00:02".into(), name: None, blocked: true, line: None },
         ];
         let s = desired(&m, Family::V4, Default::default());
         assert_eq!(s.blocked_macs, ["02:00:00:00:00:02".to_string()].into());
@@ -879,6 +938,54 @@ mod tests {
         let mut old = GuardSets::default();
         old.blocked_macs.insert("02:00:00:00:00:03".into());
         assert_eq!(s.union(&old).blocked_macs.len(), 2);
+    }
+
+    /// 指定了线路的设备（D148）：MAC、内部地址、按它的线路算的 UDP 和 IPv6；事务进行中的并集里，新加的、去掉的、换了
+    /// 内部地址的设备只在 line_macs 里（上不了网），不会带着别的内部地址或者自己的地址出去
+    #[test]
+    fn device_lines_go_to_their_own_sets() {
+        use crate::model::{Device, DeviceLine};
+        let base = crate::load(include_str!("../../sim/model.json")).unwrap();
+        let dev = |n: u8, chain: &str, slot: u8| Device {
+            mac: format!("02:00:00:00:00:{n:02x}"),
+            line: Some(DeviceLine { chain: chain.into(), slot }),
+            ..Default::default()
+        };
+        let with = |d: Vec<Device>| desired(&Model { devices: d, ..base.clone() }, Family::V4, Default::default());
+        let s = with(vec![dev(1, "c1", 1), dev(2, "c3", 254)]);
+        assert_eq!(s.line_macs.len(), 2);
+        assert_eq!(s.line_nov6, s.line_macs, "没有 ULA：都不提供 IPv6");
+        for (n, chain) in [(1, "c1"), (2, "c3")] {
+            let mac = format!("02:00:00:00:00:{n:02x}");
+            assert_eq!(s.line_noudp.contains(&mac), !chain_carries_udp(&base, chain), "{chain}");
+        }
+        let nft = to_nft(&s);
+        for want in [
+            "add element inet guard line_macs { 0x020000000001, 0x020000000002 }\n",
+            "add element inet guard line_src { 0x020000000001 : 172.19.1.1, 0x020000000002 : 172.19.1.254 }\n",
+            "add element inet guard line_zones { 0x020000000001 : 1, 0x020000000002 : 254 }\n",
+            "add element inet guard line_back { 172.19.1.1 : 1, 172.19.1.254 : 254 }\n",
+            "add element inet guard line_back6 { fdfe:dcba:9876:1::1 : 1, fdfe:dcba:9876:1::fe : 254 }\n",
+            "add element inet guard line_pairs { 0x020000000001 . 172.19.1.1, 0x020000000002 . 172.19.1.254 }\n",
+            "0x020000000002 : fdfe:dcba:9876:1::fe }\n",
+            "0x020000000002 . fdfe:dcba:9876:1::fe }\n",
+        ] {
+            assert!(nft.contains(want), "{want}\n{nft}");
+        }
+        // 白名单里有设备的线路的第一跳：没有设备时没有
+        assert!(with(vec![dev(1, "c3", 1)]).sb_entry.len() > with(vec![]).sb_entry.len());
+        let slots = |g: &GuardSets| g.line_slots.iter().map(|(m, n)| (m[15..].to_string(), *n)).collect::<Vec<_>>();
+        // 换线路：内部地址不变，照旧能用；换了内部地址、新加、去掉的：事务结束之前上不了网
+        let u = s.clone().union(&with(vec![dev(1, "c4", 1), dev(2, "c3", 7), dev(3, "c1", 9)]));
+        assert_eq!((slots(&u), u.line_macs.len()), (vec![("01".to_string(), 1)], 3));
+        for u in [s.clone().union(&with(vec![])), with(vec![]).union(&s)] {
+            assert_eq!((slots(&u), u.line_macs.len()), (vec![], 2));
+        }
+        // 旧版 guard 没有这几个集合：没有这样的设备时不碰；有的话照写（加载失败，配置不生效）
+        let old = Loaded { line: false, ..Loaded::default() };
+        assert!(!to_nft_for(&with(vec![]), old).contains(" line_"));
+        assert!(to_nft_for(&s, old).contains(" line_macs"));
+        assert!(to_nft(&with(vec![])).contains("flush map inet guard line_src\n"));
     }
 
     /// guard.nft 里一个表的一个集合的定义（`set <名字> {` 到对应的 `}`）

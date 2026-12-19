@@ -62,14 +62,14 @@ pub struct Model {
     /// 自动安装（D97，§14.3）：默认都关着，关着时不写出来，旧配置的样子不变
     #[serde(default, skip_serializing_if = "AutoUpdate::is_default")]
     pub auto_update: AutoUpdate,
-    /// 用户起了名字或者拉黑了的客户端设备（D131，设备页）：随配置加密保存，拉黑的在 guard 二层表里丢弃。
+    /// 用户起了名字、拉黑了或者指定了线路的客户端设备（D131、D148，设备页）：随配置加密保存，拉黑的在 guard 二层表里丢弃。
     /// 在线与否、地址、流量不在这里（只在内存里）。没有时不写出来，旧配置的样子不变
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<Device>,
 }
 
-/// 一台客户端设备的名字和是否拉黑（D131）。既没有名字也没拉黑的不留
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// 一台客户端设备的名字、是否拉黑（D131）、指定的线路（D148）。三样都没有的不留
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Device {
     /// 小写、冒号分隔的单播 MAC
@@ -78,6 +78,35 @@ pub struct Device {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blocked: bool,
+    /// 指定的线路（D148，§8.7）。没有就跟随网段的线路
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<DeviceLine>,
+}
+
+impl Device {
+    /// 没有要记的东西
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && !self.blocked && self.line.is_none()
+    }
+}
+
+/// 给一台设备指定的线路（D148）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceLine {
+    pub chain: String,
+    /// 这台设备的内部地址的最后一段（1–254，不重复）：guard 按源 MAC 给它进隧道的包换上，引擎按它选线路。
+    /// 指定线路时分配，换线路时不变
+    pub slot: u8,
+}
+
+/// 指定了线路的设备的内部地址，在 172.19.1.0/24 里（guard.nft 的 DEVICE_NET4）
+pub fn device_addr_v4(slot: u8) -> std::net::Ipv4Addr {
+    std::net::Ipv4Addr::new(172, 19, 1, slot)
+}
+/// 内部 IPv6 地址，在 fdfe:dcba:9876:1::/64 里（guard.nft 的 DEVICE_NET6）
+pub fn device_addr_v6(slot: u8) -> std::net::Ipv6Addr {
+    std::net::Ipv6Addr::new(0xfdfe, 0xdcba, 0x9876, 1, 0, 0, 0, slot as u16)
 }
 
 /// 自动安装的开关（D97）
@@ -1468,11 +1497,28 @@ impl Model {
         v
     }
 
-    /// 引擎里会用到的线路：当前生效的（active_chains），加上分流规则用到的。按 id 排序、去重。
+    /// 指定了线路的设备（D148）
+    pub fn device_lines(&self) -> impl Iterator<Item = (&str, &DeviceLine)> {
+        self.devices.iter().filter_map(|d| d.line.as_ref().map(|l| (d.mac.as_str(), l)))
+    }
+
+    /// 分流规则、指定给设备的线路（D99、D148），先规则后设备、去重。它们不是当前生效的线路时，断了只影响
+    /// 命中规则的网站、这几台设备
+    pub fn side_chains(&self) -> Vec<&str> {
+        let mut v = self.split_chains();
+        for (_, l) in self.device_lines() {
+            if !v.contains(&l.chain.as_str()) {
+                v.push(&l.chain);
+            }
+        }
+        v
+    }
+
+    /// 引擎里会用到的线路：当前生效的（active_chains），加上分流规则、指定给设备的（side_chains）。按 id 排序、去重。
     /// 白名单按它算（§8.3、§8.6）；"出了问题算断网保护"只看 active_chains
     pub fn routed_chains(&self) -> Vec<&Chain> {
         let mut ids: Vec<&str> = self.active_chains().iter().map(|c| c.id.as_str()).collect();
-        ids.extend(self.split_chains());
+        ids.extend(self.side_chains());
         ids.sort();
         ids.dedup();
         ids.into_iter().filter_map(|id| self.chain(id)).collect()

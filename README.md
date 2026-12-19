@@ -60,6 +60,7 @@ See the user guide's [Privacy and scope of protection](docs/guide/en/privacy.md)
 - Lines of 1 to 8 hops; save several lines and switch at any time.
 - Groups pick the node with the lowest latency automatically, or stay on a pinned node.
 - Split routing (advanced): send chosen domains or IP ranges through another encrypted line. A direct route does not exist.
+- Per-device lines: keep one device on its own line while the others follow the current line. When that line is down, only that device loses internet access; it never moves to another line.
 - DNS follows the exit: names are resolved at the exit of the line. Devices that use hard-coded DNS servers, DNS over HTTPS or DNS over TLS stay inside the tunnel.
 - Upstream: Ethernet (DHCP, manual address or PPPoE), a nearby WiFi network, networks that require a web login, and IPv6-only networks.
 - Wired client ports. A port is isolated when another router or a modem is detected on it.

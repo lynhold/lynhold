@@ -708,20 +708,24 @@ pub fn model(seed: u64) -> Model {
         // 一半的模型有 1–3 条分流规则（D99），各指向随便一条线路（可能就是当前线路）
         split_rules: split_rules(r, n_chains),
         auto_update: privd::model::AutoUpdate { security: r.below(2) == 1 },
-        devices: devices(r),
+        devices: devices(r, n_chains),
     }
 }
 
-/// 一半的模型有 1–3 台起了名字或者拉黑了的设备（D131）。既没名字也没拉黑的不合法，不会生成
-fn devices(r: &mut Rng) -> Vec<privd::model::Device> {
+/// 一半的模型有 1–3 台起了名字、拉黑了或者指定了线路的设备（D131、D148）。什么都没记的不合法，不会生成
+fn devices(r: &mut Rng, n_chains: usize) -> Vec<privd::model::Device> {
     if r.coin() {
         return vec![];
     }
     (0..r.range(1, 3))
         .map(|i| {
             let name = r.coin().then(|| format!("device {i}"));
-            let blocked = name.is_none() || r.coin();
-            privd::model::Device { mac: format!("02:00:00:00:10:{i:02x}"), name, blocked }
+            let line = r.coin().then(|| privd::model::DeviceLine {
+                chain: format!("c{}", r.below(n_chains as u64)),
+                slot: 254 - i as u8,
+            });
+            let blocked = (name.is_none() && line.is_none()) || r.coin();
+            privd::model::Device { mac: format!("02:00:00:00:10:{i:02x}"), name, blocked, line }
         })
         .collect()
 }

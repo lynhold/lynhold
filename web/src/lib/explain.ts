@@ -18,6 +18,9 @@ export function refText(ref: Ref, view: View | null): string {
       return t('ref.segment');
     case 'split':
       return t('ref.split', { name: view?.split_rules?.find((r) => r.id === ref.id)?.name ?? ref.id });
+    // 设备（D148）：privd 直接给名字，没起名的给 MAC
+    case 'device':
+      return t('ref.device', { name: ref.id });
     default:
       return ref.id;
   }

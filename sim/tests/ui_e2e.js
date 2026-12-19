@@ -2192,6 +2192,68 @@ const FLOWS = {
     await see(page, 'state-ok');
   },
 
+  /** 给设备指定线路（D148）：当前线路 c1，给打开管理界面的手机选 c3（REALITY 多跳）。选项、没改时不能保存、保存以后的说明、
+   *  列表和详情里的线路；"检查当前设备"和那条线路的出口比；删这条线路时写明是哪台设备；线路断了时总览和详情写明，
+   *  "查看设备"打开设备页；改回跟随 */
+  async device_line() {
+    const { page } = await open();
+    await login(page);
+    await see(page, 'state-ok');
+    out.line = await host('switch', 'c1');
+    await click(page, 'overview-devices');
+    await see(page, 'devices-online');
+    const phone = () => page.$('[data-test="device-row"]:has([data-test="device-this"])');
+    const msg = (want) => until(async () => {
+      const el = await page.$(sel('devices-msg'));
+      const v = el && (await el.textContent()).trim();
+      return v && v !== tt('common.applying') && (!want || v.includes(want)) && v;
+    }, 60000, '指定线路的结果');
+    await (await until(phone, 20000, '列表里的手机')).click();
+    await see(page, 'device-line-form');
+    // 刚从别处切换了当前线路：等页面自己刷新到
+    out.options = await until(async () => {
+      const o = await page.$$eval(`${sel('device-line')} option`, (els) => els.map((e) => [e.value, e.textContent.trim()]));
+      return o.some(([v, x]) => v === 'c1' && x.endsWith(tt('lines.in_use'))) && o;
+    }, 20000, '选项里的当前线路');
+    out.first = [await page.inputValue(sel('device-line')), await page.$eval(sel('device-line-save'), (e) => e.disabled)];
+    out.before = await host('client_http');
+    await page.selectOption(sel('device-line'), 'c3');
+    await shot(page, 'device-line');
+    await click(page, 'device-line-save');
+    out.saved = await msg();
+    out.now = (await page.textContent(sel('device-line-now'))).trim();
+    out.after = await host('client_http');
+    await page.fill(sel('device-name'), 'My phone');
+    await click(page, 'device-name-save');
+    out.renamed = await msg(tt('devices.renamed'));
+    out.model = await host('saved_devices');
+    await click(page, 'device-back');
+    out.row = (await (await until(phone, 20000, '列表里的手机')).textContent()).trim();
+    await shot(page, 'devices-line');
+    await click(page, 'check-start');
+    await see(page, 'check-results', 20000);
+    const rtc = await page.$(sel('check-webrtc'));
+    out.check = { state: await rtc.getAttribute('data-state'), text: (await rtc.textContent()).replace(/\s+/g, ' ').trim() };
+    await click(page, 'devices-back');
+
+    await host('sim', 'stop-vps', 'b');
+    await seeWhileUsed(page, 'device-line-down');
+    out.down_state = (await host('status')).state;
+    out.down_text = (await page.textContent(sel('device-line-down'))).trim();
+    out.down_split = !!(await page.$(sel('split-down')));
+    await shot(page, 'overview-device-line-down');
+    await click(page, 'device-line-down-open');
+    await (await until(phone, 20000, '列表里的手机')).click();
+    await see(page, 'device-line-failed');
+    out.failed = (await page.textContent(sel('device-line-failed'))).trim();
+    out.down_http = await host('client_http');
+    await host('sim', 'start-vps', 'b');
+    await page.selectOption(sel('device-line'), '');
+    await click(page, 'device-line-save');
+    out.cleared = await msg(tt('devices.line_cleared'));
+    out.end = await host('client_http');
+  },
+
   /** 浏览器端的客户端自检（I2，D132）：总览"在线设备"进设备页，"检查这台设备"点开始检测，读出三项的状态和文字。
    *  CAP 给了时检测期间抓上联口（按那一种白名单）；LOCKDOWN=1 时紧急断网开着（总览上没有"受保护"） */
   async client_check() {

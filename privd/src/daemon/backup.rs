@@ -92,7 +92,7 @@ pub(super) fn merge(backup: Model, cur: Option<&Model>, platform_uplinks: &[Stri
         for d in m.devices.iter_mut().filter(|d| d.mac == me) {
             d.blocked = false;
         }
-        m.devices.retain(|d| d.blocked || d.name.is_some());
+        m.devices.retain(|d| !d.is_empty());
     }
     m
 }
@@ -181,8 +181,8 @@ mod tests {
         m.ula_prefix = Some("fd12:3456:789a::/48".into());
         m.lockdown = true;
         m.devices = vec![
-            Device { mac: "02:00:00:00:00:01".into(), name: Some("phone".into()), blocked: true },
-            Device { mac: "02:00:00:00:00:02".into(), name: None, blocked: true },
+            Device { mac: "02:00:00:00:00:01".into(), name: Some("phone".into()), blocked: true, line: None },
+            Device { mac: "02:00:00:00:00:02".into(), name: None, blocked: true, line: None },
         ];
         m
     }
@@ -226,7 +226,7 @@ mod tests {
         let m = merge(backup.clone(), None, &["eth0".into()], Some("02:00:00:00:00:01"));
         assert_eq!(
             m.devices[0],
-            Device { mac: "02:00:00:00:00:01".into(), name: Some("phone".into()), blocked: false }
+            Device { mac: "02:00:00:00:00:01".into(), name: Some("phone".into()), blocked: false, line: None }
         );
         // 没有名字、只是拉黑的那一条整条去掉
         let m = merge(backup.clone(), None, &["eth0".into()], Some("02:00:00:00:00:02"));

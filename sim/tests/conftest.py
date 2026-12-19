@@ -592,7 +592,7 @@ def _restore() -> None:
     base = json.loads(Path(os.environ.get("MODEL") or SIM_DIR / "model.json").read_text())
     cur = ctl("model")["model"]
     if ({g["id"] for g in cur["groups"]} != {g["id"] for g in base["groups"]} or cur.get("subscriptions")
-            or cur.get("split_rules") or cur["exit_mode"]["mode"] != base["exit_mode"]["mode"]
+            or cur.get("split_rules") or cur.get("devices") or cur["exit_mode"]["mode"] != base["exit_mode"]["mode"]
             or cur.get("auto_update") or cur.get("echo_url") != base.get("echo_url")):
         path = RUN_DIR / "base-model.json"
         path.write_text(json.dumps(base))

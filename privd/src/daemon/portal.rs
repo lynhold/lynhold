@@ -199,20 +199,33 @@ pub(super) fn parse_neigh(line: &str) -> Option<(IpAddr, String, String)> {
     Some((ip, dev, mac))
 }
 
+/// 客户端网段上的 IPv4 邻居：（地址, 网卡, MAC），刚确认过的（REACHABLE 一类）排在很久没用的（STALE）前面。只认这个
+/// 网段自己的地址（segN 上是 10.88.N.x）：邻居表是照设备发的 ARP 记的，设备换过地址时旧的那条还在，设备也能用不相干的
+/// 地址发 ARP（docs/sim-findings.md 发现 96）
+pub(super) fn segment_neighbors(neigh4: &str) -> Vec<(Ipv4Addr, String, String)> {
+    let mut out: Vec<(u8, (Ipv4Addr, String, String))> = neigh4
+        .lines()
+        .filter_map(|l| {
+            let (IpAddr::V4(ip), dev, mac) = parse_neigh(l)? else { return None };
+            let n: u8 = dev.strip_prefix("seg")?.parse().ok()?;
+            let fresh = l.split_whitespace().any(|w| matches!(w, "REACHABLE" | "DELAY" | "PROBE" | "PERMANENT"));
+            (ip.octets()[..3] == [10, 88, n]).then_some((u8::from(!fresh), (ip, dev, mac)))
+        })
+        .collect();
+    out.sort_by_key(|(stale, _)| *stale);
+    out.into_iter().map(|(_, x)| x).collect()
+}
+
 /// 连接的对端是哪台设备：IPv4 时查邻居表得到 MAC；IPv6 时先查它的 MAC，再在同一个网段的邻居表里找这个 MAC 的
 /// IPv4 地址。只认客户端网段（seg 加数字）上的邻居
 pub fn find_client(neigh4: &str, neigh6: &str, peer: IpAddr) -> Option<(Ipv4Addr, String)> {
-    let seg = |d: &str| d.strip_prefix("seg").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    let v4: Vec<_> = neigh4.lines().filter_map(parse_neigh).filter(|(_, d, _)| seg(d)).collect();
+    let mut v4 = segment_neighbors(neigh4).into_iter();
     match peer {
-        IpAddr::V4(p) => v4.into_iter().find(|(ip, _, _)| *ip == IpAddr::V4(p)).map(|(_, _, mac)| (p, mac)),
+        IpAddr::V4(p) => v4.find(|(ip, _, _)| *ip == p).map(|(_, _, mac)| (p, mac)),
         IpAddr::V6(p) => {
-            let (_, dev, mac) =
-                neigh6.lines().filter_map(parse_neigh).find(|(ip, d, _)| *ip == IpAddr::V6(p) && seg(d))?;
-            let mut hits = v4.into_iter().filter(|(_, d, m)| *d == dev && *m == mac);
-            let (ip, _, mac) = hits.next()?;
-            let IpAddr::V4(ip) = ip else { return None };
-            Some((ip, mac))
+            // 链路本地地址在别的接口（上联口）上也可能有，几条都看
+            let on: Vec<_> = neigh6.lines().filter_map(parse_neigh).filter(|(ip, _, _)| *ip == IpAddr::V6(p)).collect();
+            v4.find(|(_, d, m)| on.iter().any(|(_, dev, mac)| d == dev && m == mac)).map(|(ip, _, mac)| (ip, mac))
         }
     }
 }
@@ -733,6 +746,17 @@ mod tests {
         );
         assert_eq!(find_client(n4, n6, ip("fd00:1::99")), None, "这个 MAC 没有 IPv4 地址");
         assert_eq!(find_client(n4, n6, ip("fe80::1")), None);
+        // 同一个 MAC 有几条：不是这个网段的地址不算，刚确认过的优先
+        let n4 = "10.88.1.20 dev seg1 lladdr aa:bb:cc:dd:ee:01 STALE\n\
+                  172.19.1.1 dev seg1 lladdr aa:bb:cc:dd:ee:01 REACHABLE\n\
+                  10.88.2.9 dev seg1 lladdr aa:bb:cc:dd:ee:01 REACHABLE\n\
+                  10.88.1.23 dev seg1 lladdr aa:bb:cc:dd:ee:01 REACHABLE\n";
+        assert_eq!(find_client(n4, n6, ip("fd00:1::23")).map(|(a, _)| a), Some("10.88.1.23".parse().unwrap()));
+        assert_eq!(find_client(n4, n6, ip("172.19.1.1")), None);
+        // 上联口上有一样的链路本地地址：认网段上的那条
+        let n6 = "fe80::1 dev eth0 lladdr 02:00:00:00:00:01 REACHABLE\n\
+                  fe80::1 dev seg1 lladdr aa:bb:cc:dd:ee:01 REACHABLE\n";
+        assert_eq!(find_client(n4, n6, ip("fe80::1")).map(|(a, _)| a), Some("10.88.1.23".parse().unwrap()));
     }
 
     #[test]

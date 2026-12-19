@@ -607,8 +607,8 @@ pub struct Status {
     /// 设备的时钟（clock.rs，D85）：只在完整的状态里（登录以后），公开的状态里没有
     #[serde(default)]
     pub clock: Option<clock::ClockView>,
-    /// 分流规则用到、现在查不通的线路（D99，split_watch 连续两次查不通）：命中这些规则的网站暂时无法访问，
-    /// 别的流量照常，所以不影响状态（§8.6）。查通了、配置事务开始时去掉
+    /// 分流规则、指定了线路的设备用到、现在查不通的线路（D99、D148，split_watch 连续两次查不通）：命中这些规则的
+    /// 网站、这几台设备暂时无法访问，别的流量照常，所以不影响状态（§8.6）。查通了、配置事务开始时去掉
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub split_down: Vec<String>,
     /// 网段走快速通道的线路（D137，§9）：总览在这条线路旁边显示"快速通道"。只在完整的状态里；回答时按此刻的模型和
@@ -933,6 +933,7 @@ impl Daemon {
             v6: sys::run("nft", &["list", "set", "inet", "guard", "sb_entry6"]).is_ok(),
             xray: sys::run("nft", &["list", "set", "inet", "guard", "xr_entry6"]).is_ok(),
             kwg: sys::run("nft", &["list", "map", "inet", "guard", "fast_marks"]).is_ok(),
+            line: sys::run("nft", &["list", "set", "inet", "guard", "line_macs"]).is_ok(),
         };
         // 内核里的 WireGuard（D137）：上次留下的接口、表里的路由删掉，再看能不能建普通 WireGuard 接口
         let kcaps = kwgd::startup(loaded.kwg, ipv6);
@@ -2460,9 +2461,12 @@ impl Daemon {
         let locked_now = self.lock().status.locked;
         let blocked_changed = old.as_ref().is_some_and(|o| o.devices != new.devices);
         // 只改了设备的名字、拉黑（D131）：和引擎、线路、网络侧都无关。任何状态下（线路断着、引擎没在跑、紧急断网）
-        // 都只保存、写集合，不重启引擎、不做健康检查：拉黑不该因为线路断着而回滚
-        let devices_only =
-            blocked_changed && old.as_ref().is_some_and(|o| Model { devices: new.devices.clone(), ..o.clone() } == new);
+        // 都只保存、写集合，不重启引擎、不做健康检查：拉黑不该因为线路断着而回滚。
+        // 指定给设备的线路（D148）变了不算：引擎配置、白名单都要跟着变，照常走事务
+        let devices_only = blocked_changed
+            && old.as_ref().is_some_and(|o| {
+                o.device_lines().eq(new.device_lines()) && Model { devices: new.devices.clone(), ..o.clone() } == new
+            });
         let quiet = !net_changed
             && self.engine_ready()
             && old.as_ref().is_some_and(|o| {
@@ -4110,17 +4114,17 @@ impl Daemon {
     }
 
     // ---------------- 分流线路的检查（D99，§8.6） ----------------
-    // 只给分流规则用的线路（不是哪个网段、也不是系统线路在用的）不在 health_check 里：它们查不通时命中规则的网站
-    // 无法访问，别的流量照常，不该回滚配置、也不进断网保护。split_watch 经这条线路自己的控制面入站（per_line）查：
+    // 只给分流规则、指定了线路的设备（D148）用的线路（不是哪个网段、也不是系统线路在用的）不在 health_check 里：它们
+    // 查不通时命中规则的网站无法访问、这几台设备上不了网，别的流量照常，不该回滚配置、也不进断网保护。split_watch 经这条线路自己的控制面入站（per_line）查：
     // - 引擎核对通过、配置事务结束以后马上查一次（split_due）；之后和 line_watch 一样，这期间 tun-out 没有发出过包
     //   就不查；
     // - 连续两次查不通才记成查不通（status.split_down），查到一次不通以后过 line_recheck 不管有没有流量都再查；
     // - 查不通的线路每 line_recheck 查一次（有客户端流量时），第一次查通就去掉。
 
-    /// 只给分流规则用的线路：分流规则用到、又不是当前生效（网段、系统）的线路，按规则的顺序
+    /// 只给分流规则、指定了线路的设备用的线路：它们用到、又不是当前生效（网段、系统）的线路
     fn split_only(m: &Model) -> Vec<String> {
         let active: Vec<&str> = m.active_chains().iter().map(|c| c.id.as_str()).collect();
-        m.split_chains().into_iter().filter(|c| !active.contains(c)).map(str::to_string).collect()
+        m.side_chains().into_iter().filter(|c| !active.contains(c)).map(str::to_string).collect()
     }
 
     /// 查一次。`last_tx`：上次查的时候 tun-out 发出过多少个包

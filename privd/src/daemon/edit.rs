@@ -249,10 +249,19 @@ pub fn delete_chain(m: &Model, id: &str) -> Result<Model, TxnError> {
     refs.extend(m.segments.iter().filter(|s| s.chain.as_deref() == Some(id)).map(|s| r("segment", &s.id)));
     // 分流规则用着它（D99）：先改规则的线路或者删掉规则
     refs.extend(m.split_rules.iter().filter(|x| x.chain == id).map(|x| r("split", &x.id)));
+    // 指定给了设备（D148）：先在设备页改。引用里写设备的名字，没起名的写 MAC
+    refs.extend(
+        m.devices
+            .iter()
+            .filter(|d| d.line.as_ref().is_some_and(|l| l.chain == id))
+            .map(|d| r("device", d.name.as_deref().unwrap_or(&d.mac))),
+    );
     if !refs.is_empty() {
-        // 只有分流规则用着它：说"先改规则"，不说"先切换线路"
+        // 只有分流规则、设备用着它：说"先改规则""先改设备"，不说"先切换线路"
         return Err(if refs.iter().all(|x| x.kind == "split") {
             refused("chain_in_split", refs)
+        } else if refs.iter().all(|x| x.kind == "split" || x.kind == "device") {
+            refused("chain_in_device", refs)
         } else {
             refused("chain_in_use", refs)
         });

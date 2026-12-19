@@ -38,12 +38,30 @@ The **Online devices** row on Overview shows how many devices are online. Click 
 - Click a device to see the details: connection, IPv4 address, MAC address, **Data since it came online** and **Current rate**.
   - **Name**: type a name and click **Save**. The name is stored encrypted on this device. Save an empty name to clear it.
   - **Block**: after you confirm, the device can no longer use the internet through this device, get an address, or open the admin page. This stays after restarts. The device that has the admin page open cannot be blocked.
+  - **Line**: keeps the device on one line. See [Assign a line to a device](#assign-a-line-to-a-device).
+- **Line assigned, offline**: devices that have a line and are offline now. Click **Follow current line** to remove the assignment.
 - **Blocked**: blocked devices are listed separately, also when they are offline. Click **Unblock** to restore access.
 - Limits of blocking:
   - Blocking works by MAC address. Phones and computers may use a random MAC address for each WiFi network; a device that changes its MAC address appears as a new device.
   - Direct traffic between devices on the same WiFi (for example, screen casting or file sharing) continues.
   - When someone knows the WiFi password, blocking stops only the device you blocked. Change the WiFi password as well; see [WiFi](system.md#wifi).
-- Emergency wipe deletes the device names and the block list.
+- Emergency wipe deletes the device names, the assigned lines and the block list.
+
+### Assign a line to a device
+
+By default, all devices follow the current line. You can keep one device on another line, for example a TV on a single-hop line with lower latency, while all other devices continue to use the current line.
+
+1. On the **Devices** page, click the device. It appears in the list after it has connected to this device and used the network.
+2. Choose a line in **Line** and click **Save**. The page shows **Applying…**, usually for a few seconds; during this time the connections of all devices are briefly interrupted.
+3. In the list, the row of the device shows **via "…"**. To remove the assignment, choose **Follow the current line** and save.
+
+Notes:
+
+- When you switch the current line later, the device stays on its assigned line.
+- When the assigned line cannot connect, the device has no internet access, which keeps its traffic off other lines; other devices continue as usual. Overview shows **Line "…", assigned to devices, cannot connect**. Access resumes automatically when the line recovers.
+- For sites that match [split routing](lines.md#split-routing) rules, the line of the rule applies.
+- This device identifies devices by MAC address, so the assignment stays when the IP address of the device changes. A phone that changes its random MAC address appears as a new device and uses the current line. For a permanent assignment, turn off random MAC addresses for this WiFi network on the phone (on iPhone the setting is **Private Wi-Fi Address**; choose **Fixed** or **Off**).
+- A line that is assigned to devices cannot be deleted. Choose another line for them first.
 
 ### Check the current device
 

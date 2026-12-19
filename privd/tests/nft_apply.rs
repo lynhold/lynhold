@@ -146,7 +146,7 @@ fn nft_accepts_generated_set_scripts() {
         "type ipv4_addr . ifname",
         "typeof @ll,272,32 . oifname",
         // 内核里的 WireGuard 和快速通道（D137）
-        "iifname @fast_ifaces meta mark set iifname map @fast_marks",
+        "iifname @fast_ifaces @ll,48,48 != @line_macs meta mark set iifname map @fast_marks",
         "ct status snat ct mark != 0x00004d57 meta l4proto tcp reject with tcp reset",
         "iifname @fast_ifaces oifname @wg_ifaces counter name \"fast_up\"",
         "iifname @fast_ifaces oifname @wg_ifaces ct mark set 0x00004d57 accept",
@@ -156,6 +156,18 @@ fn nft_accepts_generated_set_scripts() {
         // 内核替引擎的连接发的 RST（D144）
         "ct direction original ct state established ip daddr",
         "ct direction original ct state established ip6 daddr",
+        // 给设备指定的线路（D148）：单独判断、换源地址、换过以后逐包核对
+        "iifname @client_ifaces @ll,48,48 @line_macs jump device_line",
+        "fib daddr type unicast ct zone set @ll,48,48 map @line_zones",
+        "iifname \"tun-out\" ct zone set ip daddr map @line_back",
+        "iifname \"tun-out\" ct zone set ip6 daddr map @line_back6",
+        "oifname \"tun-out\" snat ip to @ll,48,48 map @line_src",
+        "oifname \"tun-out\" snat ip6 to @ll,48,48 map @line_src6",
+        "@ll,48,48 @line_macs @ll,48,48 . ip saddr @line_pairs accept",
+        "@ll,48,48 @line_macs @ll,48,48 . ip6 saddr @line_pairs6 accept",
+        "@ll,48,48 @line_macs drop",
+        "ip saddr 172.19.1.0/24 drop",
+        "ip6 saddr fdfe:dcba:9876:1::/64 drop",
     ] {
         assert!(text.contains(want), "规则集里没有「{want}」：\n{text}");
     }

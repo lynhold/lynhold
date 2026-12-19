@@ -119,6 +119,12 @@ pub enum Request {
         #[serde(default)]
         peer: Option<std::net::IpAddr>,
     },
+    /// 给一台设备指定线路（D148）；不给 chain 就是改回跟随当前线路
+    DeviceLine {
+        mac: String,
+        #[serde(default)]
+        chain: Option<String>,
+    },
     /// 导出加密的配置备份（S-2，D133）：管理员口令对了，用它加密现在的配置
     BackupExport {
         password: String,
@@ -530,6 +536,7 @@ pub fn class(r: &Request) -> Class {
         | Request::UplinkMacRenew
         | Request::Devices { .. }
         | Request::DeviceSet { .. }
+        | Request::DeviceLine { .. }
         | Request::BackupExport { .. }
         | Request::BackupRestore { .. }
         | Request::GroupCountries { .. }
@@ -629,6 +636,7 @@ fn handle(d: &Arc<Daemon>, peer: Peer, req: Request, session: Option<&str>) -> R
         Request::DeviceSet { mac, name, blocked, peer } => {
             result(d, d.device_set(&mac, name.as_deref(), blocked, peer))
         }
+        Request::DeviceLine { mac, chain } => result(d, d.device_line(&mac, chain.as_deref())),
         Request::BackupExport { password } => match d.backup_export(&password) {
             Ok(b) => Response { backup: Some(b), ..result(d, Ok(())) },
             Err(e) => result(d, Err(e)),
@@ -911,6 +919,8 @@ mod tests {
             (r#"{"cmd":"devices"}"#, Class::Session),
             (r#"{"cmd":"device_set","mac":"02:00:00:00:00:01","name":"tv"}"#, Class::Session),
             (r#"{"cmd":"device_set","mac":"02:00:00:00:00:01","blocked":true}"#, Class::Session),
+            (r#"{"cmd":"device_line","mac":"02:00:00:00:00:01","chain":"c1"}"#, Class::Session),
+            (r#"{"cmd":"device_line","mac":"02:00:00:00:00:01"}"#, Class::Session),
             (r#"{"cmd":"group_countries","id":"a","countries":["JP"]}"#, Class::Session),
             (r#"{"cmd":"wifi_set","ssid":"a","password":"12345678"}"#, Class::Session),
             (r#"{"cmd":"wifi_set","country":"DE"}"#, Class::Session),

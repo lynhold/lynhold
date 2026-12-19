@@ -13,6 +13,7 @@
 - 不走快速通道的：两个成员的 WireGuard 群组由引擎跑（没有 mwg 接口，用户态 WireGuard 的覆盖）；AmneziaWG 第一跳
   加代理第二跳（mwg0 在，表 140 是空的，没有 fast_lines，出口是 VPS-B）
 - 日志：AmneziaWG 线路用过以后，系统日志和内核日志里没有端点、端口、密钥、隧道地址、AmneziaWG 参数
+- 给设备指定线路（D148）：指定了线路的手机从自己的线路出去、不进快速通道，别的设备照旧走快速通道
 - 重新启动时设备上用不了 AmneziaWG（盖住 awg）：断网保护中，原因 awg_unavailable
 - 上联口断开再接上、上联 MAC 重新生成（新的 DHCP 地址）：快速通道照常，没有泄漏，新 MAC 不带着旧地址发东西（发现 76）
 """
@@ -646,6 +647,94 @@ def test_split_rule_after_the_fast_path_matches_cached_addresses(kvm):
         assert simconf.client_http() == A, "按 IP、没有名字的照常走当前线路"
     finally:
         apply(vm, kwg_model(vm.awg))
+
+
+PC = "10.88.1.150"
+PC_UDP = ("import socket\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(4)\n"
+          f"s.sendto(b'ping',('{simconf.WEB}',9999));print(s.recv(99).decode().strip())")
+
+
+@pytest.fixture
+def pc(kvm):
+    """第二台客户端：ms-wired 接在客户端口的交换机上（和手机同一个口），固定地址 10.88.1.150"""
+    def router(*args, check=True):
+        return simconf.sh("ip", "netns", "exec", "ms-router", "ip", "link", "set", "lan1", *args, check=check)
+
+    router("master", "br-vtap0")
+    router("up")
+    simconf.ns("wired", "ip", "addr", "flush", "dev", "w0", check=True)
+    simconf.ns("wired", "ip", "link", "set", "w0", "up", check=True)
+    simconf.ns("wired", "ip", "addr", "add", f"{PC}/24", "dev", "w0", check=True)
+    simconf.ns("wired", "ip", "route", "replace", "default", "via", "10.88.1.1", check=True)
+
+    def http(host: str = simconf.WEB) -> str | None:
+        r = simconf.ns("wired", "curl", "-sS", "-m", "4", f"http://{host}/", timeout=9)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    def udp() -> str | None:
+        r = simconf.ns("wired", "python3", "-c", PC_UDP, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    http.udp = udp
+    yield http
+    simconf.ns("wired", "ip", "addr", "flush", "dev", "w0", check=False)
+    router("nomaster", check=False)
+
+
+def test_device_line_on_the_real_firmware(kvm, pc):
+    """给设备指定线路（D148，§8.7）在真固件的内核和 nft 上（发现 96：规则在代替品上对、在真的 TUN 上不对）。当前线路是
+    走快速通道的 c5：手机指定 c2 以后，按地址、按名字、UDP 都从 VPS-B 出去，一个包都不进快速通道；电脑照旧从 VPS-A
+    出去、照旧走快速通道。手机指定的就是 c5 时经引擎走（不进快速通道）。改回跟随以后重新走快速通道"""
+    vm = kvm
+    ready(vm, vm.awg)
+    switch(vm, "c5")
+    wait_exit(A)
+    mac = simconf.link_mac("client", "c0")
+
+    def assign(*chain: str) -> None:
+        r = vm.ctl("device-line", mac, *chain, timeout=300)
+        assert r.get("ok"), r
+        vm.wait_state("protected", timeout=180)
+
+    def phone(want: str) -> None:
+        wait_exit(want)
+        assert simconf.client_http("www.site.test") == want, "按名字（经 FakeIP）"
+        assert simconf.client_udp() == want
+
+    def fast_used(act) -> bool:
+        """act 期间有没有包走快速通道（网段 → wg 接口）"""
+        before = counter(vm, "fast_up")
+        act()
+        return counter(vm, "fast_up") > before
+
+    try:
+        assert simconf.wait_until(lambda: pc() == A, timeout=60, interval=1), "电脑上不了网"
+        with capture(vm, WG | SS) as cap:
+            assign("c2")
+            dev = next(d for d in vm.ctl("model")["model"]["devices"] if d["mac"] == mac)
+            assert dev["line"] == {"chain": "c2", "slot": 1}, dev
+            assert vm.status()["fast_lines"] == ["c5"], "别的设备照旧走快速通道"
+            phone(EXIT_MULTI)
+            time.sleep(3)  # 电脑刚才的连接收尾
+            assert not fast_used(lambda: phone(EXIT_MULTI)), "手机的包进了快速通道"
+            assert fast_used(lambda: pc()) and pc() == A and pc("www.site.test") == A and pc.udp() == A
+            audited = time.time() + 7  # 审计每 3 秒把集合写一遍
+            while time.time() < audited:
+                assert (simconf.client_http(), pc()) == (EXIT_MULTI, A)
+                assert vm.status()["state"] == "protected"
+            assign("c5")
+            phone(A)
+            time.sleep(3)
+            assert not fast_used(lambda: phone(A)), "指定的是当前线路时也经引擎走"
+            assert pc() == A
+            assign()
+            phone(A)
+            assert fast_used(lambda: simconf.client_http()), "改回跟随以后走快速通道"
+        simconf.assert_no_leak(cap)
+    finally:
+        vm.ctl("device-line", mac, check=False, timeout=300)
+        vm.ctl("device-set", mac, check=False)
+        vm.wait_state("protected", timeout=180)
 
 
 def test_wipe_removes_the_kernel_interfaces(kvm):

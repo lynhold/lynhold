@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { deviceRates, sortDevices } from './devices';
-import type { OnlineDevice } from './types';
+import { deviceRates, downLines, lineExit, sortDevices } from './devices';
+import type { OnlineDevice, View } from './types';
 
 const dev = (mac: string, up: number, down: number, extra: Partial<OnlineDevice> = {}): OnlineDevice => ({
   mac,
@@ -34,5 +34,33 @@ describe('devices', () => {
       dev('02:00:00:00:00:05', 0, 0, { this: true }),
     ];
     expect(sortDevices(list).map((d) => d.mac.slice(-2))).toEqual(['05', '04', '02', '01', '03']);
+  });
+
+  const hop = (group: string, id: string | null) => ({ group, group_name: group, selected: id ? { id, name: id, protocol: 'trojan' } : null });
+  const view = {
+    active_chain: 'c1',
+    chains: [
+      { id: 'c1', name: 'Home', hops: [hop('g1', 'n1')], issues: [] },
+      { id: 'c2', name: 'TV', hops: [hop('g1', 'n1'), hop('g2', 'n3')], issues: [], devices: 2 },
+      { id: 'c3', name: 'Sites', hops: [hop('g2', null)], issues: [] },
+      { id: 'c4', name: 'Both', hops: [hop('g1', 'n1')], issues: [], devices: 1 },
+    ],
+    groups: [
+      { id: 'g1', nodes: [{ id: 'n1', exit_ip: '192.0.2.1' }] },
+      { id: 'g2', nodes: [{ id: 'n2', exit_ip: '192.0.2.2' }, { id: 'n3', exit_ip: '192.0.2.3' }] },
+    ],
+    split_rules: [{ id: 'r1', chain: 'c3' }, { id: 'r2', chain: 'c4' }],
+  } as unknown as View;
+
+  it('takes a line\'s exit from the node its last hop uses', () => {
+    expect(lineExit(view, 'c2')).toBe('192.0.2.3');
+    // 这一跳还没有选中节点、没有这条线路、视图还没到：不猜
+    expect([lineExit(view, 'c3'), lineExit(view, 'nope'), lineExit(null, 'c2')]).toEqual([null, null, null]);
+  });
+
+  it('tells lines used by devices from lines used by rules', () => {
+    expect(downLines(view, ['c2'])).toEqual({ split: [], devices: ['TV'] });
+    expect(downLines(view, ['c3', 'c4'])).toEqual({ split: ['Sites', 'Both'], devices: ['Both'] });
+    expect(downLines(null, ['c9'])).toEqual({ split: ['c9'], devices: [] });
   });
 });

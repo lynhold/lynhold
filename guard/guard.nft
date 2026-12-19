@@ -20,6 +20,13 @@ define PORTAL_MARK = 0x00004d50
 # 内核里的 WireGuard、AmneziaWG（D137，§9"AmneziaWG 和内核 WireGuard 的做法"）：接口发出的加密包带这个标记（FwMark），
 # 1107 号规则按它查 uplink 表；快速通道的连接在 forward 里打上同一个值的连接跟踪标记。privd 的 kwg.rs 用同一个值
 define KWG_MARK = 0x00004d57
+# 给设备指定的线路（D148，§8.7）：这些设备进隧道的包，源地址按源 MAC 换成设备自己的内部地址（每台一个，下面两段里的），
+# 引擎按它选线路。DNS 改送 TUN 对面的地址（tun-out 是 172.19.0.1/30、fdfe:dcba:9876::1/126），也经这条路进引擎。
+# privd 的 model.rs（device_addr_v4、device_addr_v6）和 singbox.rs（TUN_DNS_V4、TUN_DNS_V6）用同样的值
+define DEVICE_NET4 = 172.19.1.0/24
+define DEVICE_NET6 = fdfe:dcba:9876:1::/64
+define DEVICE_DNS4 = 172.19.0.2
+define DEVICE_DNS6 = fdfe:dcba:9876::2
 
 # 先建一个空表再删，保证 delete 一定成功（第一次加载和重复加载都适用）。
 # guard_boot 是开机时"全部丢弃"的最小规则集（guard-boot.nft），在同一个事务里换掉。
@@ -63,6 +70,23 @@ table inet guard {
   # 快速通道的流量（不经引擎，Clash API 里没有）：总览的吞吐量加上它们（I5）。审计的指纹（nft -s）不含计数的值
   counter fast_up   { }
   counter fast_down { }
+  # 给设备指定的线路（D148，§8.7）。line_macs：指定了线路的设备；line_src、line_src6：它们的内部地址；
+  # line_pairs、line_pairs6：同样的对应关系，出 tun-out 之前逐包核对；line_zones、line_back、line_back6：设备、内部地址
+  # 各自的连接跟踪分区；line_noudp、line_nov6：线路不承载 UDP、
+  # 不提供 IPv6 的。在 line_macs 里、不在 line_src 里的设备上不了网（配置事务进行中就是这样）。
+  # 源 MAC 用 @ll,48,48（帧头第 6 字节起的 6 字节）读，不写 ether saddr：nft 给 ether saddr 自动加上"进来的网卡是
+  # 以太网"的条件，postrouting 里内核拿来比的却是出口网卡，tun-out 不是以太网，规则一条都不匹配（docs/sim-findings.md
+  # 发现 96）。元素因此写成 0x 开头的整数
+  set line_macs   { typeof @ll,48,48; }
+  map line_src    { typeof @ll,48,48 : ip saddr; }
+  map line_src6   { typeof @ll,48,48 : ip6 saddr; }
+  set line_pairs  { typeof @ll,48,48 . ip saddr; }
+  set line_pairs6 { typeof @ll,48,48 . ip6 saddr; }
+  map line_zones  { typeof @ll,48,48 : ct zone; }
+  map line_back   { typeof ip daddr : ct zone; }
+  map line_back6  { typeof ip6 daddr : ct zone; }
+  set line_noudp  { typeof @ll,48,48; }
+  set line_nov6   { typeof @ll,48,48; }
   set lockdown      { type ifname; }
   # 管理界面：443 是 privweb 的 HTTPS；80 只回一个跳到 https 的 308（用户只敲了地址时），别的什么都没有
   set mgmt_ports    { type inet_service; elements = { 80, 443 } }
@@ -90,13 +114,27 @@ table inet guard {
   set boot_entry6 { type ipv6_addr . inet_proto . inet_service; flags interval; }
   set portal_probe6 { type ipv6_addr . inet_proto . inet_service; flags timeout; }
 
+  # 给设备指定的线路（D148）：这些设备进隧道的连接、隧道回给它们的包，每台设备一个连接跟踪分区（编号是内部地址的
+  # 最后一段）。内核只在连接的第一个包上决定换不换源地址，之后照着连接跟踪的条目做：指定、取消线路或者内部地址变了
+  # 以后，一直在发包的 UDP（固定端口的 VPN、游戏）会一直用旧条目，被 postrouting_line 拦下，永远不通；换了 IP 地址的
+  # 设备也会用到别的设备留下的条目。换了分区就看不见旧条目，按新连接处理。发给路由器自己的（管理界面、DHCP）和网页
+  # 登录窗口里的不换
+  chain prerouting_zone {
+    type filter hook prerouting priority raw; policy accept;
+    iifname @client_ifaces ip saddr . ether saddr @portal_clients return
+    iifname @client_ifaces meta l4proto { tcp, udp } th dport 53 ct zone set @ll,48,48 map @line_zones
+    iifname @client_ifaces fib daddr type unicast ct zone set @ll,48,48 map @line_zones
+    iifname "tun-out" ct zone set ip daddr map @line_back
+    iifname "tun-out" ct zone set ip6 daddr map @line_back6
+  }
+
   # 网页登录窗口（D114）：给那台设备的包打标记。优先级 mangle，在目的地址转换和路由之前；标记不存进连接跟踪，
   # 窗口一关（元素删掉、到点）下一个包就没有标记
   chain prerouting_mark {
     type filter hook prerouting priority mangle; policy accept;
     # 快速通道的网段（D137）：按网桥打上 0x4d60 + K，1160+K 号规则查表 140+K（default dev mwgK）。写在登录标记之前：
-    # 网页登录窗口里那台设备照旧按登录标记走上联口
-    iifname @fast_ifaces meta mark set iifname map @fast_marks
+    # 网页登录窗口里那台设备照旧按登录标记走上联口。指定了线路的设备不走快速通道（D148）：网段的线路不是它的线路
+    iifname @fast_ifaces @ll,48,48 != @line_macs meta mark set iifname map @fast_marks
     iifname @client_ifaces ip saddr . ether saddr @portal_clients meta mark set $PORTAL_MARK
   }
 
@@ -107,6 +145,9 @@ table inet guard {
     # 发给路由器的在 input 被丢，发给别处的在 forward 被拒
     meta mark $PORTAL_MARK meta l4proto { tcp, udp } th dport 53 dnat ip to meta mark map @portal_dns
     meta mark $PORTAL_MARK return
+    # 指定了线路的设备（D148）：DNS 也送进隧道，和它别的包一样按源 MAC 换源地址，引擎才知道是谁问的
+    iifname @client_ifaces @ll,48,48 @line_macs meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to $DEVICE_DNS4
+    iifname @client_ifaces @ll,48,48 @line_macs meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 dnat ip6 to $DEVICE_DNS6
     # 写死外部 DNS（如 8.8.8.8）的设备也被接管到本机 DNS。
     # 引擎监听 1053 而不是 53，这样它不需要任何特权（D72）
     iifname @client_ifaces meta l4proto { tcp, udp } th dport 53 redirect to :1053
@@ -127,6 +168,10 @@ table inet guard {
     iifname @lockdown iifname != @uplink_ifaces udp dport 67 accept
     iifname @lockdown iifname != @uplink_ifaces iifname @mgmt_ifaces tcp dport @mgmt_ports accept
     iifname @lockdown drop
+    # 指定了线路的设备（D148）不直接问引擎的 DNS 入站：在那里它和网段里别的设备分不开。53 端口的都送进了隧道
+    # （prerouting_nat），到这里的是直接连 1053 的
+    iifname @client_ifaces @ll,48,48 @line_macs tcp dport 1053 reject with tcp reset
+    iifname @client_ifaces @ll,48,48 @line_macs udp dport 1053 reject with icmpx port-unreachable
     ct state established,related accept
     iifname @uplink_ifaces udp sport 67 udp dport 68 accept
     # 只给 IPv6 的上联（D115）：路由通告（链路本地地址发的）、邻居发现（跳数限制 255：经过路由器转发的到不了这里）、
@@ -165,6 +210,8 @@ table inet guard {
     iifname @client_ifaces meta mark $PORTAL_MARK meta l4proto tcp reject with tcp reset
     iifname @client_ifaces meta mark $PORTAL_MARK meta l4proto udp reject with icmpx port-unreachable
     iifname @client_ifaces meta mark $PORTAL_MARK drop
+    # 指定了线路的设备（D148）单独判断：它的连接换过源地址，下面按网段的几条（ct status snat、noudp、nov6）都不适用
+    iifname @client_ifaces @ll,48,48 @line_macs jump device_line
     #    快速通道的连接也换过源地址（经 wg 接口），它们带连接跟踪的标记 KWG_MARK，不在这里（D137）。窗口里建的连接
     #    窗口关上以后落进快速通道的，没有这个标记，照旧重置
     iifname @client_ifaces ct status snat ct mark != $KWG_MARK meta l4proto tcp reject with tcp reset
@@ -183,6 +230,21 @@ table inet guard {
     # 快速通道的新连接：打上连接跟踪的标记（见上面网页登录的第 4 条）。经 wg 接口新进来的连接一律不收
     iifname @fast_ifaces oifname @wg_ifaces ct mark set $KWG_MARK accept
     iifname @client_ifaces oifname "tun-out" accept
+  }
+
+  # 指定了线路的设备往外发的包（D148，§8.7）。只能进隧道；放行以后由 postrouting_nat 换源地址，postrouting_line 核对
+  chain device_line {
+    iifname @uplink_ifaces drop
+    oifname != "tun-out" drop
+    tcp flags syn tcp option maxseg size set rt mtu
+    ct state invalid drop
+    # 指定线路之前就有的 TCP 连接（在这个分区里是新的，又不是从头开始）：拒绝，应用马上重连，走它的线路
+    ct state new tcp flags & syn == 0 reject with tcp reset
+    # DNS 由引擎接管，和线路承不承载 UDP、提不提供 IPv6 无关
+    meta l4proto { tcp, udp } th dport 53 ct status dnat accept
+    @ll,48,48 @line_noudp meta l4proto udp reject with icmpx port-unreachable
+    @ll,48,48 @line_nov6 meta nfproto ipv6 reject with icmpv6 admin-prohibited
+    accept
   }
 
   chain output {
@@ -260,12 +322,30 @@ table inet guard {
   }
 
   # 网页登录窗口（D114）：那台设备的包从上联口出去时换成上联口的地址。平时客户端的流量从不换源地址
-  # （tun-out 不做地址转换），所以 forward 里的 ct status snat 只出现在窗口里建的连接上
+  # （tun-out 只给指定了线路的设备换，它们在 forward 里单独判断，D148），所以 forward 里的 ct status snat 只出现在
+  # 窗口里建的连接上
   chain postrouting_nat {
     type nat hook postrouting priority srcnat; policy accept;
     oifname @uplink_ifaces meta mark $PORTAL_MARK masquerade
     # 快速通道（D137）：服务端只认隧道地址
     oifname @wg_ifaces masquerade
+    # 给设备指定的线路（D148）：按帧里的源 MAC 换成这台设备的内部地址。看的是每个包自己带的 MAC，不查邻居表：
+    # 设备换了地址、路由器还没学到时，邻居表里可能是另一台设备（docs/sim-findings.md 发现 96）
+    oifname "tun-out" snat ip to @ll,48,48 map @line_src
+    oifname "tun-out" snat ip6 to @ll,48,48 map @line_src6
+  }
+
+  # 给设备指定的线路（D148）：换过源地址以后逐包核对。指定了线路的设备，包的源地址必须是它自己的内部地址；内部地址
+  # 只能由它们用。映射还没写好（配置事务进行中）、哪里有旧的连接跟踪条目时，包停在这里，不会带着原来的地址从默认线路
+  # 出去。本机发的包没有 MAC，前三条都不匹配
+  chain postrouting_line {
+    type filter hook postrouting priority srcnat + 10; policy accept;
+    oifname != "tun-out" accept
+    @ll,48,48 @line_macs @ll,48,48 . ip saddr @line_pairs accept
+    @ll,48,48 @line_macs @ll,48,48 . ip6 saddr @line_pairs6 accept
+    @ll,48,48 @line_macs drop
+    ip saddr $DEVICE_NET4 drop
+    ip6 saddr $DEVICE_NET6 drop
   }
 }
 

@@ -300,9 +300,39 @@ fn check_properties(m: &Model, ipv6: bool) {
             assert!(tags.contains_key(o.as_str().unwrap()));
         }
     }
-    // FakeIP 只匹配 dns-in，防止引擎内部解析误拿 FakeIP
-    let fakeip_rule = cfg["dns"]["rules"].as_array().unwrap().iter().find(|r| r["server"] == "fakeip").unwrap();
-    assert_eq!(fakeip_rule["inbound"], serde_json::json!(["dns-in"]));
+    // FakeIP 只匹配 dns-in，防止引擎内部解析误拿 FakeIP。指定了线路的设备（D148）的查询从 tun-in 进来，另有一条，
+    // 只认它们的内部地址
+    let dns_rules = cfg["dns"]["rules"].as_array().unwrap();
+    let fakeip: Vec<&Value> = dns_rules.iter().filter(|r| r["server"] == "fakeip").collect();
+    assert_eq!(fakeip[0]["inbound"], serde_json::json!(["dns-in"]));
+    let dev_addrs: Vec<(String, &str)> = m
+        .device_lines()
+        .flat_map(|(_, l)| {
+            let mut v = vec![(format!("{}/32", privd::model::device_addr_v4(l.slot)), l.chain.as_str())];
+            if ipv6 {
+                v.push((format!("{}/128", privd::model::device_addr_v6(l.slot)), l.chain.as_str()));
+            }
+            v
+        })
+        .collect();
+    assert_eq!(fakeip.len(), if dev_addrs.is_empty() { 1 } else { 2 });
+    for (addr, chain) in &dev_addrs {
+        let has = |r: &Value| strs(&r["source_ip_cidr"]).contains(addr);
+        assert!(has(fakeip[1]) && fakeip[1]["inbound"] == serde_json::json!(["tun-in"]), "{addr}");
+        // P2d：第一条按内部地址选出站、不看目的地址的规则就是它的线路；在它之前的只有分流规则（带域名或 IP 段），
+        // 不会落到网段的规则上。分流规则对它也生效（网站的规则优先）
+        let narrow = |r: &Value| {
+            ["domain", "domain_suffix", "domain_keyword", "ip_cidr", "network"].iter().any(|k| r.get(k).is_some())
+        };
+        let first = rules.iter().find(|r| r.get("outbound").is_some() && has(r) && !narrow(r)).expect("设备的线路");
+        assert_eq!(first["outbound"].as_str(), Some(singbox::line_tag(m, chain).as_str()), "{addr}");
+        assert_eq!(first["inbound"], serde_json::json!(["tun-in"]));
+        // P2e：它的 DNS（FakeIP 以外的）也经它的线路；IP 目的地在三层线路上先解析
+        let d = dns_rules.iter().rfind(|r| has(r) && r["server"] != "fakeip" && !narrow(r)).expect("设备的 DNS 规则");
+        assert_eq!(d["server"].as_str(), Some(format!("remote-line-{chain}").as_str()), "{addr}");
+        let resolves = rules.iter().any(|r| r["action"] == "resolve" && has(r) && !narrow(r));
+        assert_eq!(resolves, singbox::ends_in_l3(m, chain), "{addr}");
+    }
     // P2b：最后一跳是 WireGuard、Tailscale 的线路，经它的客户端流量先在设备上解析（经这条线路自己的 DNS）；
     // 别的线路没有这一条（域名照旧交给出口服务器）
     for s in &m.segments {
@@ -593,7 +623,14 @@ fn check_properties(m: &Model, ipv6: bool) {
             }
             v
         })
+        .chain(dev_addrs.iter().map(|(a, _)| a.clone()))
         .collect();
+    // 分流规则之后、网段的规则之前是指定了线路的设备的规则（D148）：源地址只有它们的内部地址
+    let own: BTreeSet<&String> = dev_addrs.iter().map(|(a, _)| a).collect();
+    let of_devices = |r: &Value| {
+        let src = strs(&r["source_ip_cidr"]);
+        !src.is_empty() && src.iter().all(|a| own.contains(a))
+    };
     let first_seg = rules
         .iter()
         .position(|r| {
@@ -601,15 +638,49 @@ fn check_properties(m: &Model, ipv6: bool) {
                 || r["server"].as_str().is_some_and(|x| x.starts_with("remote-seg"))
         })
         .expect("每个网段都有自己的规则");
+    // 内部地址里没有对应规则的（防火墙和引擎的配置对不上时）落到最后的拒绝：从网段的规则开始，凡是 tun-in 能用到的规则
+    // 都写着来源，来源都盖不住内部地址段（最后一条是拒绝，上面查过）
+    let internal = [privd::model::device_addr_v4(200).to_string(), privd::model::device_addr_v6(200).to_string()];
+    let covers = |net: &str, addr: &str| {
+        let (n, len) = net.split_once('/').expect("来源写成网段");
+        let (n, a): (IpAddr, IpAddr) = (n.parse().unwrap(), addr.parse().unwrap());
+        let bits = |x: IpAddr| match x {
+            IpAddr::V4(v) => u128::from(u32::from(v)) << 96,
+            IpAddr::V6(v) => u128::from(v),
+        };
+        let len: u32 = len.parse().unwrap();
+        n.is_ipv4() == a.is_ipv4() && (len == 0 || (bits(n) ^ bits(a)) >> (128 - len) == 0)
+    };
+    assert!(covers("172.19.0.0/16", &internal[0]) && !covers("172.19.0.0/24", &internal[0]));
+    for r in &rules[first_seg..rules.len() - 1] {
+        let from = strs(&r["inbound"]);
+        if !from.is_empty() && !from.contains(&"tun-in".to_string()) {
+            continue;
+        }
+        let src = strs(&r["source_ip_cidr"]);
+        assert!(!src.is_empty(), "网段的规则之后有不看来源的规则：{r}");
+        assert!(src.iter().all(|n| internal.iter().all(|a| !covers(n, a))), "网段的规则盖住了设备的内部地址：{r}");
+    }
     // 最前面是给 Xray 的回环入站的规则（D124），接着是 DNS 劫持
     let lead = rules.iter().take_while(|r| r["inbound"][0].as_str().is_some_and(|t| t.starts_with("xr-up."))).count();
-    let split_part = &rules[lead + 1..first_seg];
     assert_eq!(rules[lead]["action"], "hijack-dns");
+    // 指定了线路的设备送进隧道的 DNS 也由引擎接管，在别的规则之前
+    let hijack_dev = usize::from(!own.is_empty());
+    if hijack_dev == 1 {
+        let r = &rules[lead + 1];
+        assert!(r["action"] == "hijack-dns" && of_devices(r), "{r}");
+        assert_eq!(strs(&r["source_ip_cidr"]).len(), own.len(), "{r}");
+    }
+    let between = &rules[lead + 1 + hijack_dev..first_seg];
+    let split_part = &between[..between.iter().position(of_devices).unwrap_or(between.len())];
+    let dev_part = &between[split_part.len()..];
+    assert!(dev_part.iter().all(|r| of_devices(r) && r["inbound"] == serde_json::json!(["tun-in"])), "{dev_part:?}");
+    assert_eq!(dev_part.is_empty(), own.is_empty());
     assert_eq!(split_part.is_empty(), m.split_rules.is_empty(), "{split_part:?}");
     for r in split_part {
         assert_eq!(r["inbound"], serde_json::json!(["tun-in"]), "{r}");
         let src: BTreeSet<String> = strs(&r["source_ip_cidr"]).into_iter().collect();
-        assert_eq!(src, clients, "分流规则只认客户端网段：{r}");
+        assert_eq!(src, clients, "分流规则只认客户端网段和指定了线路的设备：{r}");
         match (r["action"].as_str(), r["outbound"].as_str()) {
             (Some("sniff") | Some("reject") | Some("resolve"), None) => {}
             (None, Some(o)) => assert!(m.split_rules.iter().any(|x| singbox::line_tag(m, &x.chain) == o), "{r}"),
@@ -632,6 +703,10 @@ fn check_properties(m: &Model, ipv6: bool) {
     }
     for d in cfg["dns"]["rules"].as_array().unwrap() {
         if let Some(cid) = d["server"].as_str().and_then(|x| x.strip_prefix("remote-line-")) {
+            if of_devices(d) {
+                assert!(m.device_lines().any(|(_, l)| l.chain == cid), "{d}");
+                continue;
+            }
             assert!(m.split_rules.iter().any(|x| x.chain == cid && x.has_names()), "{d}");
             let src: BTreeSet<String> = strs(&d["source_ip_cidr"]).into_iter().collect();
             assert_eq!(src, clients, "{d}");

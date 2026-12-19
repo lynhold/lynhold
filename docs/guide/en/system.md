@@ -43,7 +43,7 @@ A backup holds the configuration of this device. After an emergency wipe, or whe
 A backup contains:
 
 - nodes and credentials, subscriptions, groups and lines (including the line in use), split rules;
-- device names and the block list;
+- device names, the lines assigned to devices and the block list;
 - the **Automatic security updates** setting.
 
 A backup does not contain the following. Each device keeps its own:

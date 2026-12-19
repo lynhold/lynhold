@@ -300,7 +300,8 @@ mod tests {
                     portal: false,
                     v6: false,
                     xray: false,
-                    kwg: false
+                    kwg: false,
+                    line: false
                 }
             )
             .contains("nd_pppoe"),

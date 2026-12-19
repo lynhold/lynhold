@@ -1,6 +1,6 @@
 // 设备页（D131）的小工具：排序、按相邻两次取数算每台设备的速率
 import { throughput } from './net';
-import type { OnlineDevice } from './types';
+import type { OnlineDevice, View } from './types';
 
 export interface DevSample {
   up: number;
@@ -36,4 +36,20 @@ export function sortDevices<T extends { mac: string; name?: string; this?: boole
     if (a.name && b.name && a.name !== b.name) return a.name.localeCompare(b.name);
     return a.mac.localeCompare(b.mac);
   });
+}
+
+/** 一条线路的出口 IP（最后一跳现在选中的节点最近一次测到的，D127）；没测过是 null。指定了线路的设备自检时和它比（D148） */
+export function lineExit(view: View | null, chain: string): string | null {
+  const last = view?.chains.find((c) => c.id === chain)?.hops.slice(-1)[0];
+  const nodes = view?.groups.find((g) => g.id === last?.group)?.nodes;
+  return nodes?.find((n) => n.id === last?.selected?.id)?.exit_ip ?? null;
+}
+
+/** 连接失败的线路（status.split_down）里，分流规则用着的、指定给设备的（D99、D148）：一条线路可能两边都有 */
+export function downLines(view: View | null, down: string[]): { split: string[]; devices: string[] } {
+  const name = (id: string) => view?.chains.find((c) => c.id === id)?.name ?? id;
+  const devices = down.filter((id) => view?.chains.find((c) => c.id === id)?.devices);
+  // 两边都认不出来的（视图还没更新）按分流规则说，和以前一样
+  const split = down.filter((id) => view?.split_rules?.some((r) => r.chain === id) || !devices.includes(id));
+  return { split: split.map(name), devices: devices.map(name) };
 }

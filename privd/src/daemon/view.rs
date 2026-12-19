@@ -54,6 +54,13 @@ pub struct ChainView {
     pub hops: Vec<HopView>,
     /// 这条线路的提示（只提示、不阻止的那些，D64、D48、D32……）：等级和错误码，界面翻译
     pub issues: Vec<IssueView>,
+    /// 指定用这条线路的设备有几台（D148）。没有时不写
+    #[serde(skip_serializing_if = "is_zero")]
+    pub devices: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -342,6 +349,7 @@ pub fn build(
                 }
                 v
             },
+            devices: m.device_lines().filter(|(_, l)| l.chain == c.id).count(),
         })
         .collect();
     // 群组在哪一跳上看引擎：优先当前生效的线路（在用的节点只在这里才有意义），否则第一个用到它的位置

@@ -178,6 +178,8 @@ export interface ChainView {
   name: string;
   hops: HopView[];
   issues: IssueView[];
+  /** 指定使用这条线路的设备数（D148），没有时不带 */
+  devices?: number;
 }
 
 export interface NodeView {
@@ -467,6 +469,8 @@ export interface OnlineDevice {
   down: number;
   /** 管理界面就是经这台设备打开的 */
   this?: boolean;
+  /** 指定的线路（D148）；没有就跟随当前线路 */
+  chain?: string;
 }
 
 export interface BlockedDevice {
@@ -474,7 +478,15 @@ export interface BlockedDevice {
   name?: string;
 }
 
+/** 指定了线路、现在离线的设备（D148） */
+export interface AssignedDevice {
+  mac: string;
+  name?: string;
+  chain: string;
+}
+
 export interface DevicesView {
   online: OnlineDevice[];
   blocked: BlockedDevice[];
+  assigned: AssignedDevice[];
 }

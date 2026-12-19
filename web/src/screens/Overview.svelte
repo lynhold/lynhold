@@ -11,6 +11,7 @@
   import Icon from '../components/Icon.svelte';
   import PortalCard from '../components/PortalCard.svelte';
   import Devices from './Devices.svelte';
+  import { downLines } from '../lib/devices';
 
   let { goto }: { goto: (tab: 'lines' | 'nodes' | 'system', sub?: string) => void } = $props();
   // 只有笼统的"回滚了"、没有具体原因时不写原因
@@ -29,8 +30,9 @@
   const ps = $derived(app.status ?? app.pub);
   const view = $derived(app.view);
   const chain = $derived(view?.chains.find((c) => c.id === view?.active_chain) ?? null);
-  // 分流规则用到、现在连接失败的线路（D99），按名字
-  const splitDown = $derived((st?.split_down ?? []).map((id) => view?.chains.find((c) => c.id === id)?.name ?? id));
+  // 分流规则用到的、指定给设备的线路里现在连接失败的（D99、D148），按名字
+  const sideDown = $derived(downLines(view, st?.split_down ?? []));
+  const splitDown = $derived(sideDown.split);
   // 当前线路的网段走快速通道（D137）：流量在设备的内核里直接进隧道，不经隧道程序。privd 定，用户不用设置
   const fast = $derived(!!chain && (st?.fast_lines ?? []).includes(chain.id));
   const kind = $derived.by(() => {
@@ -208,6 +210,12 @@
       <div data-test="split-down"><Hint level="fail"><p class="strong">{t('split.down_title', { names: splitDown.join(t('ref.sep')) })}</p>
         <p class="sm">{t('split.down_text')}</p>
         <button class="btn link" type="button" onclick={() => goto('lines', 'split')} data-test="split-down-open">{t('split.open')}</button></Hint></div>
+    {/if}
+    {#if sideDown.devices.length}
+      <!-- 指定给设备的线路连接失败（D148）：只有这些设备上不了网，状态仍是已保护 -->
+      <div data-test="device-line-down"><Hint level="fail"><p class="strong">{t('devices.down_title', { names: sideDown.devices.join(t('ref.sep')) })}</p>
+        <p class="sm">{t('devices.down_text')}</p>
+        <button class="btn link" type="button" onclick={() => (devicesOpen = true)} data-test="device-line-down-open">{t('devices.open')}</button></Hint></div>
     {/if}
     {#if secUpdate}
       <div data-test="security-update"><Hint level="notice"><p class="strong">{t('overview.security_title')}</p>

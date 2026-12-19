@@ -48,6 +48,7 @@
 //!                          | portal-open <设备地址> | portal-done（网页登录窗口，D114）
 //!                          | new-exit（换个出口 IP，D130）| uplink-mac-renew（上联 MAC 重新生成，D130）
 //!                          | devices | device-set MAC [--name 名字] [--blocked]（设备页，D131：没给的就是没有名字、不拉黑）
+//!                          | device-line MAC [线路]（给设备指定线路，D148：不写线路就改回跟随当前线路）
 //!                          | time-sync（立即经隧道对一次时，只有 root）| set-time <Unix 毫秒>（按给的时间校准，D85）
 //!                          | set-echo [URL]（设自己的回显地址，不给就是清除，D136）
 //!                          | tailscale-add [--apply]（Tailscale 节点的 JSON 从标准输入读，D86）
@@ -96,7 +97,7 @@ fn usage() -> ExitCode {
          \x20                      |rekey passphrase|device|duress-set|duress-clear|wipe|login|logout|wait STATE [SECONDS]\n\
          \x20                      |view|node-rename ID NAME|node-delete ID|group-rename ID NAME|group-delete ID\n\
          \x20                      |group-select ID [NODE]|new-exit|uplink-mac-renew|wifi-set [--compat] SSID|wifi-radio (JSON on stdin)|wifi-join\n\
-         \x20                      |devices|device-set MAC [--name NAME] [--blocked]\n\
+         \x20                      |devices|device-set MAC [--name NAME] [--blocked]|device-line MAC [CHAIN]\n\
          \x20                      |wlup-scan|wlup-connect [--open] [--hidden] SSID|wlup-forget SSID\n\
          \x20                      |chain-put [--id ID] NAME GROUP...|chain-delete ID|split-set (JSON on stdin)\n\
          \x20                      |import [--apply] [--bootstrap] [--no-chain] [--name N] [--account] [INPUT]\n\
@@ -539,6 +540,10 @@ fn ctl_main(args: &[String]) -> ExitCode {
                 i += 1;
             }
             Request::DeviceSet { mac: mac.to_string(), name, blocked, peer: None }
+        }
+        // 给设备指定线路（D148）；不写线路就改回跟随当前线路
+        ["device-line", mac, rest @ ..] if rest.len() <= 1 => {
+            Request::DeviceLine { mac: mac.to_string(), chain: rest.first().map(|c| c.to_string()) }
         }
         ["group-select", id, node] => Request::GroupSelect { id: id.to_string(), node: Some(node.to_string()) },
         ["chain-delete", id] => Request::ChainDelete { id: id.to_string() },

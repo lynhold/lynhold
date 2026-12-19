@@ -116,6 +116,10 @@ def test_login_window_end_to_end(captive):
     """查出要登录 → 给手机开窗口 → 手机经 ISP 的 DNS 解析检测地址、看到登录页、登录 → 下一次检测回"成功"，窗口自己关掉，
     线路恢复。窗口里：上联口上的包源地址都是上联口自己的；网站的 443 被登录网关重置；手机缓存的 FakeIP 被路由器重置，
     一个包都不出上联口；UDP（DNS 以外）不通"""
+    _login_window_end_to_end(WINDOW)
+
+
+def _login_window_end_to_end(allowed):
     assert client_http(timeout=2) is None
     fake = dig("client", "@10.88.1.1", "www.site.test")
     assert fake and fake[0].startswith("198.1"), fake
@@ -124,7 +128,7 @@ def test_login_window_end_to_end(captive):
              check=True).stdout.split()
     assert ans[1] == "1" and ans[4].startswith("198.1"), ans
     seen_portal, seen_web = len(_read(PORTAL_LOG)), len(_read(WEB_LOG))
-    with uplink_capture(allowed=WINDOW) as cap:
+    with uplink_capture(allowed=allowed) as cap:
         r = ctl("portal-open", CLIENT)
         assert r["ok"], r
         p = _portal()
@@ -184,6 +188,24 @@ def test_login_window_end_to_end(captive):
     log = _read(RUN_DIR / "privd.log")
     assert "登录窗口打开" in log and re.search(r"登录窗口关闭：(登录完成|已保护)", log), log[-2000:]
     assert CLIENT not in log and mac not in log, "日志里不该有设备的地址和 MAC"
+
+
+@pytest.fixture
+def own_line():
+    """手机指定了线路 c3（D148）。在登录网关装上之前指定，收尾时在它拆掉以后改回去"""
+    mac = ns("client", "cat", "/sys/class/net/c0/address", check=True).stdout.strip().lower()
+    ctl("device-line", mac, "c3")
+    yield mac
+    ctl("device-line", mac)
+
+
+def test_login_window_for_a_device_with_its_own_line(own_line, captive):
+    """指定了线路的手机（D148）照样能用登录窗口：窗口里它的包按登录的规则走上联口，不进隧道、不换内部地址；窗口关掉以后
+    回到它的线路"""
+    assert own_line.replace(":", "").lstrip("0") in _set_text("set", "line_macs")
+    # 指定的线路 c3 的入口（REALITY，443）也在白名单里
+    _login_window_end_to_end(WINDOW | {(ENTRY[0], "tcp", 443)})
+    assert own_line.replace(":", "").lstrip("0") in _set_text("map", "line_src")
 
 
 @pytest.mark.parametrize("captive", [("sticky",)], indirect=True)

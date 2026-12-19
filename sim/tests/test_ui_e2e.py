@@ -221,6 +221,10 @@ class Host:
     def view(self):
         return ctl("view")["view"]
 
+    def saved_devices(self):
+        """配置里记着的设备（设备页的流程，D131、D148）"""
+        return ctl("model")["model"].get("devices", [])
+
     def switch(self, chain):
         """当前线路切到 chain（分流的流程要当前线路只经 VPS-A）；收尾时 healthy 切回基线"""
         assert chain in ("c1", "c2"), chain
@@ -839,6 +843,34 @@ def test_devices_page_renames_blocks_and_unblocks():
         test_devices._clear_devices()
         test_wired.reset_wired()
         test_wired.replug()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_device_line_on_the_devices_page(lang):
+    """给设备指定线路（D148）：在设备的详情里选一条线路、保存，这台设备从那条线路的出口出去，列表里写着；改名不影响它；
+    "检查当前设备"不拿当前线路的出口去比；线路断了时总览写明（不说成分流规则）、状态仍是已保护；改回跟随就恢复"""
+    import test_devices
+
+    test_devices._clear_devices()
+    try:
+        r, _ = run_flow("device_line", lang)
+        names = {c["id"]: c["name"] for c in ctl("model")["model"]["chains"]}
+        assert r["options"][0] == ["", tr(lang, "devices.follow")]
+        assert [o[0] for o in r["options"][1:]] == list(names), r["options"]
+        assert r["options"][1][1] == f"{names['c1']} · {tr(lang, 'lines.in_use')}", r["options"]
+        assert r["first"] == ["", True], "没改时不能保存"
+        assert (r["before"], r["after"], r["down_http"], r["end"]) == (EXIT_SINGLE, EXIT_MULTI, None, EXIT_SINGLE), r
+        assert r["saved"] == tr(lang, "devices.line_saved", line=names["c3"]), r["saved"]
+        assert r["now"] == names["c3"], r["now"]
+        assert [(d["name"], d["line"]["chain"]) for d in r["model"]] == [("My phone", "c3")], r["model"]
+        assert tr(lang, "devices.via", line=names["c3"]) in r["row"] and "My phone" in r["row"], r["row"]
+        # 那条线路的出口还没实测过时无法比对；测过就是通过。不会拿当前线路的出口去比、说"地址不一致"
+        assert r["check"]["state"] in ("pass", "no_exit") and EXIT_MULTI in r["check"]["text"], r["check"]
+        assert (r["down_state"], r["down_split"]) == ("protected", False), r
+        assert tr(lang, "devices.down_title", names=names["c3"]) in r["down_text"], r["down_text"]
+        assert r["failed"] == tr(lang, "devices.line_failed", line=names["c3"]), r["failed"]
+    finally:
+        test_devices._clear_devices()
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

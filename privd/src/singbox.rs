@@ -14,7 +14,7 @@
 //! - 第一跳出站连的地址，正好是 guard 白名单里的地址
 
 use crate::check::{check, has_errors, Issue, Level};
-use crate::model::{Chain, Group, Model, Node, Policy, Protocol, SsPlugin, Tls, Transport};
+use crate::model::{device_addr_v4, device_addr_v6, Chain, Group, Model, Node, Policy, Protocol, SsPlugin, Tls, Transport};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -23,6 +23,10 @@ pub const TUN_NAME: &str = "tun-out";
 pub const TUN_V4: &str = "172.19.0.1/30";
 pub const TUN_V6: &str = "fdfe:dcba:9876::1/126";
 pub const TUN_LOCAL_V4: &str = "172.19.0.1/32";
+/// TUN 对面的地址：guard 把指定了线路的设备的 DNS 送到这里，引擎在 tun-in 上接管（D148，guard.nft 的
+/// DEVICE_DNS4、DEVICE_DNS6）
+pub const TUN_DNS_V4: &str = "172.19.0.2/32";
+pub const TUN_DNS_V6: &str = "fdfe:dcba:9876::2/128";
 pub const TUN_LOCAL_V6: &str = "fdfe:dcba:9876::1/128";
 pub const FAKEIP_V4: &str = "198.18.0.0/15";
 /// 引擎给 FakeIP 应答的 TTL（秒，D114）
@@ -643,10 +647,35 @@ pub fn generate_with_xray(m: &Model, opt: &Options) -> Result<(Value, Option<Val
         rules.push(json!({ "inbound": [u.tag], "outbound": u.group }));
     }
     rules.push(json!({ "inbound": ["dns-in"], "action": "hijack-dns" }));
+    // ---- 指定了线路的设备（D148，§8.7）：guard 按源 MAC 把它们的包换成各自的内部地址，每条线路一组 ----
+    let mut dev_lines: Vec<(&str, Vec<String>)> = Vec::new();
+    for (_, l) in m.device_lines() {
+        let i = dev_lines.iter().position(|(c, _)| *c == l.chain).unwrap_or_else(|| {
+            dev_lines.push((&l.chain, vec![]));
+            dev_lines.len() - 1
+        });
+        dev_lines[i].1.push(format!("{}/32", device_addr_v4(l.slot)));
+        if opt.ipv6 {
+            dev_lines[i].1.push(format!("{}/128", device_addr_v6(l.slot)));
+        }
+    }
+    let dev_addrs: Vec<String> = dev_lines.iter().flat_map(|(_, a)| a.iter().cloned()).collect();
+    if !dev_addrs.is_empty() {
+        let dns_dst = if opt.ipv6 { vec![TUN_DNS_V4, TUN_DNS_V6] } else { vec![TUN_DNS_V4] };
+        rules.push(json!({
+            "inbound": ["tun-in"], "source_ip_cidr": dev_addrs, "ip_cidr": dns_dst, "port": [53],
+            "action": "hijack-dns",
+        }));
+    }
     // 经某条线路出口解析的 DNS 服务器 `remote-line-<线路>`：分流规则和线路的控制面入站都可能要它，每条线路只建一个
     let mut line_dns: Vec<String> = Vec::new();
     // ---- 分流（D99，§8.6）：在各网段的规则之前，只管客户端网段来的连接（本机流量来自 tun 自己的地址，不受影响）----
-    let clients: Vec<String> = m.segments.iter().flat_map(|s| segment_cidrs(m, s, opt.ipv6)).collect();
+    // 指定了线路的设备也一样：网站的规则在设备的线路之前
+    let mut clients: Vec<String> = m.segments.iter().flat_map(|s| segment_cidrs(m, s, opt.ipv6)).collect();
+    clients.extend(dev_addrs.iter().cloned());
+    // 客户端的 DNS 从哪个入站进来：指定了线路的设备经 tun-in（上面的 hijack-dns），别的经 dns-in。没有这样的设备时
+    // 只写 dns-in，配置和以前一字不差
+    let dns_inbounds = if dev_addrs.is_empty() { vec!["dns-in"] } else { vec!["dns-in", "tun-in"] };
     let mut split_dns_rules = Vec::new();
     if !m.split_rules.is_empty() && !clients.is_empty() {
         let from_clients = || json!({ "inbound": ["tun-in"], "source_ip_cidr": clients });
@@ -683,12 +712,35 @@ pub fn generate_with_xray(m: &Model, opt: &Options) -> Result<(Value, Option<Val
             rules.push(r);
             // A/AAAA 以外的查询（A/AAAA 照旧是 FakeIP，域名原样交给规则线路）：命中规则域名的经规则线路的出口解析
             if sr.has_names() {
-                let mut d = json!({ "inbound": ["dns-in"], "source_ip_cidr": clients });
+                let mut d = json!({ "inbound": dns_inbounds, "source_ip_cidr": clients });
                 split_matchers(sr, &mut d, false);
                 d["server"] = json!(push_line_dns(&mut line_dns, &sr.chain));
                 split_dns_rules.push(d);
             }
         }
+    }
+    // 指定了线路的设备：直接交给那条线路（不经网段的选择器，切换线路不影响它）
+    let mut dev_dns_rules = Vec::new();
+    for (chain, addrs) in &dev_lines {
+        let base = json!({ "inbound": ["tun-in"], "source_ip_cidr": addrs });
+        // 不承载 UDP 的线路：guard 已经拒绝了（line_noudp），引擎里再拒绝一次
+        if !crate::guard::chain_carries_udp(m, chain) {
+            let mut r = base.clone();
+            r["network"] = json!(["udp"]);
+            r["action"] = json!("reject");
+            rules.push(r);
+        }
+        let server = push_line_dns(&mut line_dns, chain);
+        if ends_in_l3(m, chain) {
+            let mut r = base.clone();
+            r["action"] = json!("resolve");
+            r["server"] = json!(server);
+            rules.push(r);
+        }
+        let mut r = base;
+        r["outbound"] = json!(line_tag(m, chain));
+        rules.push(r);
+        dev_dns_rules.push(json!({ "source_ip_cidr": addrs, "server": server }));
     }
     for s in &m.segments {
         if ends_in_l3(m, m.segment_chain(s)) {
@@ -742,7 +794,14 @@ pub fn generate_with_xray(m: &Model, opt: &Options) -> Result<(Value, Option<Val
     dns_rules.push(json!({
         "inbound": ["dns-in"], "query_type": ["A", "AAAA"], "server": "fakeip", "rewrite_ttl": FAKEIP_TTL,
     }));
+    if !dev_addrs.is_empty() {
+        dns_rules.push(json!({
+            "inbound": ["tun-in"], "source_ip_cidr": dev_addrs, "query_type": ["A", "AAAA"], "server": "fakeip",
+            "rewrite_ttl": FAKEIP_TTL,
+        }));
+    }
     dns_rules.extend(split_dns_rules);
+    dns_rules.extend(dev_dns_rules);
     for s in &m.segments {
         let tag = format!("remote-seg{}", s.index);
         dns_servers.push(json!({
