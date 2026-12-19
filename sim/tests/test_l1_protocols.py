@@ -1,6 +1,7 @@
 """第一批协议（L1，D116，DESIGN.md §9"第一批协议的做法"）：Trojan、VMess、VLESS 和它们的传输。
 
-服务端在 VPS-A 上（sim/conf/vps-a.json，198.51.100.10 的 9443-9449 端口），证书是自签的 l1.test
+服务端在 VPS-A 上（sim/conf/vps-a.json，198.51.100.10 的 9443-9449 端口；9494 是同一台上的
+Xray，sim/conf/xray-a.json），证书是自签的 l1.test
 （sim/conf/certs/l1.test.crt），节点里固定这张证书（tls.certificate）。每条线路都是"这个节点 → VPS-B"两跳。
 另有一条 REALITY → VPS-B 上的 Trojan + WebSocket（sim/conf/vps-b.json），Trojan 做最后一跳。
 """
@@ -32,6 +33,10 @@ NODES = {
     "vless-ws-ed": ({"protocol": "vless", "uuid": VL, "tls": TLS_ALPN,
                      "transport": {"type": "ws", "path": "/vl", "early_data": 2048}}, 9444, b"l1.test"),
     "vmess-ws": ({"protocol": "vmess", "uuid": VM, "transport": {"type": "ws", "path": "/vm"}}, 9445, None),
+    # 服务端是 VPS-A 上的 Xray，其余的是 sing-box。加密方式不写（auto）：带 TLS 时 sing-box 的 auto 是 zero，
+    # 新版的 Xray 服务端不认（发现 102）
+    "vmess-ws-tls": ({"protocol": "vmess", "uuid": VM, "tls": TLS, "transport": {"type": "ws", "path": "/vx"}}, 9494,
+                     b"l1.test"),
     "vless-grpc": ({"protocol": "vless", "uuid": VL, "tls": TLS,
                     "transport": {"type": "grpc", "service_name": "l1grpc"}}, 9446, b"l1.test"),
     "trojan-httpupgrade": ({"protocol": "trojan", "password": "trojan-sim-password", "tls": TLS,

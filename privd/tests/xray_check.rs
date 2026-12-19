@@ -255,6 +255,23 @@ fn xray_accepts_what_check_accepts() {
         format!("{{{id}}}"),
         "中".repeat(10),
         "中".repeat(11),
+        // 末尾的 ":xxxx" 换掉第三段（v26.12.31 起），正好四个字符、又不是十六进制的整份配置拒绝（发现 101）
+        "user:beef".to_string(),
+        "user:BEEF".to_string(),
+        "user:name".to_string(),
+        "user:中文名字".to_string(),
+        "user:names".to_string(),
+        "a:b:beef".to_string(),
+        "a:beef:x".to_string(),
+        ":beef".to_string(),
+        ":".to_string(),
+        format!("{id}:beef"),
+        format!("{id}:name"),
+        format!("{id}:bee"),
+        format!("{}:beef", "x".repeat(30)),
+        format!("{}:beef", "x".repeat(31)),
+        format!("{}:bee", "x".repeat(26)),
+        format!("{}:bee", "x".repeat(27)),
     ] {
         let mut m = m.clone();
         let Protocol::Vless { uuid, .. } = &mut m.nodes[i].protocol else { unreachable!() };

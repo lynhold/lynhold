@@ -1,5 +1,5 @@
 //! Xray 插件（L7，D124，DESIGN.md §9"Xray 插件的做法"、§10.1）：交给 Xray 的节点的校验规则（XHTTP 的选项、
-//! mKCP 的伪装、VLESS Encryption 的串、指纹），和导入时旧写法的换算。规则按 Xray v26.12.22 的源码定
+//! mKCP 的伪装、VLESS Encryption 的串、指纹），和导入时旧写法的换算。规则按 Xray v26.12.31 的源码定
 //! （infra/conf/transport_method.go、transport_finalmask.go、vless.go、xray.go，transport/internet/tls/tls.go）。
 
 use crate::check::{has_errors, Issue, Level};
@@ -163,7 +163,7 @@ pub fn xhttp_extra_conflict(mode: &str, extra: &BTreeMap<String, Value>) -> Opti
 /// mKCP 能用的伪装。存的是 v26.3.27 的名字（finalmask.udp 的 type），顺序是外层在前（第一层的字节在线路上的包的
 /// 最前面），生成配置时换成 v26.11.9 的写法（kcp_mask_json）、整串倒过来：v26.11.9 的 finalmask.udp 里最后一层在
 /// 最外面（finalmask.go 的 NewFinalMask 先 slices.Reverse，v26.3.27 没有这一步；和 v25.12.8 的服务端实测过）。
-/// xdns、xicmp 改了承载方式（DNS、ICMP），sudoku、header-custom、noise、DNS 头没测，不接
+/// xdns、xicmp 改了承载方式（DNS、ICMP），header-custom、noise、DNS 头、tsudoku（v26.12.31 以前是 sudoku）没测，不接
 pub const KCP_MASKS: &[&str] = &[
     "header-dtls",
     "header-srtp",
@@ -360,7 +360,7 @@ pub const UPSTREAM_PORT_BASE: u16 = 23000;
 pub const UPSTREAM_PORT_COUNT: usize = 1000;
 
 /// TCP 的 HTTP 头伪装写了 Host 时的 User-Agent：Xray 默认的 Chrome 写法（common/utils/browser.go 的 ChromeUA）。
-/// 版本按它的算法（2026-09-08 起算 153，过一周以后每 16 天加一）取 v26.12.22 发布那天（2026-12-22）的值；随 Xray
+/// 版本按它的算法（2026-09-08 起算 153，过一周以后每 16 天加一）取 v26.12.31 发布那天（2026-12-31）的值；随 Xray
 /// 升级
 const TCP_HTTP_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
@@ -530,7 +530,7 @@ pub fn generate(m: &Model, opt: &Options) -> Result<Plan, Vec<Issue>> {
 }
 
 /// 一个 Xray 出站：连节点的地址 `addr`；做后续跳时经回环入站 `upstream`（sockopt.dialerProxy）。服务器写在
-/// `settings` 里面这一层：Xray v26.12.22 去掉了旧的 `vnext`、`servers` 两种嵌套写法，用了就整份配置拒绝
+/// `settings` 里面这一层：Xray v26.12.22 起去掉了旧的 `vnext`、`servers` 两种嵌套写法，用了就整份配置拒绝
 fn outbound(n: &Node, addr: IpAddr, tag: &str, upstream: Option<&str>) -> Value {
     let server = addr.to_string();
     let (protocol, settings) = match &n.protocol {
@@ -544,7 +544,9 @@ fn outbound(n: &Node, addr: IpAddr, tag: &str, upstream: Option<&str>) -> Value 
             ("vless", s)
         }
         Protocol::Vmess { uuid, security, .. } => {
-            ("vmess", json!({ "address": server, "port": n.port, "id": uuid, "security": security }))
+            // none、zero 已经没有了（Xray 当作 auto），写明 auto。它的 auto 带 TLS 时也加密
+            let sec = crate::singbox::vmess_security(security, false);
+            ("vmess", json!({ "address": server, "port": n.port, "id": uuid, "security": sec }))
         }
         Protocol::Trojan { password, .. } => {
             ("trojan", json!({ "address": server, "port": n.port, "password": password }))

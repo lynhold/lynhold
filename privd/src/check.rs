@@ -107,7 +107,7 @@ const SS_METHODS: &[&str] = &[
     "chacha20-ietf-poly1305",
 ];
 
-/// VMess 的加密方式（D43、D116）：AEAD 的两种、auto（引擎按平台选其中一种）、不加密的 none 和 zero（明文，D64）
+/// 导入时认的 VMess 加密方式（D43、D116）。none、zero、auto 发给引擎时换成要加密的写法（singbox::vmess_security，D151）
 const VMESS_SECURITY: &[&str] = &["auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"];
 
 /// TUIC 的拥塞控制和 UDP 转发方式、Snell v4 的混淆和 v6 的模式、simple-obfs 的模式（D120，引擎认的取值）
@@ -681,6 +681,16 @@ fn uuid_ok(s: &str) -> bool {
     }
 }
 
+/// Xray 认的 ID（common/uuid 的 ParseString）：1–30 字节的任意字符串换算成 UUID，更长的只认标准的写法。
+/// v26.12.31 起末尾的 `:xxxx` 换掉 UUID 的第三段：冒号后面正好四个字符又不是十六进制的，整份配置拒绝（发现 101）
+fn xray_id_ok(s: &str) -> bool {
+    let base = |s: &str| uuid_ok(s) || (1..=30).contains(&s.len());
+    match s.rsplit_once(':') {
+        Some((id, r)) if r.chars().count() == 4 => r.bytes().all(|b| b.is_ascii_hexdigit()) && base(id),
+        _ => base(s),
+    }
+}
+
 fn check_node(n: &Node, out: &mut Vec<Issue>) {
     use Level::*;
     if n.protocol.is_tailscale() {
@@ -1048,9 +1058,8 @@ fn check_xray(n: &Node, out: &mut Vec<Issue>) {
             out.push(Issue::new(Error, "tls_invalid", &n.id, "reality"));
         }
     }
-    // Xray 把 1–30 字节的任意字符串换算成 UUID，更长的只认标准的写法
     if let Protocol::Vless { uuid, .. } | Protocol::VlessReality { uuid, .. } | Protocol::Vmess { uuid, .. } = p {
-        if xray && uuid.len() > 30 && !uuid_ok(uuid) {
+        if xray && !uuid.is_empty() && !xray_id_ok(uuid) {
             out.push(Issue::new(Error, "credential_invalid", &n.id, "uuid"));
         }
     }

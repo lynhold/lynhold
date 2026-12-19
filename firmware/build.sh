@@ -421,7 +421,7 @@ engine_version() {
 
 # 固件里的 Xray（D124）：上游 Xray-core 原样编的，装在 /usr/bin/xray，以 xray 用户（1002）运行
 XRAY_BIN="$OWRT/out/xray"
-# 它报的版本（`xray version` 第一行 "Xray 26.12.22 (Xray, Penetrates Everything.) ..." 的第二个词）
+# 它报的版本（`xray version` 第一行 "Xray 26.12.31 (Xray, Penetrates Everything.) ..." 的第二个词）
 xray_version() {
   "$XRAY_BIN" version | sed -n '1s/^Xray \([0-9][0-9.]*\) .*/\1/p'
 }

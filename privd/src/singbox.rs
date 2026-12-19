@@ -993,6 +993,17 @@ fn tls_json(t: &Tls, transport: &Transport) -> Value {
     v
 }
 
+/// 发给引擎的 VMess 加密方式（D151，发现 102）。由客户端定，写在请求头里，服务端照着解，所以换掉不影响连接。
+/// none 和 zero（内容不加密）新版的 Xray 服务端不认；带 TLS 时写 auto，sing-box 自己换成 zero，要写明一种。
+/// 不带 TLS 时 auto 由引擎按处理器选 AES-128-GCM 或 ChaCha20-Poly1305
+pub(crate) fn vmess_security(security: &str, tls: bool) -> &str {
+    match security {
+        "auto" | "none" | "zero" if tls => "aes-128-gcm",
+        "none" | "zero" => "auto",
+        s => s,
+    }
+}
+
 /// 传输（D116）。TCP 不写。WebSocket 的早期数据按 Xray 的写法经 Sec-WebSocket-Protocol 头发
 fn transport_json(t: &Transport) -> Option<Value> {
     Some(match t {
@@ -1299,7 +1310,7 @@ fn node_outbound(n: &Node, tag: &str, addr: IpAddr, detour: Option<&str>) -> Val
         Protocol::Vmess { uuid, security, tls, transport } => {
             let mut o = json!({
                 "type": "vmess", "tag": tag, "server": server, "server_port": n.port, "uuid": uuid,
-                "security": security, "alter_id": 0,
+                "security": vmess_security(security, tls.is_some()), "alter_id": 0,
             });
             if let Some(t) = tls {
                 o["tls"] = tls_json(t, transport);
@@ -1643,7 +1654,7 @@ mod tests {
         );
         assert_eq!(o["tls"]["alpn"], json!(["h2"]));
         assert!(o.get("transport").is_none());
-        // 不带 TLS 的 VMess：没有 tls 这一项，alter_id 固定 0（只用 AEAD 头）
+        // 不带 TLS 的 VMess：没有 tls 这一项，alter_id 固定 0（只用 AEAD 头），none 换成 auto
         let up = Transport::Httpupgrade { path: "/up".into(), host: None };
         let o = node_outbound(
             &l1_node(Protocol::Vmess { uuid: "u".into(), security: "none".into(), tls: None, transport: up }),
@@ -1654,8 +1665,24 @@ mod tests {
         assert_eq!(
             o,
             json!({ "type": "vmess", "tag": "v", "server": "203.0.113.5", "server_port": 443, "uuid": "u",
-                    "security": "none", "alter_id": 0, "transport": { "type": "httpupgrade", "path": "/up" } })
+                    "security": "auto", "alter_id": 0, "transport": { "type": "httpupgrade", "path": "/up" } })
         );
+        // 带 TLS 时不能写 auto：sing-box 会换成 zero，新版的 Xray 服务端不认（发现 102）
+        for (from, to) in [
+            ("auto", "aes-128-gcm"),
+            ("none", "aes-128-gcm"),
+            ("zero", "aes-128-gcm"),
+            ("aes-128-gcm", "aes-128-gcm"),
+            ("chacha20-poly1305", "chacha20-poly1305"),
+        ] {
+            let p = Protocol::Vmess {
+                uuid: "u".into(),
+                security: from.into(),
+                tls: Some(tls.clone()),
+                transport: Transport::Tcp,
+            };
+            assert_eq!(node_outbound(&l1_node(p), "v", addr, None)["security"], to, "{from}");
+        }
         // VLESS + TLS + Vision（TCP 不写 transport）；最简的 TLS 只有 SNI 和 uTLS
         let plain = Tls { alpn: vec![], insecure: false, certificate: None, fingerprint: "chrome".into(), ..tls };
         let o = node_outbound(

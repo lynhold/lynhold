@@ -353,6 +353,34 @@
      ]
     }
    }
+  },
+  {
+   "tag": "vmess-ws-tls-in",
+   "listen": "198.51.100.10",
+   "port": 9494,
+   "protocol": "vmess",
+   "settings": {
+    "clients": [
+     {
+      "id": "0b7d5e43-91c2-4f6a-b8e1-2d3c4b5a6978"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "wsSettings": {
+     "path": "/vx"
+    },
+    "security": "tls",
+    "tlsSettings": {
+     "certificates": [
+      {
+       "certificateFile": "certs/l1.test.crt",
+       "keyFile": "certs/l1.test.key"
+      }
+     ]
+    }
+   }
   }
  ],
  "outbounds": [

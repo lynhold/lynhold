@@ -1725,10 +1725,10 @@ fn plaintext_hops_are_notices() {
     use privd::check::Level::{Notice, Warning};
     use privd::model::Transport;
     let plain = || vless(None, false, Transport::Tcp);
-    let all = l1_model(vec![plain(), vmess("none", false)]);
+    let all = l1_model(vec![plain(), plain()]);
     assert!(!privd::check::has_errors(&privd::check::check(&all)));
     let c = codes_on(&all, "cl1");
-    assert_eq!(c, [(Warning, "chain_plaintext_all")], "第一跳的明文 VLESS 只算明文；不加密的 VMess 不在第一跳");
+    assert_eq!(c, [(Warning, "chain_plaintext_all")], "第一跳的明文 VLESS 只算明文，不另外提示可识别");
 
     // 第一跳明文、第二跳加密
     let c = codes_on(&l1_model(vec![plain(), trojan()]), "cl1");
@@ -1736,9 +1736,11 @@ fn plaintext_hops_are_notices() {
     // 加密的第一跳后面跟着明文的出口
     let c = codes_on(&l1_model(vec![trojan(), plain()]), "cl1");
     assert_eq!(c, [(Notice, "chain_plaintext_hop")]);
-    // 不带 TLS 但自己加密的 VMess 在第一跳：可识别（S1），不算明文
-    let c = codes_on(&l1_model(vec![vmess("auto", false), trojan()]), "cl1");
-    assert_eq!(c, [(Warning, "entry_protocol_identifiable")]);
+    // 不带 TLS 但自己加密的 VMess 在第一跳：可识别（S1），不算明文。导入时写着 none、zero 的也加密（D151）
+    for security in ["auto", "none", "zero"] {
+        let c = codes_on(&l1_model(vec![vmess(security, false), trojan()]), "cl1");
+        assert_eq!(c, [(Warning, "entry_protocol_identifiable")], "{security}");
+    }
     // 群组里有一个明文成员，整跳按明文算
     let mut m = l1_model(vec![trojan()]);
     m.nodes.push(privd::model::Node { id: "nl1x".into(), protocol: plain(), ..m.node("nl10").unwrap().clone() });

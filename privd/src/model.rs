@@ -569,7 +569,7 @@ pub enum Protocol {
         #[serde(default, skip_serializing_if = "Transport::is_tcp")]
         transport: Transport,
     },
-    /// VMess（D43、D116）：只接 AEAD（alterId 为 0，不存）。不带 TLS、`security` 为 none 或 zero 时是明文（D64）
+    /// VMess（D43、D116）：只接 AEAD（alterId 为 0，不存）。`security` 照导入的存，发给引擎的见 `vmess_security`（D151）
     Vmess {
         uuid: String,
         #[serde(default = "default_vmess_security")]
@@ -1246,19 +1246,19 @@ impl Protocol {
         }
     }
 
-    /// 这一跳本身加不加密（D64、D116、D120）：不带 TLS 的 VLESS，`security` 为 none 或 zero 又不带 TLS 的 VMess，
-    /// 模式为 unsafe-raw 的 Snell v6 是明文
+    /// 这一跳本身加不加密（D64、D116、D120）：不带 TLS 的 VLESS、模式为 unsafe-raw 的 Snell v6
+    /// 是明文。VMess 一律加密（D151）
     pub fn encrypted(&self) -> bool {
         match self {
             // 开了 Encryption 的 VLESS 不带 TLS 也加密（D124）
             Protocol::Vless { tls, encryption, .. } => tls.is_some() || encryption.is_some(),
-            Protocol::Vmess { tls, security, .. } => tls.is_some() || !matches!(security.as_str(), "none" | "zero"),
             Protocol::Snell { mode, .. } => mode.as_deref() != Some("unsafe-raw"),
             Protocol::Http { tls, .. } => tls.is_some(),
             Protocol::Socks { .. } => false,
             Protocol::Shadowsocks { .. }
             | Protocol::VlessReality { .. }
             | Protocol::Trojan { .. }
+            | Protocol::Vmess { .. }
             | Protocol::Hysteria2 { .. }
             | Protocol::Tuic { .. }
             | Protocol::Anytls { .. }

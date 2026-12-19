@@ -107,7 +107,7 @@ id = "GO-2026-6824"
 reason = "chi 的 SupressNotFound 中间件：sing-box 1.14.12 的代码里没有调用，也没有编进引擎（只用到路由、RequestSize 和调试用的 Profiler 中间件）。sing-box 带上 chi 5.5.0 以后删掉"
 until = 2027-03-01
 
-# ---- Xray（D124）：2026-12-23 换到 v26.12.22（提交 cb0b20ee851d）、Go 1.27.5 时复查 ----
+# ---- Xray（D124）：2026-12-31 换到 v26.12.31（提交 b1ed35bdafa1）、Go 1.27.5 时复查 ----
 # 依据：privd 生成的 Xray 配置（privd/src/xray.rs）只有 127.0.0.1 上带认证的 SOCKS 入站和 VLESS、VMess、Trojan 出站
 # （XHTTP、mKCP、TCP 的 HTTP 头伪装、RAW、WebSocket、HTTPUpgrade、gRPC，TLS、REALITY），finalmask 只用 privd 认得的
 # 几种伪装；没有 API、路由规则里没有 geodata。编进去的函数按程序里的函数名表查（去掉符号的程序里仍有，
