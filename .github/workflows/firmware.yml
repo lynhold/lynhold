@@ -69,7 +69,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            qemu-system-x86 qemu-utils zstd gawk file rsync unzip \
+            qemu-system-x86 qemu-utils ovmf zstd gawk file rsync unzip \
             iproute2 nftables tcpdump dnsmasq-base curl dnsutils netcat-openbsd iputils-ping \
             python3-pytest python3-scapy python3-cryptography swtpm swtpm-tools tpm2-tools \
             simple-obfs shadowsocks-v2ray-plugin openvpn ocserv openssh-server

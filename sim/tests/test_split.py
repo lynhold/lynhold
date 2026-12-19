@@ -114,6 +114,20 @@ def test_ip_rules_only_match_direct_connections_and_sniffed_names_match():
     assert_no_leak(cap)
 
 
+def test_names_ending_in_a_dot_match():
+    """名字末尾带点（完整写法，"a.dot.site.test."）和不带点的是同一个名字，三种域名规则都照样命中：经本设备解析的；直接按
+    地址连、从 HTTP 的 Host 认出来的。sing-box 1.14.11 及以前，后一种遇到后缀和完整域名的规则不命中，连接从当前线路
+    出去（发现 100）。TLS 的服务器名规范不许带点（RFC 6066），引擎认不出这种，不测"""
+    with_rules([{"name": "带点", "chain": "c3", "suffixes": ["dot.site.test"], "domains": ["fulldot.site.test"],
+                 "keywords": ["kwdot.site"]}])
+    names = ("a.dot.site.test.", "fulldot.site.test.", "x.kwdot.site.test.")
+    with uplink_capture(allowed=SS | REALITY) as cap:
+        got = {(how, n): f(n) for n in (*names, "www.site.test.") for how, f in (
+            ("解析", client_http), ("Host", lambda n: http_host(WEB, n)))}
+    assert got == {(how, n): EXIT_MULTI if n in names else EXIT_SINGLE for how, n in got}
+    assert_no_leak(cap)
+
+
 def test_other_queries_for_rule_names_leave_through_the_rule_line():
     """A/AAAA 照旧是 FakeIP；TXT 这类查询，命中规则的名字从规则线路的出口发出（8.8.8.8 看到 VPS-B），没命中的从当前线路
     的出口发出（VPS-A）。上联口上没有发往 8.8.8.8 的查询"""

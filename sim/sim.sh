@@ -1137,6 +1137,8 @@ isp_pppoe() {
 #   接口（D82）。同一块 TPM 换个接口接，里面的东西不变。不给时看环境变量 VM_TPM_DEVICE（tpm-tis、tpm-crb）
 #   环境变量 VM_BOOT=efi：用 UEFI（OVMF）开机，配 squashfs-combined-efi 镜像；UEFI 的变量存在 $VM_DIR/efivars.fd，
 #   fresh 时重置。默认 bios
+#   环境变量 VM_DISK_BUS=virtio|sata|nvme|usb、VM_NIC=virtio|e1000e：盘的接口和网卡的型号，默认都是 virtio。真机上是
+#   后面几种（firmware/qemu/tests/test_vm_hardware.py），换成 PCIe 的主板（q35）
 vm_start() {
   local tpm=${2:-tpm} dev
   case ${3:-} in
@@ -1176,6 +1178,31 @@ vm_start() {
                  -drive if=pflash,format=raw,file="$VM_DIR/efivars.fd") ;;
     *) log "VM_BOOT 只有 bios、efi：$VM_BOOT"; return 1 ;;
   esac
+  local nic=virtio-net-pci machine=() disk_if=none disk_dev=()
+  case ${VM_NIC:-virtio} in
+    virtio) ;;
+    e1000e) nic=e1000e machine=(-machine q35) ;;
+    *) log "VM_NIC 只有 virtio、e1000e：$VM_NIC"; return 1 ;;
+  esac
+  case ${VM_DISK_BUS:-virtio} in
+    virtio) disk_if=virtio ;;
+    sata) machine=(-machine q35) disk_dev=(-device ich9-ahci,id=sata -device ide-hd,bus=sata.0,drive=disk0,bootindex=0) ;;
+    nvme) machine=(-machine q35) disk_dev=(-device nvme,serial=disk0,drive=disk0,bootindex=0) ;;
+    usb)
+      # 插着 U 盘的电脑里还有一块自带的硬盘（SATA，有别的分区表）：U 盘多半不是 sda
+      "$PYTHON" -I -c '
+import struct, sys
+with open(sys.argv[1], "wb") as f:
+    f.truncate(256 << 20)
+    f.seek(440)
+    f.write(b"disk" + bytes(2) + struct.pack("<8B2I", 0, 0, 2, 0, 0x83, 0, 0, 0, 2048, (256 << 11) - 2048) + bytes(48) + b"\x55\xaa")
+' "$VM_DIR/other.img" || { log "建不了另一块硬盘"; return 1; }
+      machine=(-machine q35)
+      disk_dev=(-drive file="$VM_DIR/other.img",format=raw,if=none,id=other -device ich9-ahci,id=sata
+                -device ide-hd,bus=sata.0,drive=other
+                -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=disk0,bootindex=0) ;;
+    *) log "VM_DISK_BUS 只有 virtio、sata、nvme、usb：$VM_DISK_BUS"; return 1 ;;
+  esac
   local tpm_args=()
   if [[ $tpm != notpm ]]; then
     [[ $tpm == newtpm ]] && rm -rf "$VM_DIR/tpm"
@@ -1199,10 +1226,10 @@ vm_start() {
   [[ -w /dev/kvm ]] && accel=(-accel kvm -smp 2)
   # -no-reboot：客户机重启时 QEMU 退出，不热重启（纯软件模拟下热重启以后 GRUB 的计时会错乱，见
   # firmware/qemu/tests/conftest.py 的 restart）。sysupgrade 写完新固件以后的重启就是这样结束的，测试接着冷启动（keep）
-  spawn ms-router vm qemu-system-x86_64 "${accel[@]}" -m "$VM_MEM" -display none -no-reboot "${boot_args[@]}" \
-    -drive file="$VM_DIR/disk.qcow2",format=qcow2,if=virtio \
-    -netdev tap,id=lan,ifname=vtap0,script=no,downscript=no -device virtio-net-pci,netdev=lan,mac=52:54:00:4d:41:00 \
-    -netdev tap,id=wan,ifname=vtap1,script=no,downscript=no -device virtio-net-pci,netdev=wan,mac=$VM_WAN_FACTORY_MAC \
+  spawn ms-router vm qemu-system-x86_64 "${accel[@]}" "${machine[@]}" -m "$VM_MEM" -display none -no-reboot \
+    "${boot_args[@]}" -drive file="$VM_DIR/disk.qcow2",format=qcow2,if=$disk_if,id=disk0 "${disk_dev[@]}" \
+    -netdev tap,id=lan,ifname=vtap0,script=no,downscript=no -device "$nic",netdev=lan,mac=52:54:00:4d:41:00 \
+    -netdev tap,id=wan,ifname=vtap1,script=no,downscript=no -device "$nic",netdev=wan,mac=$VM_WAN_FACTORY_MAC \
     -chardev socket,id=ser,path="$RUN_DIR/vm.serial",server=on,wait=off,logfile="$RUN_DIR/vm-serial.log",logappend=on \
     -serial chardev:ser -monitor unix:"$RUN_DIR/vm.monitor",server=on,wait=off "${tpm_args[@]}"
   for _ in $(seq 1 100); do [[ -S "$RUN_DIR/vm.serial" ]] && return 0; sleep 0.1; done
