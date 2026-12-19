@@ -27,20 +27,22 @@
  )
  
  type portNAT struct {
-@@ -27,8 +37,10 @@
+@@ -27,9 +37,11 @@
  }
  
  type natShard struct {
 -	access sync.RWMutex
 -	flows  map[flowKey]*forwardFlow
+-	peak   int
 +	access   sync.RWMutex
 +	flows    map[flowKey]*forwardFlow
++	peak     int
 +	released map[flowKey]time.Time
 +	purgeAt  int
  }
  
  func newPortNAT(port Port) *portNAT {
-@@ -47,6 +59,7 @@
+@@ -48,6 +60,7 @@
  	}
  	for i := range nat.shards {
  		nat.shards[i].flows = make(map[flowKey]*forwardFlow)
@@ -48,7 +50,7 @@
  	}
  	return nat
  }
-@@ -74,9 +87,67 @@
+@@ -78,6 +91,21 @@
  	shard := n.shard(key)
  	shard.access.Lock()
  	delete(shard.flows, key)
@@ -56,14 +58,21 @@
 +		now := time.Now()
 +		shard.released[key] = now
 +		if len(shard.released) > shard.purgeAt {
++			// a fresh map rather than deletes in place: a Go map keeps its size after a burst (as flows above)
++			held := make(map[flowKey]time.Time)
 +			for k, t := range shard.released {
-+				if now.Sub(t) >= natReleaseHold {
-+					delete(shard.released, k)
++				if now.Sub(t) < natReleaseHold {
++					held[k] = t
 +				}
 +			}
-+			shard.purgeAt = max(256, 2*len(shard.released))
++			shard.released = held
++			shard.purgeAt = max(256, 2*len(held))
 +		}
 +	}
+ 	if shard.peak > mapShrinkThreshold && len(shard.flows) <= shard.peak/mapShrinkRatio {
+ 		flows := make(map[flowKey]*forwardFlow, len(shard.flows))
+ 		for remainingKey, remainingFlow := range shard.flows {
+@@ -89,6 +117,52 @@
  	shard.access.Unlock()
  }
  
@@ -116,7 +125,7 @@
  func (n *portNAT) reverseKeyFor(protocol uint8, portAddress, serverAddress netip.Addr, serverPort, selector uint16) flowKey {
  	if protocol == uint8(header.ICMPv4ProtocolNumber) || protocol == uint8(header.ICMPv6ProtocolNumber) {
  		return flowKey{
-@@ -101,6 +172,9 @@
+@@ -113,6 +187,9 @@
  }
  
  func (n *portNAT) allocateSelector(protocol uint8, portAddress, serverAddress netip.Addr, serverPort, clientSelector uint16) (uint16, flowKey, bool) {
@@ -128,7 +137,7 @@
  		clientSelector >= rangeStart && uint32(clientSelector-rangeStart) < rangeCount {
 --- sing-tun.orig/flow_nat_selector_test.go
 +++ sing-tun/flow_nat_selector_test.go
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,206 @@
 +package tun
 +
 +import (
@@ -288,6 +297,38 @@
 +	n.insert(k, &forwardFlow{})
 +	if s, _, ok = n.allocateSelector(selectorTestTCP, local, selectorTestServer, 443, 40000); !ok || s != held {
 +		t.Fatalf("got %d (%v), want the held selector %d as the last resort", s, ok, held)
++	}
++}
++
++// A shard's list of released TCP keys drops the ones past natReleaseHold once it grows past purgeAt, and keeps the
++// fresh ones (it is rebuilt, so the memory of a burst goes back too)
++func TestSelectorsReleasedPurge(t *testing.T) {
++	local := netip.MustParseAddr("10.7.0.2")
++	n := selectorTestNAT(local)
++	key := func(s uint16) flowKey { return n.reverseKeyFor(selectorTestTCP, local, selectorTestServer, 443, s) }
++	for s := uint16(50000); s < 50000+selectorTestFlows; s++ {
++		n.insert(key(s), &forwardFlow{})
++		n.delete(key(s))
++	}
++	expired := time.Now().Add(-natReleaseHold - time.Second)
++	for i := range n.shards {
++		for k := range n.shards[i].released {
++			n.shards[i].released[k] = expired
++		}
++		n.shards[i].purgeAt = 0
++	}
++	fresh := key(60000)
++	n.insert(fresh, &forwardFlow{})
++	n.delete(fresh)
++	shard := n.shard(fresh)
++	if _, ok := shard.released[fresh]; !ok || len(shard.released) != 1 {
++		t.Fatalf("after the purge %d keys held, fresh key held: %v", len(shard.released), ok)
++	}
++	if shard.purgeAt != 256 {
++		t.Fatalf("purgeAt %d, want 256", shard.purgeAt)
++	}
++	if n.usable(fresh, time.Now(), true) {
++		t.Fatal("fresh key usable within the hold")
 +	}
 +}
 +

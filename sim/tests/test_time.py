@@ -228,6 +228,25 @@ def test_unreachable_hosts_change_nothing_and_retry(clean):
     wait_synced(60)
 
 
+def test_browser_calibration_before_the_clock_thread_notices_still_syncs(clean):
+    """发现 88：时钟被改了、时钟线程（5 秒看一次）还没看出来，管理员就按浏览器校准了。校准换了基准，这次改动再也
+    看不出来；之前经隧道对上过的话"需要对时"还是假的，下一次对时要等定期的间隔（第十二轮的 CI 上，线路恢复以后
+    几分钟都没有对上）。现在按浏览器校准以后总是尽快经隧道再对一次"""
+    sync()
+    wait_synced(60)
+    for h in HOSTS:
+        host(h, down=True)
+    set_offset(-45 * MIN)
+    r = ctl("set-time", str(real_ms()), check=False)  # 紧接着校准：时钟线程还没看过这次改动
+    assert r["ok"], r
+    assert clock()["state"] == "browser", clock()
+    mark = size(PRIVD_LOG)
+    reset_hosts()
+    OFFSET.unlink(missing_ok=True)  # 校准已经把偏移调回 0 附近，去掉它不算改时钟
+    c = wait_synced(30)
+    assert "时钟被别人改过" not in log_since(PRIVD_LOG, mark), log_since(PRIVD_LOG, mark)
+    assert c["state"] == "synced"
+
 
 def apply_model(m: dict) -> None:
     path = RUN_DIR / "candidate.json"

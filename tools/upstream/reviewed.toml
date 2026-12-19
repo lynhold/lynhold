@@ -8,7 +8,8 @@
 # until = 2027-03-01
 
 # ---- 引擎（隧道程序）：2026-12-05 换到 sing-box 1.14.7、Go 1.27.4 时复查；2026-12-15 换到 sing-box 1.14.9、Go 1.27.5 时
-# 重新复查（L1 以后有了 WebSocket、gRPC 传输和 SSH 出站，L9 有了 OpenVPN、OpenConnect） ----
+# 重新复查（L1 以后有了 WebSocket、gRPC 传输和 SSH 出站，L9 有了 OpenVPN、OpenConnect）；2026-12-19 换到 sing-box 1.14.10 时
+# 再复查（各条用到的代码和模块版本没有变，OCM 服务上游删掉了） ----
 # 依据：privd 生成的引擎配置（privd/src/singbox.rs）；Clash API 只监听 127.0.0.1、带口令；没有 services（API 服务）；
 # gRPC 传输用不带 with_grpc 标签的精简实现（transport/v2ray/grpc_lite.go），不用 google.golang.org/grpc；
 # auto_route 为 false（防火墙和路由由 privd 自己管理）；引擎只用 run 命令启动。编进引擎的包按
@@ -17,22 +18,22 @@
 
 [[reviewed]]
 id = "GHSA-j6qf-3m9c-vwj3"
-reason = "chi 的 ClientIPFromXFF：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.4.0 以后删掉"
+reason = "chi 的 ClientIPFromXFF：sing-box 1.14.10 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.4.0 以后删掉"
 until = 2027-03-01
 
 [[reviewed]]
 id = "GO-2026-5774"
-reason = "chi 的 RealIP 中间件：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
+reason = "chi 的 RealIP 中间件：sing-box 1.14.10 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
 until = 2027-03-01
 
 [[reviewed]]
 id = "GO-2026-5775"
-reason = "chi 的 RealIP 中间件：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
+reason = "chi 的 RealIP 中间件：sing-box 1.14.10 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
 until = 2027-03-01
 
 [[reviewed]]
 id = "GO-2026-5777"
-reason = "chi 的 RealIP 中间件：sing-box 1.14.9 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
+reason = "chi 的 RealIP 中间件：sing-box 1.14.10 的代码里没有调用（只用到路由、RequestSize 和调试用的 Profiler 中间件）；用 chi 的 Clash API 只监听 127.0.0.1、带口令。sing-box 带上 chi 5.3.0 以后删掉"
 until = 2027-03-01
 
 [[reviewed]]
@@ -92,12 +93,17 @@ until = 2027-03-01
 
 [[reviewed]]
 id = "GO-2026-6940@github.com/sagernet/ws"
-reason = "WebSocket 传输（L1）的客户端按帧流式读进调用方的缓冲区（transport/v2raywebsocket/conn.go 的 wsutil.Reader.Read），不按帧头声明的长度分配；控制帧先查长度不超过 125 字节再读。按声明的长度分配的 ws.ReadFrame、wsutil.ReadServerData 这些只用在 OCM 服务（配置里没有）和 Clash API 的 WebSocket 接口（只监听 127.0.0.1、带口令）。2026-12-15 对照 sing-box 1.14.9 和分支 acfe8907c854 的代码复查"
+reason = "WebSocket 传输（L1）的客户端按帧流式读进调用方的缓冲区（transport/v2raywebsocket/conn.go 的 wsutil.Reader.Read），不按帧头声明的长度分配；控制帧先查长度不超过 125 字节再读。按声明的长度分配的 ws.ReadFrame、wsutil.ReadServerData 这些 sing-box 1.14.10 里没有调用（1.14.9 里只有 OCM 服务用，1.14.10 删掉了这个服务）；Clash API 的 WebSocket 接口（只监听 127.0.0.1、带口令）只写不读。2026-12-19 对照 sing-box 1.14.10 和分支 acfe8907c854 的代码复查"
+until = 2027-03-01
+
+[[reviewed]]
+id = "GO-2026-7150@github.com/sagernet/ws"
+reason = "wsflate（permessage-deflate 扩展）解压不限大小：sing-box 1.14.10 的代码里没有引用 wsflate，引擎也没有编进去（`grep -caF 'github.com/sagernet/ws/wsflate' sim/bin/mask-tunnel` 是 0）；WebSocket 传输不协商压缩扩展。2026-12-19 复查"
 until = 2027-03-01
 
 [[reviewed]]
 id = "GO-2026-6824"
-reason = "chi 的 SupressNotFound 中间件：sing-box 1.14.9 的代码里没有调用，也没有编进引擎（只用到路由、RequestSize 和调试用的 Profiler 中间件）。sing-box 带上 chi 5.5.0 以后删掉"
+reason = "chi 的 SupressNotFound 中间件：sing-box 1.14.10 的代码里没有调用，也没有编进引擎（只用到路由、RequestSize 和调试用的 Profiler 中间件）。sing-box 带上 chi 5.5.0 以后删掉"
 until = 2027-03-01
 
 # ---- Xray（D124）：2026-12-15 换到 v26.11.9（提交 676eaf66f8f0）、Go 1.27.5 时复查 ----

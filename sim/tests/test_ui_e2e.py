@@ -114,7 +114,16 @@ class Host:
                         out[f"router {f[0]}"] = int(f[1])
                 return out
 
+            def qdisc() -> str:
+                """第 12 轮：tun-out 的计数一个不变，连路由器自己经 tun-out 发的请求也是。新内核的 TUN 有一种"环满了就停发送
+                队列、读的人取走包时再开"的做法（上游的补丁 "apply qdisc backpressure on full ptr_ring"）；读的人换了
+                （引擎重启）而队列一直停着时，包都积在排队规则里、到不了 TUN。积压（backlog）在重试前后涨了就是这样"""
+                q_ = ns("router", "tc", "-s", "qdisc", "show", "dev", "tun-out").stdout
+                t_ = ns("router", "cat", "/sys/class/net/tun-out/queues/tx-0/tx_timeout").stdout.strip()
+                return " ".join(q_.split()) + f" tx_timeout={t_ or '?'}"
+
             print("[client_http] tun-out 的计数（重试前）：", tun())
+            print("[client_http] tun-out 的排队规则（重试前）：", qdisc())
             before = counters()
             print("[client_http] 路由器上这个请求的路由：",
                   ns("router", "ip", "route", "get", WEB, "from", "10.88.1.100", "iif", "seg1").stdout.strip()
@@ -133,6 +142,7 @@ class Host:
             time.sleep(0.5)
             print(f"[client_http] 2 秒后再试一次：{client_http(timeout=3)}")
             print("[client_http] tun-out 的计数（重试后）：", tun())
+            print("[client_http] tun-out 的排队规则（重试后）：", qdisc())
             after = counters()
             print("[client_http] 重试前后变了的计数：", {k: after[k] - before.get(k, 0) for k in after
                                                       if after[k] != before.get(k, 0)})
@@ -160,8 +170,25 @@ class Host:
                 print("[client_http] 引擎的连接：", raw_[:500])
             t0_ = tun()
             r_ = ns("router", "curl", "-sS", "-m", "3", "-o", "/dev/null", "-w", "%{http_code}", f"http://{WEB}/")
+            t1_ = tun()
             print(f"[client_http] 路由器自己经 tun-out 请求：{r_.stdout.strip()} {r_.stderr.strip()[:200]}；"
-                  f"tun-out 的计数前后：\n{t0_}\n{tun()}")
+                  f"tun-out 的计数前后：\n{t0_}\n{t1_}\n排队规则：{qdisc()}")
+            if pid_ and t1_ == t0_ and privd_status().get("state") == "protected":
+                # 第 12 轮：这时 tun-out 设成了带 virtio 头的模式（tun_flags 0x5801，OpenConnect 这类端点让引擎打开 GSO），
+                # 包进了 TUN 却没人读，发送丢弃也不加。读 tun-out 的循环把包交给端点时是同步等写完的，像是卡在了那里。
+                # 只在 privd 报已保护时做（线路断着时请求本来就不通，不算）。引擎不处理 SIGQUIT：Go 按默认做法把所有
+                # goroutine 的调用栈写到标准错误（engine.log）再退出，这里只印和 TUN、端点有关的那几段。引擎退出以后
+                # privd 照常处理（这个测试已经失败了）
+                elog_ = RUN_DIR / "privd" / "engine.log"
+                start_ = elog_.stat().st_size if elog_.exists() else 0
+                with contextlib.suppress(ProcessLookupError, ValueError):
+                    os.kill(int(pid_), 3)  # SIGQUIT
+                time.sleep(2)
+                dump_ = elog_.read_bytes()[start_:].decode(errors="replace") if elog_.exists() else ""
+                keep_ = [g for g in dump_.split("\n\n") if re.search(r"sing-tun|openconnect|ForwardDispatcher", g)]
+                keep_.sort(key=lambda g: not re.search(r"NativeTun|tunLoop|BatchRead|Dispatch", g))  # 读 TUN 的在前
+                print(f"[client_http] 引擎的调用栈（共 {dump_.count('goroutine ')} 个 goroutine，和 TUN、端点有关的 "
+                      f"{len(keep_)} 个）：\n" + "\n\n".join(keep_)[:20000])
             print("[client_http] 重试时上联口上的包：\n" + cap.communicate(timeout=15)[0])
         return got
 

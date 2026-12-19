@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import signal
 import subprocess
 import tempfile
@@ -46,6 +47,10 @@ def pytest_runtest_makereport(item, call):
         f = RUN_DIR / name
         if f.exists():
             rep.sections.append((f"{name}（末尾）", "\n".join(f.read_text(errors="replace").splitlines()[-15:])))
+    # 时钟有关的几行单独列出：末尾 15 行常被线路检查的行占满（第十二轮的 CI 上，线路恢复以后一直没有经隧道对上）
+    if (f := RUN_DIR / "privd.log").exists():
+        tl = [ln for ln in f.read_text(errors="replace").splitlines() if re.search(r"对时|时钟|校准|保存时间", ln)]
+        rep.sections.append(("privd.log 里和时钟有关的（末尾 20 行）", "\n".join(tl[-20:]) or "（没有）"))
     nsx = lambda n, *a: ["ip", "netns", "exec", f"ms-{n}", *a]
     cmds = [
         (f"用时 {call.duration:.1f} 秒；内核", ["uname", "-r"]),

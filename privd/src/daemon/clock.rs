@@ -470,6 +470,13 @@ impl Daemon {
             c.next_try = None;
             c.backoff = self.cfg.time_retry;
             c.tried_down = false;
+        } else {
+            // 按浏览器校准的只是先用着：尽快经隧道再对一次（不等退避，也不等定期的间隔）。时钟被别人改了、时钟线程
+            // （TICK 一次）还没看出来时就校准的，校准换了基准，这次改动再也看不出来；之前经隧道对上过的话 need_sync 还是
+            // 假的，下一次对时要等定期的间隔（发现 88）
+            c.need_sync = true;
+            c.next_try = None;
+            c.backoff = self.cfg.time_retry;
         }
         self.clock_persist(&c);
         drop(c);
@@ -542,7 +549,13 @@ impl Daemon {
             return;
         }
         // 对上了由 clock_confirmed 安排下一次；没对上按退避重试
-        if matches!(self.time_round(), Ok(ref r) if r.result == "synced") {
+        let round = self.time_round();
+        // 线路通着、这一轮却没走完（超时、解析进程起不来……）：记下错误码，别的结果 time_round 自己记了。
+        // 线路断着时失败是预料之中的，不记（第十二轮的 CI 上线路恢复以后一直没对上，日志里什么也没有）
+        if let (Err(e), true) = (&round, up) {
+            log(format!("对时没有做完：{}", e.code));
+        }
+        if matches!(round, Ok(ref r) if r.result == "synced") {
             // 线路查不通时对上的：马上查一次线路（断着又没有客户端流量时线路检查退避到 5 分钟），不等下一次
             if !up {
                 let mut g = self.lock();

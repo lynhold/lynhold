@@ -3,7 +3,7 @@
 # 改过的版本不用 sing-box 这个名字（D95：sing-box 的 LICENSE 在 GPL-3.0-or-later 之外要求衍生作品不用它的名字）。
 #
 # - sing-box-name.patch（sing-box 本身，D95）：程序自称 mask-tunnel：命令行的命令名和帮助、`version` 的第一行
-#   （"mask-tunnel version 1.14.9-mask"，privd 只认这个开头）、启动和退出的日志、Clash API 的 /version；Tailscale
+#   （"mask-tunnel version 1.14.10-mask"，privd 只认这个开头）、启动和退出的日志、Clash API 的 /version；Tailscale
 #   端点报给协调服务器和别的节点的版本（Hostinfo.IPNVersion）只写 Tailscale 自己的版本号，原来是
 #   "1.102.1-0-(sing-box 1.14.4-mask)"。只改名字，不改行为；Go 模块路径（github.com/sagernet/...）不改
 #
@@ -19,13 +19,14 @@
 #   原来选择器每次引擎启动都从 49153 数起，新连接用上前一个引擎几秒前刚用过的四元组，对端（例如 sing-box 自己的
 #   WireGuard 端点）还在 TIME_WAIT 里、不回应 SYN（发现 28）。现在 TCP 的选择器在 49152–65535 里均匀随机地取
 #   （crypto/rand），不看手机的源端口、不看时钟、不留跨引擎的状态；去同一个服务器和端口时，刚放掉的 2 分钟内
-#   不再给别的连接；全部占着时照原来的规则。UDP、ICMP 不变。补丁带着选择器的测试（flow_nat_selector_test.go），
+#   不再给别的连接；全部占着时照原来的规则。记着"刚放掉"的表清理过期条目时整个重建（和上游 sing-tun 给流表缩容的
+#   做法一样：Go 的 map 删了条目也不还内存，一阵连接高峰以后会一直占着）。UDP、ICMP 不变。补丁带着选择器的测试（flow_nat_selector_test.go），
 #   下面编译之前先跑，不过就不编
 # - tailscale-derp-detour.patch（sing-box 用的 Tailscale 分支）：连 DERP 中继也用端点自己的拨号器（它的 detour），
 #   和连协调服务器一样；原来总是直连，Tailscale 节点放在别的第一跳后面时 DERP 绕过了前一跳（D86）
 # 补丁打不上（哪怕只是要模糊匹配）就编译失败，不会悄悄编出一个没打补丁的引擎。
 #
-# 用法：sim/build-singbox.sh [上游 sing-box 的版本，默认 1.14.9]
+# 用法：sim/build-singbox.sh [上游 sing-box 的版本，默认 1.14.10]
 # 环境变量：OUT 输出路径（默认 sim/bin/mask-tunnel）；CGO_ENABLED=0 编译完全静态的版本（给 OpenWrt 用）
 #
 # 另外两个只给引擎升级的测试用（§14.1、D84；测试里签名、发布它们）：
@@ -38,7 +39,7 @@
 # 换 Go 版本时改这里，跑全部验收；tools/upstream/check.py 每天检查它还在不在安全维护范围
 set -euo pipefail
 
-VERSION="${1:-1.14.9}"
+VERSION="${1:-1.14.10}"
 GO_TOOLCHAIN="${GO_TOOLCHAIN:-go1.27.5}"
 SIM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"
@@ -52,7 +53,10 @@ export GOTOOLCHAIN="$GO_TOOLCHAIN" GOFLAGS=-mod=mod GOPATH="${GOPATH:-$(go env G
 # 在 netstack 模式下它还在设备上开一个监听所有地址的真套接字。路由器上不该有任何对 tailnet 开放的服务
 # with_openvpn、with_openconnect：OpenVPN、OpenConnect 客户端端点（L9，D121；上游的发布版默认就带着这两个标签）。
 # 没有它们时配置里的 openvpn-client、openconnect 端点在启动时报"not included in this build"
-TAGS="with_quic,with_utls,with_wireguard,with_gvisor,with_clash_api,with_tailscale,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,ts_omit_peerapiserver"
+# http2legacy：用 Go 1.27 编 sing-box 1.14 时，上游要求带上它（1.14.10 起写进了上游发布版的标签和编译说明）：HTTP/2
+# 客户端（DoH、HTTP 和 gRPC 传输）用 golang.org/x/net/http2 自己的实现，不用 Go 1.27 标准库里的新实现，保持连接复用和
+# 重置的行为。这时 x/net 的漏洞修复直接起作用（下面 BUMPS 里的 x/net）
+TAGS="with_quic,with_utls,with_wireguard,with_gvisor,with_clash_api,with_tailscale,with_openvpn,with_openconnect,http2legacy,badlinkname,tfogo_checklinkname0,ts_omit_peerapiserver"
 
 cd "$WORK"
 go mod download -json "github.com/sagernet/sing-box@v$VERSION" > sb.json

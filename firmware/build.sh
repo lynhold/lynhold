@@ -178,8 +178,8 @@ DISABLED_SERVICES="sysntpd"
 # 出口国家的离线库（D127）：IP2Location LITE 的国家库（CC BY-SA 4.0），取 Go 模块 github.com/phuslu/iploc 的模块包
 # （它每月按新的 IP2Location LITE 重新发布，版本号是日期），经 Go 的模块代理下载，版本和模块包的 SHA-256 锁在这里。
 # 新版本由 D98 的上游检查提示（tools/upstream/check.py 的 iploc），发版前换这两行
-IPLOC_VERSION="v1.0.20261201"
-IPLOC_SHA256="cf8afda40d8ceffdc22027b13c319e1d73067d75108551f7de171323a36a22ff"
+IPLOC_VERSION="v1.0.20261215"
+IPLOC_SHA256="26dc9ff51902d5f0021ffcae74e3e1c63b0367fe3f79eccf9464feeb2e1262d5"
 IPLOC_ZIP="$OWRT/iploc/iploc-$IPLOC_VERSION.zip"
 
 log() { printf '[firmware] %s\n' "$*" >&2; }
@@ -405,7 +405,7 @@ check_kmods() {
 # 固件里的隧道程序（D95）：本项目用上游 sing-box 的源码打补丁编的，叫 mask-tunnel，装在 /usr/bin/mask-tunnel。
 # 不叫 sing-box：sing-box 的 LICENSE 要求衍生作品不用它的名字
 ENGINE_BIN="$OWRT/out/mask-tunnel"
-# 它报的版本（`mask-tunnel version` 第一行 "mask-tunnel version 1.14.9-mask" 的最后一个词）；名字不对时是空的
+# 它报的版本（`mask-tunnel version` 第一行 "mask-tunnel version 1.14.10-mask" 的最后一个词）；名字不对时是空的
 engine_version() {
   "$ENGINE_BIN" version | sed -n '1s/^mask-tunnel version //p'
 }

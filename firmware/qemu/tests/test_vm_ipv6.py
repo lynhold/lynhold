@@ -22,6 +22,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -218,6 +219,19 @@ def wait_v6(vm, want: str = "ipv6_nat64", timeout: float = 240) -> None:
     assert wait_until(ok, timeout=timeout, interval=2), (vm.ctl("status", check=False), privd_log(vm, 60))
 
 
+def report_wan6_bounce(vm) -> None:
+    """发现 86 还没查清：这个模块里 wan6 掉过又起来的话，把 odhcp6c、netifd 和 privd 记的上联口的事放进一条警告
+    （pytest 输出末尾的 warnings summary 里，测试照常通过），看事件的先后：RS、SOLICIT 失败以后是不是先按路由通告
+    起来，过几秒 DHCPv6 拿到租约时 `bound` 先拆后装"""
+    try:
+        lines = vm.sh("logread | grep -E 'odhcp6c|netifd|privd' | tail -n 600").splitlines()
+        logs = "\n".join([ln for ln in lines if "privd" not in ln or "上联口" in ln][-80:])
+    except Exception as e:  # noqa: BLE001 收尾时这里出错也要接着换回 IPv4
+        logs = f"logread 失败：{e!r}"
+    if any("wan6" in ln and "has lost the connection" in ln for ln in logs.splitlines()):
+        warnings.warn("发现 86：wan6 掉过又起来，日志：\n" + logs, stacklevel=1)
+
+
 def leave_isp6(vm) -> None:
     """换回给 IPv4 的 ISP，等上联口重新拿到 IPv4 地址（相当于换了一根网线：ifup 让 udhcpc 马上重新请求）"""
     isp6("off")
@@ -254,6 +268,7 @@ def v6vm(vm):
         isp6("on")
         yield vm
     finally:
+        report_wan6_bounce(vm)
         leave_isp6(vm)
 
 
