@@ -414,7 +414,7 @@ check_kmods() {
 # 固件里的隧道程序（D95）：本项目用上游 sing-box 的源码打补丁编的，叫 mask-tunnel，装在 /usr/bin/mask-tunnel。
 # 不叫 sing-box：sing-box 的 LICENSE 要求衍生作品不用它的名字
 ENGINE_BIN="$OWRT/out/mask-tunnel"
-# 它报的版本（`mask-tunnel version` 第一行 "mask-tunnel version 1.14.10-mask" 的最后一个词）；名字不对时是空的
+# 它报的版本（`mask-tunnel version` 第一行 "mask-tunnel version 1.14.11-mask" 的最后一个词）；名字不对时是空的
 engine_version() {
   "$ENGINE_BIN" version | sed -n '1s/^mask-tunnel version //p'
 }

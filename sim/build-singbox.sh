@@ -3,7 +3,7 @@
 # 改过的版本不用 sing-box 这个名字（D95：sing-box 的 LICENSE 在 GPL-3.0-or-later 之外要求衍生作品不用它的名字）。
 #
 # - sing-box-name.patch（sing-box 本身，D95）：程序自称 mask-tunnel：命令行的命令名和帮助、`version` 的第一行
-#   （"mask-tunnel version 1.14.10-mask"，privd 只认这个开头）、启动和退出的日志、Clash API 的 /version；Tailscale
+#   （"mask-tunnel version 1.14.11-mask"，privd 只认这个开头）、启动和退出的日志、Clash API 的 /version；Tailscale
 #   端点报给协调服务器和别的节点的版本（Hostinfo.IPNVersion）只写 Tailscale 自己的版本号，原来是
 #   "1.102.1-0-(sing-box 1.14.4-mask)"。只改名字，不改行为；Go 模块路径（github.com/sagernet/...）不改
 #
@@ -31,7 +31,7 @@
 #   和连协调服务器一样；原来总是直连，Tailscale 节点放在别的第一跳后面时 DERP 绕过了前一跳（D86）
 # 补丁打不上（哪怕只是要模糊匹配）就编译失败，不会悄悄编出一个没打补丁的引擎。
 #
-# 用法：sim/build-singbox.sh [上游 sing-box 的版本，默认 1.14.10]
+# 用法：sim/build-singbox.sh [上游 sing-box 的版本，默认 1.14.11]
 # 环境变量：OUT 输出路径（默认 sim/bin/mask-tunnel）；CGO_ENABLED=0 编译完全静态的版本（给 OpenWrt 用）
 #
 # 另外两个只给引擎升级的测试用（§14.1、D84；测试里签名、发布它们）：
@@ -44,7 +44,7 @@
 # 换 Go 版本时改这里，跑全部验收；tools/upstream/check.py 每天检查它还在不在安全维护范围
 set -euo pipefail
 
-VERSION="${1:-1.14.10}"
+VERSION="${1:-1.14.11}"
 GO_TOOLCHAIN="${GO_TOOLCHAIN:-go1.27.5}"
 SIM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"
